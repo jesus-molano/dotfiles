@@ -22,7 +22,7 @@ Design goals, in order:
 |---|---|---|---|
 | Global rules | `ai/rules/common.md` + `ai/adapters/<client>.md` + `ai/adapters/<platform>.md` | `~/.claude/CLAUDE.md` (generated) | `~/.codex/AGENTS.md` (generated, versioned) |
 | Project rules | Each repository | `CLAUDE.md` and `AGENTS.md` (`claude-md-and-agents-md`) | `AGENTS.md` |
-| Skills | `ai/skills/` (17 own + vendored `playwright-cli`) | `~/.claude/skills/` | `~/.agents/skills/` |
+| Skills | `ai/skills/` (18 own + vendored `playwright-cli`) | `~/.claude/skills/` | `~/.agents/skills/` |
 | Roles | `ai/roles/*.json` | `~/.claude/agents/*.md` | `~/.codex/agents/*.toml` |
 | Hooks | `ai/hooks/*.py` | `~/.claude/hooks/` + `settings.json` | — |
 | Settings | `scripts/sync-ai.py` | managed keys in `~/.claude/settings.json` | managed keys in `~/.codex/config.toml` |
@@ -221,11 +221,12 @@ To close the messaging path completely, deny the tool
 
 ## Token efficiency
 
-- Always-loaded context is small: the rendered Claude global rules are 105
-  lines and about 910 words (measured 2026-10-01 on the Linux render, header
-  included; 98 lines and about 840 words on 2026-09-29), plus about 530 words of
+- Always-loaded context is small: the rendered Claude global rules are 135
+  lines and about 1,235 words (measured 2026-12-01 on the Linux render, header
+  included; 105 lines and about 910 words on 2026-10-01), plus about 530 words of
   descriptions for the skills the model picks on its own.
-  `scripts/check-skills.py` fails CI above 20 skills or 700 description words.
+  `scripts/check-skills.py` fails CI above 20 skills or 700 description words
+  (19 skills and 694 words on 2026-12-01).
 - The global rules speak to the model only. Habits for you stay here: use plan
   mode for large or ambiguous changes, `/clear` between unrelated tasks (the
   model suggests it) and `/compact <focus>` in long ones. Keep the main model
@@ -966,7 +967,8 @@ sync is running before removing that exact file.
 [Desktop on Linux](https://code.claude.com/docs/en/desktop-linux) and
 [Playwright CLI](https://github.com/microsoft/playwright-cli). Settings keys,
 skill overrides and subagent fields were checked against Claude Code 2.1.284,
-and again against the docs of Claude Code 2.1.286 on 2026-10-01.
+and again against the docs of Claude Code 2.1.286 on 2026-10-01 and of
+Claude Code 2.1.333 on 2026-12-01.
 
 ## Provenance
 
