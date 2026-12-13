@@ -31,7 +31,8 @@ ALL_CLIENTS = ("claude", "codex", "antigravity")
 # The prompt senders and MCP tools are checked only for the workflow opt-in keyword.
 GUARD_MATCHER = ("^(Bash|PowerShell|Monitor|Workflow|Write|Edit|MultiEdit"
                  "|CronCreate|ScheduleWakeup|RemoteTrigger|SendMessage|mcp__.*)$")
-ANTIGRAVITY_GUARD_MATCHER = ("^(run_command|read_file|write_file|edit_file"
+ANTIGRAVITY_GUARD_MATCHER = ("^(run_command|read_file|view_file|write_file|edit_file"
+                             "|write_to_file|replace_file_content|multi_replace_file_content"
                              "|run_workflow|swarm|schedule|send_message|call_mcp_tool|mcp_.*)$")
 MCP = {"linear": "https://mcp.linear.app/mcp/readonly",
        "openaiDeveloperDocs": "https://developers.openai.com/mcp"}

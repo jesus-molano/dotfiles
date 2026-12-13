@@ -611,8 +611,9 @@ class AISyncTest(unittest.TestCase):
         self.assertIn("custom-plugin", hooks)
         self.assertTrue(hooks["project-gate"]["SessionStart"][0]["command"].endswith(" session-start"))
         matcher = re.compile(hooks["ai-guard"]["PreToolUse"][0]["matcher"])
-        for tool in ("run_command", "read_file", "write_file", "edit_file", "run_workflow", "swarm",
-                     "schedule", "send_message", "call_mcp_tool", "mcp_linear_list"):
+        for tool in ("run_command", "read_file", "view_file", "write_file", "edit_file",
+                     "write_to_file", "replace_file_content", "multi_replace_file_content",
+                     "run_workflow", "swarm", "schedule", "send_message", "call_mcp_tool", "mcp_linear_list"):
             self.assertTrue(matcher.search(tool), tool)
         for tool in ("search_web", "update_focus", "xmcp_a"):
             self.assertFalse(matcher.search(tool), tool)

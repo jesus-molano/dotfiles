@@ -1080,18 +1080,23 @@ def decide_antigravity(event: dict) -> str | None:
             return OPT_IN_REASON
         # Antigravity runs Windows `run_command` in PowerShell and Unix `run_command` in POSIX shell.
         return check_powershell(command) if os.name == "nt" else check_bash(command)
-    if tool in {"read_file", "write_file", "edit_file"} and isinstance(data.get("Path"), str):
-        path = data["Path"]
-        if names_grants(path):
-            return GRANT_REASON
-        if tool in {"write_file", "edit_file"} and "provider-consent" in path.lower():
-            return "provider consent is granted by the user in their own terminal"
-        target = path.replace("\\", "/")
-        # NTFS is case-insensitive, so lowercase before matching case-sensitive secret patterns.
-        if os.name == "nt":
-            target = target.lower()
-        if secret_kind(target) in ("credential", "dotenv"):
-            return SECRET_REASON
+    antigravity_read_tools = {"read_file", "view_file"}
+    antigravity_write_tools = {
+        "write_file", "edit_file", "write_to_file", "replace_file_content", "multi_replace_file_content",
+    }
+    if tool in antigravity_read_tools | antigravity_write_tools:
+        path = next((v for k in ("Path", "AbsolutePath", "TargetFile") if isinstance((v := data.get(k)), str)), None)
+        if path is not None:
+            if names_grants(path):
+                return GRANT_REASON
+            if tool in antigravity_write_tools and "provider-consent" in path.lower():
+                return "provider consent is granted by the user in their own terminal"
+            target = path.replace("\\", "/")
+            # NTFS is case-insensitive, so lowercase before matching case-sensitive secret patterns.
+            if os.name == "nt":
+                target = target.lower()
+            if secret_kind(target) in ("credential", "dotenv"):
+                return SECRET_REASON
     return None
 
 

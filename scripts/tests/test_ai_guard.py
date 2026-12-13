@@ -588,8 +588,19 @@ class AntigravityGuardTest(unittest.TestCase):
             for path in (r"C:\repo\.ENV", r"C:\Users\me\.SSH\id_ed25519"):
                 self.assertEqual(self.pre("read_file", {"Path": path})["decision"], "deny", path)
             self.assertEqual(self.pre("read_file", {"Path": r"C:\repo\.ENV.EXAMPLE"}), {"decision": "allow"})
-        for tool, path in (("read_file", "/repo/.env.example"), ("edit_file", "/repo/src/app.ts")):
-            self.assertEqual(self.pre(tool, {"Path": path}), {"decision": "allow"})
+        for tool, path in (("read_file", "/repo/.env.example"), ("edit_file", "/repo/src/app.ts"),
+                           ("view_file", "/repo/.env.example"), ("write_to_file", "/repo/src/app.ts"),
+                           ("replace_file_content", "/repo/src/app.ts")):
+            key = "AbsolutePath" if tool == "view_file" else "TargetFile" if tool != "read_file" and tool != "edit_file" else "Path"
+            self.assertEqual(self.pre(tool, {key: path}), {"decision": "allow"})
+        for tool, key, path in (
+            ("view_file", "AbsolutePath", "/repo/.env"),
+            ("view_file", "AbsolutePath", "/home/u/.config/antigravity/byok-secrets.json"),
+            ("write_to_file", "TargetFile", "/home/u/.local/share/tessera/projects/p/provider-consent.json"),
+            ("replace_file_content", "TargetFile", "/home/u/.local/state/dotfiles/ai/workflow-grants/s1.json"),
+            ("multi_replace_file_content", "TargetFile", "/home/u/.ssh/id_ed25519"),
+        ):
+            self.assertEqual(self.pre(tool, {key: path})["decision"], "deny", (tool, path))
 
     def test_powershell_defensive_negative_filter_and_blocked_filters(self):
         allowed = (
