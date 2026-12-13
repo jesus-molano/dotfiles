@@ -19,16 +19,47 @@ import uuid
 from pathlib import Path
 
 import tomllib
-from ai_sources import NAMED_SKILLS, USER_SKILLS, ROOT, LINUX_SKILLS, RETIRED, hook_scripts, instructions, roles
+from ai_sources import (
+    ANTIGRAVITY_EXCLUDED_SKILLS, NAMED_SKILLS, USER_SKILLS, ROOT, LINUX_SKILLS, RETIRED,
+    hook_scripts, instructions, roles,
+)
 
 MISSING = {"$absent": True}
 GRANTS = ".local/state/dotfiles/ai/workflow-grants"
+ALL_CLIENTS = ("claude", "codex", "antigravity")
 # Anchored regex (a plain `A|B` list is exact names, but `mcp__.*` needs the regex path).
 # The prompt senders and MCP tools are checked only for the workflow opt-in keyword.
 GUARD_MATCHER = ("^(Bash|PowerShell|Monitor|Workflow|Write|Edit|MultiEdit"
                  "|CronCreate|ScheduleWakeup|RemoteTrigger|SendMessage|mcp__.*)$")
+ANTIGRAVITY_GUARD_MATCHER = ("^(run_command|read_file|view_file|write_file|edit_file"
+                             "|write_to_file|replace_file_content|multi_replace_file_content"
+                             "|run_workflow|swarm|schedule|send_message|call_mcp_tool|mcp_.*)$")
 MCP = {"linear": "https://mcp.linear.app/mcp/readonly",
        "openaiDeveloperDocs": "https://developers.openai.com/mcp"}
+ANTIGRAVITY_MCP = {"linear": "https://mcp.linear.app/mcp/readonly"}
+ANTIGRAVITY_CLI_KEYS = {
+    ("$schema",): "https://antigravity.google/schemas/v1/settings.json",
+    ("agentMode",): "auto",
+    ("enableTerminalSandbox",): True,
+    ("artifactReviewPolicy",): "asks-for-review",
+    ("usageIndicators",): ["context", "quota", "reset"],
+    ("pickerGrouping",): "grouped",
+    ("notifications",): True,
+}
+# Defaults set only when absent and never owned afterwards, so a user's /config choice is kept.
+ANTIGRAVITY_CLI_DEFAULTS = {
+    ("colorScheme",): "adaptive",
+    ("queuedMessages",): "queue",
+}
+ANTIGRAVITY_DENY_READ_REL = (
+    ".ssh", ".gnupg", ".aws", ".git-credentials", ".config/gh/hosts.yml",
+    ".claude.json", ".claude/.credentials.json", ".codex/auth.json",
+    ".config/antigravity/byok-secrets.json", ".gemini/antigravity/byok-secrets.json",
+)
+# Tessera `provider-consent.json` is guarded by ai-guard.py rather than a directory-prefix
+# write_file() deny rule, because Antigravity write_file rules match path prefixes (not mid-path
+# `*` globs) and Tessera curation legitimately writes `catalog.json` inside `~/.local/share/tessera/projects/`.
+ANTIGRAVITY_DENY_WRITE_REL = (GRANTS,)
 NOTIFY = {"hooks": [{"type": "command", "command": "claude-notify", "timeout": 5}]}
 CLAUDE_KEYS = {
     ("language",): "spanish",
@@ -60,7 +91,9 @@ DENY = ["Read(**/.env)", "Read(**/.env.*)",
         "Edit(!.env.example)", "Edit(!.env.sample)", "Edit(!.env.template)",
         "Read(~/.ssh/**)", "Read(~/.gnupg/**)", "Read(~/.aws/**)", "Read(~/.git-credentials)",
         "Read(~/.config/gh/hosts.yml)", "Read(~/.claude.json)", "Read(~/.claude/.credentials.json)",
-        "Read(~/.codex/auth.json)",
+        "Read(~/.codex/auth.json)", "Read(~/.config/antigravity/byok-secrets.json)",
+        "Read(~/.gemini/antigravity/byok-secrets.json)",
+        "Read(~/AppData/Roaming/antigravity/byok-secrets.json)",
         # Claude applies Edit rules to every file write; Write deny rules are ignored.
         "Edit(~/.local/share/tessera/projects/*/provider-consent.json)",
         "Edit(~/AppData/Local/tessera/projects/*/provider-consent.json)",
@@ -84,7 +117,8 @@ SANDBOX_KEYS = {
 # Read(**/.env*) deny rules, which Claude Code merges into this list.
 SANDBOX_DENY_READ = ["~/.env", "~/.env.op", "~/.ssh", "~/.gnupg", "~/.aws", "~/.git-credentials",
                      "~/.config/gh/hosts.yml", "~/.claude.json", "~/.claude/.credentials.json",
-                     "~/.codex/auth.json"]
+                     "~/.codex/auth.json", "~/.config/antigravity/byok-secrets.json",
+                     "~/.gemini/antigravity/byok-secrets.json"]
 # Narrower than the ~/.ssh deny, so it re-opens only the public signer list that
 # `git log --show-signature` and `git verify-commit` read.
 SANDBOX_ALLOW_READ = ["~/.ssh/allowed_signers"]
@@ -98,7 +132,7 @@ SANDBOX_EXCLUDED = ["just ai-plan", "just ai-sync", "just ai-check", "just apply
                     "just plan", "just status", "just doctor", "just doctor-live",
                     "git fetch *", "git pull *", "git push *", "git commit *", "gh *"]
 # Keys whose local value the sync never adopts over, even with --adopt.
-SECURITY_KEYS = {"sandbox", "permissions"}
+SECURITY_KEYS = {"sandbox", "permissions", "agentMode", "enableTerminalSandbox", "artifactReviewPolicy"}
 
 # Rules for the auto-mode classifier (the default mode). "$defaults" keeps the built-ins.
 AUTO_SOFT_DENY = [
@@ -111,6 +145,22 @@ AUTO_SOFT_DENY = [
     "Sending project source or catalog data to an external service the task has not already been authorized to use",
     "Creating, changing or deleting workflow opt-in markers",
 ]
+
+
+def parse_clients(spec: str) -> set[str]:
+    if spec == "all":
+        return set(ALL_CLIENTS)
+    if spec == "both":
+        return {"claude", "codex"}
+    parts = [part.strip() for part in spec.split(",") if part.strip()]
+    if not parts or any(part not in ALL_CLIENTS for part in parts):
+        raise ValueError(f"Unknown client selection: {spec}")
+    return set(parts)
+
+
+def norm_antigravity_path(path: Path) -> str:
+    # Antigravity normalizes Windows paths by stripping drive letters and using forward slashes.
+    return re.sub(r"^[A-Za-z]:", "", path.as_posix())
 
 
 def hook_command(home: Path, platform: str, script: str, folder: str = ".claude/hooks") -> str:
@@ -200,13 +250,27 @@ def atomic_file(path: Path, data: bytes, mode=0o600) -> None:
             os.unlink(tmp)
 
 
+def remove_empty_dirs(path: Path) -> None:
+    """Remove an empty directory tree; fails closed if any file or symlink remains."""
+    for child in sorted(path.iterdir()):
+        if child.is_dir() and not child.is_symlink():
+            remove_empty_dirs(child)
+    path.rmdir()
+
+
 def restore(path: Path, value: dict) -> None:
     kind = value["kind"]
     if kind == "file" and not (path.is_dir() and not path.is_symlink()):
         atomic_file(path, base64.b64decode(value["data"]), value.get("mode", 0o600))
         return
+    if kind == "dir" and value.get("entries") == {}:
+        if path.is_symlink() or path.is_file():
+            raise ValueError(f"Folders are updated file by file, never replaced: {path}")
+        path.mkdir(parents=True, exist_ok=True)
+        return
     if kind == "dir" or (path.is_dir() and not path.is_symlink()):
-        raise ValueError(f"Folders are updated file by file, never replaced: {path}")
+        if kind != "absent":
+            raise ValueError(f"Folders are updated file by file, never replaced: {path}")
     if kind == "link":
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_name(".ai-link-" + uuid.uuid4().hex)
@@ -219,6 +283,8 @@ def restore(path: Path, value: dict) -> None:
         return
     if path.is_symlink() or path.is_file():
         path.unlink()
+    elif path.is_dir():
+        remove_empty_dirs(path)
     if kind == "absent":
         return
     raise ValueError("Invalid backup type")
@@ -275,7 +341,7 @@ class Sync:
         self._history = None
         self.root = root.resolve()
         self.platform = platform
-        self.clients = {"codex", "claude"} if clients == "both" else {clients}
+        self.clients = parse_clients(clients)
         # Same place on every platform: %USERPROFILE%\.local\state is not virtualized
         # by MSIX, unlike AppData\Local (Claude Desktop and Codex are MSIX apps).
         self.state_dir = self.home / ".local/state/dotfiles/ai"
@@ -310,7 +376,7 @@ class Sync:
         if value["kind"] not in {"file", "absent"}:
             raise ValueError(f"Linked configuration not supported: {path}")
         raw = base64.b64decode(value["data"]).decode("utf-8-sig") if value["kind"] == "file" else ""
-        document = (tomllib.loads(raw) if kind == "toml" else json.loads(raw)) if raw else {}
+        document = (tomllib.loads(raw) if kind == "toml" else json.loads(raw)) if raw.strip() else {}
         if not isinstance(document, dict):
             raise ValueError(f"Expected a configuration object: {path}")
         return raw, document
@@ -342,6 +408,8 @@ class Sync:
                 after = after_entries.get(name, {"kind": "absent"})
                 if not equivalent(before, after):
                     self.asset_operations(path / name, before, after)
+            if current["kind"] == "dir" and desired["kind"] == "absent":
+                self.operations.append({"path": str(path), "before": {"kind": "dir", "entries": {}}, "after": {"kind": "absent"}})
         else:
             self.operations.append({"path": str(path), "before": current, "after": desired})
 
@@ -446,9 +514,12 @@ class Sync:
         return False
 
     def skills(self, client):
-        folder = self.home / (".agents/skills" if client == "codex" else ".claude/skills")
+        folders = {"codex": ".agents/skills", "claude": ".claude/skills", "antigravity": ".gemini/config/skills"}
+        folder = self.home / folders[client]
         for source in sorted((self.root / "ai/skills").iterdir()):
             if not source.is_dir() or (self.platform == "windows" and source.name in LINUX_SKILLS):
+                continue
+            if client == "antigravity" and source.name in ANTIGRAVITY_EXCLUDED_SKILLS:
                 continue
             # Generated bytecode is not a skill asset. Backups and observed
             # destinations still use complete snapshots for safe rollback.
@@ -468,6 +539,13 @@ class Sync:
                 self.asset(target, {"kind": "absent"}, legacy=True)
             elif target.exists() or target.is_symlink():
                 raise ValueError(f"Review the foreign Atlas skill before retiring it: {target}")
+        if client == "antigravity":
+            for name in sorted(ANTIGRAVITY_EXCLUDED_SKILLS):
+                target = folder / name
+                rel = str(target.relative_to(self.home))
+                linked_here = target.is_symlink() and target.resolve() == (self.root / "ai/skills" / name).resolve()
+                if rel in self.state or linked_here:
+                    self.asset(target, {"kind": "absent"}, legacy=linked_here)
 
     def claude(self):
         base = self.home / ".claude"
@@ -618,6 +696,77 @@ class Sync:
         self.merged(path, original, tomllib.loads(raw), keys, raw)
         self.skills("codex")
 
+    def antigravity(self):
+        # Lean Dec 2026 setup: global rules, on-demand skills, deterministic hooks,
+        # read-only Linear MCP and CLI settings. No persistent single-task custom agents
+        # under ~/.gemini/config/agents/ (use Orchestrator + Skills + built-in research/browser).
+        base = self.home / ".gemini/config"
+        self.asset(base / "AGENTS.md", file_value(instructions("antigravity", self.platform, self.root)))
+        hooks = hook_scripts(self.root)
+        for name in ("ai-guard.py", "project-gate.py"):
+            self.asset(base / "hooks" / name, file_value(hooks[name]))
+        guard_cmd = hook_command(self.home, self.platform, "ai-guard.py", ".gemini/config/hooks")
+        gate_cmd = hook_command(self.home, self.platform, "project-gate.py", ".gemini/config/hooks")
+        hooks_path = base / "hooks.json"
+        _, original = self.read_config(hooks_path)
+        desired = copy.deepcopy(original)
+        hook_keys = {
+            ("ai-guard",): {
+                "PreToolUse": [{"matcher": ANTIGRAVITY_GUARD_MATCHER,
+                                "hooks": [{"type": "command", "command": guard_cmd, "timeout": 10}]}],
+                "PreInvocation": [{"type": "command", "command": guard_cmd, "timeout": 5}],
+            },
+            ("project-gate",): {
+                "SessionStart": [{"type": "command", "command": f"{gate_cmd} session-start", "timeout": 5}],
+                "PostToolUse": [{"matcher": "^(write_file|edit_file)$",
+                                 "hooks": [{"type": "command", "command": f"{gate_cmd} format", "timeout": 30}]}],
+                "PreToolUse": [{"matcher": "^run_command$",
+                                "hooks": [{"type": "command", "command": f"{gate_cmd} commit", "timeout": 30}]}],
+                "Stop": [{"type": "command", "command": f"{gate_cmd} check", "timeout": 300}],
+            },
+        }
+        for route, value in hook_keys.items():
+            put(desired, route, value)
+        self.merged(hooks_path, original, desired, hook_keys, json_text(desired))
+        mcp_path = base / "mcp_config.json"
+        _, original = self.read_config(mcp_path)
+        desired = copy.deepcopy(original)
+        servers = original.get("mcpServers", {})
+        if not isinstance(servers, dict):
+            raise ValueError(f"mcpServers must be a JSON object: {mcp_path}")
+        if "linear-write" in servers:
+            raise ValueError("Antigravity has a persistent linear-write server. Review and remove it explicitly; it is allowed only as a temporary per-session config.")
+        mcp_keys = {}
+        for name, url in ANTIGRAVITY_MCP.items():
+            route = ("mcpServers", name)
+            old = get(original, route)
+            if old != MISSING:
+                urls = [old[field] for field in ("url", "serverUrl") if field in old] if isinstance(old, dict) else []
+                if not isinstance(old, dict) or not urls or any(value != url for value in urls):
+                    raise ValueError(f"Different local connection: {name}; kept, not replaced")
+            mcp_keys[route + ("url",)] = url
+            put(desired, route + ("url",), url)
+        self.merged(mcp_path, original, desired, mcp_keys, json_text(desired))
+        cli_path = self.home / ".gemini/antigravity-cli/settings.json"
+        _, original = self.read_config(cli_path)
+        desired = copy.deepcopy(original)
+        cli_keys = dict(ANTIGRAVITY_CLI_KEYS)
+        for route, value in cli_keys.items():
+            put(desired, route, value)
+        for route, value in ANTIGRAVITY_CLI_DEFAULTS.items():
+            if get(original, route) == MISSING:
+                put(desired, route, value)
+        deny_read_rel = list(ANTIGRAVITY_DENY_READ_REL)
+        if self.platform == "windows":
+            deny_read_rel.extend(["AppData/Roaming/GitHub CLI/hosts.yml", "AppData/Roaming/antigravity/byok-secrets.json"])
+        deny_rules = [f"read_file({norm_antigravity_path(self.home / rel)})" for rel in deny_read_rel]
+        deny_rules += [f"write_file({norm_antigravity_path(self.home / rel)})" for rel in ANTIGRAVITY_DENY_WRITE_REL]
+        wanted = [(("permissions", "deny"), rule) for rule in deny_rules]
+        entries = self.managed_entries(cli_path, original, desired, wanted)
+        self.merged(cli_path, original, desired, cli_keys, json_text(desired))
+        self.next_state[str(cli_path.relative_to(self.home))]["entries"] = entries
+        self.skills("antigravity")
+
     def plan(self):
         for client in sorted(self.clients):
             getattr(self, client)()
@@ -715,7 +864,8 @@ def main():
     parser.add_argument("mode", choices=["plan", "apply", "check", "rollback"])
     parser.add_argument("--home", type=Path, default=Path.home())
     parser.add_argument("--platform", choices=["linux", "windows"], default="windows" if os.name == "nt" else "linux")
-    parser.add_argument("--clients", choices=["both", "claude", "codex"], default="both")
+    parser.add_argument("--clients", default="all",
+                        help="all, both (claude+codex), claude, codex, antigravity or a comma-separated list")
     parser.add_argument("--backup", type=Path)
     parser.add_argument("--adopt", action="store_true",
                         help="Adopt copies from an earlier deployment of this repo when the ledger is missing")

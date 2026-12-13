@@ -91,6 +91,12 @@ Do not add this server to user or project settings. Follow the same fresh
 preview and confirmation contract. Delete only that exact temporary file after
 the authorized session ends.
 
+In Antigravity, the CLI has no single-session `--mcp-config` override and
+`sync-ai.py` rejects a persistent `linear-write` entry in
+`~/.gemini/config/mcp_config.json`. Keep Antigravity read-only (`linear`), and
+execute authorized Linear mutations from a temporary Claude Code or Codex write
+session using the draft preview prepared in Antigravity.
+
 ## Provenance
 
 This local adaptation is based on an official OpenAI skill. See the

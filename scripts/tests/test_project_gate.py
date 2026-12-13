@@ -401,5 +401,126 @@ class VerifyReminderTest(GateCase):
         self.assertNotIn("verification-before-completion", first.stderr)
 
 
+class AntigravityProjectGateTest(GateCase):
+    def setUp(self):
+        super().setUp()
+        self.transcript = self.repo.parent / "transcript.jsonl"
+        self.transcript.write_text("", encoding="utf-8")
+        self.env = {"TMPDIR": self.tmp.name, "TMP": self.tmp.name, "TEMP": self.tmp.name}
+
+    def planner_call(self, step_index, name, **args):
+        self.planner_calls(step_index, [(name, args)])
+
+    def planner_calls(self, step_index, calls):
+        tool_calls = [{"name": name, "args": {k: json.dumps(v) for k, v in args.items()}}
+                      for name, args in calls]
+        entry = {"step_index": step_index, "type": "PLANNER_RESPONSE", "tool_calls": tool_calls}
+        with self.transcript.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(entry) + "\n")
+
+    def generic_step(self, step_index, status="DONE", error=None):
+        entry = {"step_index": step_index, "type": "GENERIC", "status": status}
+        if error:
+            entry["error"] = error
+        with self.transcript.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(entry) + "\n")
+
+    def agy(self, mode, payload):
+        result = self.gate(mode, {"conversationId": "conv-ag", "transcriptPath": str(self.transcript),
+                                  **payload}, env=self.env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def test_failed_edit_and_failed_verify_in_antigravity_transcript(self):
+        # Single failed edit_file (step 1 -> GENERIC ERROR at step 2) must not trigger reminders.
+        self.planner_call(1, "edit_file", Path=str(self.repo / "a.txt"))
+        self.generic_step(2, status="ERROR", error="blocked by ai-guard")
+        self.assertEqual(self.agy("commit", {"hookEventName": "PreToolUse",
+                                             "toolCall": {"name": "run_command", "args": {"CommandLine": "git commit -m x"}}}),
+                         {"decision": "allow"})
+        self.assertEqual(self.agy("check", {"hookEventName": "Stop", "terminationReason": "NO_TOOL_CALL",
+                                            "continuationActive": False}),
+                         {"decision": "stop"})
+
+        # Multi-call step: call 0 (update_focus) succeeds at step 4; call 1 (edit_file) fails at step 5.
+        self.planner_calls(3, [("update_focus", {"focus": "x"}), ("edit_file", {"Path": str(self.repo / "a.txt")})])
+        self.generic_step(4, status="DONE")
+        self.generic_step(5, status="ERROR", error="Target not found")
+        self.assertEqual(self.agy("commit", {"hookEventName": "PreToolUse",
+                                             "toolCall": {"name": "run_command", "args": {"CommandLine": "git commit -m x"}}}),
+                         {"decision": "allow"})
+
+        # Multi-call step: call 0 (edit_file) succeeds at step 7; call 1 fails at step 8 -> triggers reminder.
+        self.planner_calls(6, [("edit_file", {"Path": str(self.repo / "a.txt")}), ("read_file", {"Path": str(self.repo / "b.txt")})])
+        self.generic_step(7, status="DONE")
+        self.generic_step(8, status="ERROR", error="denied")
+        # A failed read_file of verification-before-completion must not clear that edit.
+        self.planner_call(9, "read_file", Path="/home/u/.gemini/config/skills/verification-before-completion/SKILL.md")
+        self.generic_step(10, status="ERROR", error="missing")
+        deny = self.agy("commit", {"hookEventName": "PreToolUse",
+                                   "toolCall": {"name": "run_command", "args": {"CommandLine": "git commit -m x"}}})
+        self.assertEqual(deny["decision"], "deny")
+
+    def test_session_start_advertises_local_git_gate_settings(self):
+        self.assertEqual(self.agy("session-start", {"hookEventName": "SessionStart"}), {})
+        self.git("config", "ai.check", "pnpm lint")
+        self.git("config", "ai.format", "pnpm prettier --write")
+        out = self.agy("session-start", {"hookEventName": "SessionStart"})
+        msg = out["injectSteps"][0]["systemMessage"]["systemMessage"]
+        self.assertIn("ai.check=pnpm lint", msg)
+        self.assertIn("ai.format=pnpm prettier --write", msg)
+
+    def test_format_commit_and_stop_follow_antigravity_protojson(self):
+        marker = self.repo.parent / "formatted"
+        self.git("config", "ai.format", self.python(f"import sys; open(r'{marker}', 'w').write(sys.argv[1])"))
+        out = self.agy("format", {"hookEventName": "PostToolUse",
+                                  "toolCall": {"name": "edit_file", "args": {"Path": str(self.repo / "a.txt")}}})
+        self.assertEqual(out, {})
+        self.assertEqual(Path(marker.read_text()).resolve(), (self.repo / "a.txt").resolve())
+
+        self.planner_call(1, "edit_file", Path=str(self.repo / "a.txt"))
+        commit_deny = self.agy("commit", {"hookEventName": "PreToolUse",
+                                          "toolCall": {"name": "run_command", "args": {"CommandLine": "git commit -m x"}}})
+        self.assertEqual(commit_deny["decision"], "deny")
+        self.assertIn("a commit is not a verification", commit_deny["reason"])
+        # Second commit with same unverified edit passes (one-shot reminder).
+        self.assertEqual(self.agy("commit", {"hookEventName": "PreToolUse",
+                                             "toolCall": {"name": "run_command", "args": {"CommandLine": "git commit -m x"}}}),
+                         {"decision": "allow"})
+
+        # Mentioning /verify mid-sentence in USER_INPUT must not satisfy verification.
+        with self.transcript.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"type": "USER_INPUT", "content": "please do not skip /verify"}) + "\n")
+        stop_cont = self.agy("check", {"hookEventName": "Stop", "terminationReason": "NO_TOOL_CALL",
+                                       "continuationActive": False})
+        self.assertEqual(stop_cont["decision"], "continue")
+        self.assertIn("verification-before-completion", stop_cont["reason"])
+
+        # Reading the verification skill satisfies the reminder for subsequent edits/commits.
+        self.planner_call(2, "edit_file", Path=str(self.repo / "a.txt"))
+        self.planner_call(3, "read_file", Path="/home/u/.gemini/config/skills/verification-before-completion/SKILL.md")
+        self.assertEqual(self.agy("commit", {"hookEventName": "PreToolUse",
+                                             "toolCall": {"name": "run_command", "args": {"CommandLine": "git commit -m y"}}}),
+                         {"decision": "allow"})
+        self.assertEqual(self.agy("check", {"hookEventName": "Stop", "terminationReason": "NO_TOOL_CALL",
+                                            "continuationActive": False}),
+                         {"decision": "stop"})
+
+    def test_stop_respects_user_cancel_and_ai_check_continuation(self):
+        self.git("config", "ai.check", self.python("import sys; print('lint broke'); sys.exit(3)"))
+        self.assertEqual(self.agy("check", {"hookEventName": "Stop", "terminationReason": "NO_TOOL_CALL",
+                                            "continuationActive": False}), {"decision": "stop"})
+        (self.repo / "a.txt").write_text("changed\n")
+        self.assertEqual(self.agy("check", {"hookEventName": "Stop", "terminationReason": "USER_CANCELED",
+                                            "continuationActive": False}), {"decision": "stop"})
+        first = self.agy("check", {"hookEventName": "Stop", "terminationReason": "NO_TOOL_CALL",
+                                   "continuationActive": False})
+        self.assertEqual(first["decision"], "continue")
+        self.assertIn("lint broke", first["reason"])
+        second = self.agy("check", {"hookEventName": "Stop", "terminationReason": "NO_TOOL_CALL",
+                                    "continuationActive": True})
+        self.assertEqual(second, {"decision": "stop"})
+
+
 if __name__ == "__main__":
     unittest.main()

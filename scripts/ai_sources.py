@@ -6,6 +6,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 LINUX_SKILLS = {"cachyos-host-audit"}
+# `verify` is Claude Code's pre-commit hook skill; Antigravity has no `name-only`
+# override, so deploying it wastes description budget and competes with `verification-before-completion`.
+ANTIGRAVITY_EXCLUDED_SKILLS = frozenset({"verify"})
 RETIRED = {"frontend-task", "reuse-first", "visual-direction"}
 # Invocation policy for every skill; unlisted skills fail the checks.
 # - IMPLICIT: the model picks them from their description.

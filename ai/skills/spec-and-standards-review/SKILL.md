@@ -11,8 +11,9 @@ Review without modifying the target.
    staged, unstaged, and relevant untracked changes in scope. Record exclusions.
 2. When custom agents are available, dispatch `reviewer-spec` and
    `reviewer-standards` in parallel with the same range, requirements and
-   evidence, and wait for both reports. Otherwise, perform two independent
-   passes and disclose the fallback.
+   evidence, and wait for both reports. When custom roles are unavailable, use
+   the client's read-only subagent or perform two independent passes and
+   disclose the fallback.
 3. The spec pass builds a traceability table: requirement, evidence location,
    status, and consequence. It marks specification gaps separately from
    implementation defects.

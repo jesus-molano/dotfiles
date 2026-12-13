@@ -7,6 +7,9 @@
   with `sed -i`, heredocs or redirections.
 - Write Bash tool commands in POSIX shell syntax, never fish syntax. Use
   absolute paths instead of a `cd` to the working directory.
+- Custom read-only roles: use `reuse-scout` for bounded reuse searches,
+  `catalog-writer` for Tessera card drafts, and `reviewer-web`,
+  `reviewer-standards`, `reviewer-spec` or `reviewer-linux` for scoped reviews.
 - The `ai-guard` hook and the `permissions.deny` rules block the hard limits;
   every other limit above still applies.
 - A stop or commit blocked by `project-gate` means the project's checks failed

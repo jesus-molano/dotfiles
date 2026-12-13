@@ -31,10 +31,11 @@ consequences (behavior, accessibility, consistency or maintenance). Do not
 demand an incompatible abstraction, and do not treat established native HTML
 as duplication.
 
-Use `reviewer-web` or up to three subagents only when the axes are independent
-and the diff justifies it. Give each one the base, the range and any check
-results, and wait for every report before you write yours. Avoid style-only
-comments, hypotheses without a code path and generic advice.
+Use `reviewer-web` (or the client's read-only research/review subagent) or up to
+three subagents only when the axes are independent and the diff justifies it.
+Give each one the base, the range and any check results, and wait for every
+report before you write yours. Avoid style-only comments, hypotheses without a
+code path and generic advice.
 
 ## Validate findings
 
