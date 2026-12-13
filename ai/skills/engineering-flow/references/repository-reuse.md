@@ -15,11 +15,11 @@ requirements, contracts or relevant code changed.
   the whole catalog into context, and never start initialization (`init`)
   unless the user asks for it: an uninitialized project uses the search below.
 - **Search.** Otherwise, or to fill a gap, delegate one bounded search to
-  `reuse-scout` (light model, read-only). Give it the repository, the requested
-  behavior, the platform and known owner paths, not the whole conversation. It
-  returns candidate paths, contracts, real consumers and evidence gaps. If
-  delegation is unavailable, say so and do the minimum local inspection; never
-  claim a model switch that did not happen.
+  `reuse-scout` (or the client's read-only search subagent on a light model).
+  Give it the repository, the requested behavior, the platform and known owner
+  paths, not the whole conversation. It returns candidate paths, contracts, real
+  consumers and evidence gaps. If delegation is unavailable, say so and do the
+  minimum local inspection; never claim a model switch that did not happen.
 
 ## Decide
 

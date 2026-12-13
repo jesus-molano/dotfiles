@@ -35,7 +35,8 @@ description: Guides a request to implement, add, build, change, refactor or fix 
    - small or low risk: no agent reviewer, unless the change crosses a public,
      security, data, accessibility-critical or deployment boundary;
    - medium: one read-only reviewer (`reviewer-web` for web, otherwise
-     `reviewer-standards`);
+     `reviewer-standards`; on clients without custom roles, the built-in
+     read-only reviewer/research subagent);
    - large or high risk: at least one read-only reviewer plus only the narrow
      specialists the changed domains justify.
    Run the reviewer in the foreground and wait for its result in the same

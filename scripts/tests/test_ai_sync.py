@@ -600,6 +600,7 @@ class AISyncTest(unittest.TestCase):
         self.assertFalse((self.home / ".gemini/config/GEMINI.md").exists(), "avoid duplicate global rules")
         self.assertFalse((self.home / ".gemini/config/agents").exists(), "no persistent single-task custom agents")
         self.assertTrue((self.home / ".gemini/config/skills/engineering-flow/SKILL.md").is_file())
+        self.assertFalse((self.home / ".gemini/config/skills/verify").exists())
         self.assertFalse((self.home / ".gemini/config/skills/cachyos-host-audit").exists())
         self.assertTrue((self.home / ".gemini/config/hooks/ai-guard.py").is_file())
         self.assertTrue((self.home / ".gemini/config/hooks/project-gate.py").is_file())
@@ -608,6 +609,7 @@ class AISyncTest(unittest.TestCase):
         self.assertEqual(sync.read_json(self.home / ".gemini/config/config.json"), app_config)
         hooks = sync.read_json(self.home / ".gemini/config/hooks.json")
         self.assertIn("custom-plugin", hooks)
+        self.assertTrue(hooks["project-gate"]["SessionStart"][0]["command"].endswith(" session-start"))
         matcher = re.compile(hooks["ai-guard"]["PreToolUse"][0]["matcher"])
         for tool in ("run_command", "read_file", "write_file", "edit_file", "run_workflow", "swarm",
                      "schedule", "send_message", "call_mcp_tool", "mcp_linear_list"):
@@ -622,10 +624,14 @@ class AISyncTest(unittest.TestCase):
         self.assertIs(cli["enableTerminalSandbox"], True)
         self.assertEqual(cli["artifactReviewPolicy"], "asks-for-review")
         self.assertEqual(cli["usageIndicators"], ["context", "quota", "reset"])
+        self.assertEqual(cli["colorScheme"], "adaptive")
+        self.assertEqual(cli["queuedMessages"], "queue")
         self.assertEqual(cli["model"], "Orchestrator (Neon)")
         self.assertEqual(cli["trustedWorkspaces"], ["/repo"])
         self.assertEqual(cli["permissions"]["allow"], ["command(git status)"])
         self.assertTrue(any(r.endswith("/.config/antigravity/byok-secrets.json)") for r in cli["permissions"]["deny"]))
+        self.assertTrue(any(r.endswith("/.gemini/antigravity/byok-secrets.json)") for r in cli["permissions"]["deny"]))
+        self.assertTrue(any(r.endswith("/AppData/Roaming/antigravity/byok-secrets.json)") for r in cli["permissions"]["deny"]))
         self.assertTrue(any(r.endswith("/AppData/Roaming/GitHub CLI/hosts.yml)") for r in cli["permissions"]["deny"]))
         self.assertTrue(any(r.startswith("write_file(") and r.endswith("/workflow-grants)") for r in cli["permissions"]["deny"]))
         self.assertEqual(self.build("windows", "antigravity").operations, [])
@@ -635,6 +641,39 @@ class AISyncTest(unittest.TestCase):
         self.assertEqual((self.home / ".gemini/config/mcp_config.json").read_text(encoding="utf-8"), "")
         self.assertEqual(sync.read_json(self.home / ".gemini/config/hooks.json"),
                          {"custom-plugin": {"Stop": [{"command": "echo ok"}]}})
+
+    def test_antigravity_retires_managed_verify_and_keeps_user_defaults(self):
+        # Simulate a prior Windows deployment that still owned `.gemini/config/skills/verify`.
+        verify_dir = self.home / ".gemini/config/skills/verify"
+        (verify_dir / "agents").mkdir(parents=True)
+        skill_bytes = (sync.ROOT / "ai/skills/verify/SKILL.md").read_bytes()
+        yaml_bytes = (sync.ROOT / "ai/skills/verify/agents/openai.yaml").read_bytes()
+        (verify_dir / "SKILL.md").write_bytes(skill_bytes)
+        (verify_dir / "agents/openai.yaml").write_bytes(yaml_bytes)
+        (verify_dir / "empty-subdir").mkdir()
+        first = self.build("windows", "antigravity")
+        first.state[str(verify_dir.relative_to(self.home))] = {"value": sync.snapshot(verify_dir, skip_python_cache=True)}
+        first.next_state = sync.copy.deepcopy(first.state)
+        first.operations.clear()
+        first.asset_expected.clear()
+        first.plan()
+        backup = first.apply()
+        self.assertIsNotNone(backup)
+        self.assertFalse(verify_dir.exists())
+        self.assertEqual(self.build("windows", "antigravity").operations, [])
+        # Rollback restores the retired verify directory and its files cleanly.
+        sync.Sync(self.home, "windows", "antigravity").rollback(backup)
+        self.assertTrue((verify_dir / "SKILL.md").is_file())
+        self.assertEqual((verify_dir / "SKILL.md").read_bytes(), skill_bytes)
+        self.assertEqual((verify_dir / "agents/openai.yaml").read_bytes(), yaml_bytes)
+        # Local changes to non-owned defaults (colorScheme, queuedMessages) must not conflict.
+        self.build("windows", "antigravity").apply()
+        cli_path = self.home / ".gemini/antigravity-cli/settings.json"
+        cli = sync.read_json(cli_path)
+        cli["colorScheme"] = "tokyo night"
+        cli["queuedMessages"] = "send-immediately"
+        self.json_write(".gemini/antigravity-cli/settings.json", cli)
+        self.assertEqual(self.build("windows", "antigravity").operations, [])
 
     def test_antigravity_rejects_persistent_linear_write_and_conflicting_url(self):
         self.json_write(".gemini/config/mcp_config.json", {"mcpServers": None})

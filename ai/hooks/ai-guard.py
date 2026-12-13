@@ -36,13 +36,37 @@ still reach anything that user can.
 """
 from __future__ import annotations
 
+import json
+import sys
+
+# Fast-path non-initial Antigravity PreInvocation calls before importing regex/subprocess
+# modules: PreInvocation fires before every model call in a turn, but only invocationNum == 0
+# can record a user opt-in.
+_PRELOADED_EVENT: dict | None = None
+if __name__ == "__main__":
+    for _stream in (sys.stdin, sys.stdout, sys.stderr):
+        # Windows defaults to the ANSI code page; hooks exchange UTF-8.
+        if hasattr(_stream, "reconfigure"):
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+    try:
+        _raw_event = json.load(sys.stdin)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        sys.exit(0)
+    if not isinstance(_raw_event, dict):
+        sys.exit(0)
+    if (
+        _raw_event.get("hookEventName") == "PreInvocation"
+        and (_raw_event.get("invocationNum", 0) != 0 or _raw_event.get("agentId") or _raw_event.get("agent_id"))
+    ):
+        print("{}")
+        sys.exit(0)
+    _PRELOADED_EVENT = _raw_event
+
 import bisect
 import fnmatch
-import json
 import os
 import re
 import subprocess
-import sys
 import time
 from pathlib import Path
 
@@ -66,14 +90,16 @@ CREDENTIAL = re.compile(
     r"(^|/)\.claude\.json(\.[^/]*)?$"                         # Claude config, with MCP tokens
     r"|(\.claude|CLAUDE_CONFIG_DIR)\}?/\.credentials\.json$"  # Claude Code login
     r"|(\.codex|CODEX_HOME)\}?/auth\.json$"                   # Codex login
-    r"|(^|/)\.config/antigravity/byok-secrets\.json$"         # Antigravity Linux BYOK API key
+    r"|(^|/)(?:\.config|\.gemini|(?i:(?:%appdata%|appdata(?:/roaming)?)))/(?i:antigravity/byok-secrets\.json)$"  # Antigravity BYOK API key
     r"|(^|/)(?:gh|(?:(?i:github)\s+)?(?i:cli))/hosts\.yml$|GH_CONFIG_DIR\}?/hosts\.yml$"  # GitHub CLI tokens (Windows: `GitHub CLI`)
     r"|(^|/)\.git-credentials$|(^|/)\.(aws|gnupg)(/|$)|(^|/)\.ssh(/(?!.*\.pub$)|$)")
 SAFE_SECRET_SUFFIXES = (".example", ".template", ".sample")
 # The part of a credential path that makes it secret, for globs such as `~/.codex/*.json`.
 CREDENTIAL_SAMPLES = (".claude.json", ".claude/.credentials.json", ".codex/auth.json",
-                      ".config/antigravity/byok-secrets.json", "gh/hosts.yml",
-                      ".git-credentials", ".aws/credentials", ".gnupg/pubring.kbx", ".ssh/id_ed25519")
+                      ".config/antigravity/byok-secrets.json", "appdata/roaming/antigravity/byok-secrets.json",
+                      "appdata/antigravity/byok-secrets.json", ".gemini/antigravity/byok-secrets.json",
+                      "gh/hosts.yml", ".git-credentials", ".aws/credentials", ".gnupg/pubring.kbx",
+                      ".ssh/id_ed25519")
 CREDENTIAL_TEXT = re.compile(
     r"(?<![\w./-])op(?:\.exe)?(?:\s+-[\w-]+(?:[=\s]+(?!-)\S+)?){0,16}\s+(?:read|inject|item|document)\b"
     r"|(?<![\w./-])op(?:\.exe)?\s[^\n;&|]{0,400}--no-masking"
@@ -845,6 +871,27 @@ PS_PROGRAMS = {
 }
 PS_HOME = re.compile(r"^(\$env:(userprofile|home)|\$\{env:(userprofile|home)\}|\$home|\$\{home\}"
                      r"|%userprofile%|%homedrive%%homepath%|~)(?=$|[\\/])", re.I)
+PS_ITEM_PROP = re.compile(r"^\$(?:_|psitem|\{_\}|\{psitem\})\.(?:name|fullname|basename|extension)$", re.I)
+PS_NEG_CMP = {"-notlike", "-inotlike", "-cnotlike", "-notmatch", "-inotmatch", "-cnotmatch", "-ne", "-ine", "-cne"}
+PS_LOGIC = {"-and", "-or"}
+
+
+def credit_ps_negative_filter(words: list[str], spans: list, context: Context) -> bool:
+    """Allow pure Where-Object exclusion filters like `$_.Name -notlike '*env*'`, without expansions."""
+    if len(words) < 3 or (len(words) - 3) % 4 != 0:
+        return False
+    pattern_spans = []
+    for index in range(0, len(words), 4):
+        if index > 0 and words[index - 1].lower() not in PS_LOGIC:
+            return False
+        lhs, op, rhs = words[index], words[index + 1], words[index + 2]
+        if not PS_ITEM_PROP.fullmatch(lhs) or op.lower() not in PS_NEG_CMP:
+            return False
+        if not rhs or "$" in rhs or "`" in rhs:
+            return False
+        pattern_spans.append(spans[index + 2])
+    context.credit(pattern_spans, "dotenv", "credential")
+    return True
 
 
 def ps_word(token: str) -> str:
@@ -893,6 +940,8 @@ def check_powershell(command: str, depth: int = 0) -> str | None:
             continue
         words, spans = [word for word, _ in segment], [span for _, span in segment]
         context.credit(spans[1:], "alias")
+        if not piped and credit_ps_negative_filter(words, spans, context):
+            continue
         name = os.path.basename(words[0]).lower().removesuffix(".exe")
         if name in {"gp", "gpv"}:  # Get-ItemProperty(Value) here, not the zsh push aliases
             context.credit(spans[:1], "alias")
@@ -1029,7 +1078,8 @@ def decide_antigravity(event: dict) -> str | None:
             return MESSAGING_REASON
         if carries_opt_in(command):
             return OPT_IN_REASON
-        return check_bash(command) or (check_powershell(command) if os.name == "nt" else None)
+        # Antigravity runs Windows `run_command` in PowerShell and Unix `run_command` in POSIX shell.
+        return check_powershell(command) if os.name == "nt" else check_bash(command)
     if tool in {"read_file", "write_file", "edit_file"} and isinstance(data.get("Path"), str):
         path = data["Path"]
         if names_grants(path):
@@ -1080,17 +1130,20 @@ def decide(event: dict) -> str | None:
     return None
 
 
-def main() -> int:
-    for stream in (sys.stdin, sys.stdout, sys.stderr):
-        # Windows defaults to the ANSI code page; hooks exchange UTF-8.
-        if hasattr(stream, "reconfigure"):
-            stream.reconfigure(encoding="utf-8", errors="replace")
-    try:
-        event = json.load(sys.stdin)
-    except (json.JSONDecodeError, UnicodeDecodeError):
-        return 0
-    if not isinstance(event, dict):
-        return 0
+def main(preloaded: dict | None = None) -> int:
+    if preloaded is not None:
+        event = preloaded
+    else:
+        for stream in (sys.stdin, sys.stdout, sys.stderr):
+            # Windows defaults to the ANSI code page; hooks exchange UTF-8.
+            if hasattr(stream, "reconfigure"):
+                stream.reconfigure(encoding="utf-8", errors="replace")
+        try:
+            event = json.load(sys.stdin)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return 0
+        if not isinstance(event, dict):
+            return 0
     antigravity = is_antigravity(event)
     if antigravity and event.get("hookEventName") == "PreInvocation":
         try:
@@ -1131,4 +1184,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(_PRELOADED_EVENT))

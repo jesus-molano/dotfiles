@@ -23,7 +23,7 @@ Design goals, in order:
 |---|---|---|---|---|
 | Global rules | `ai/rules/common.md` + `ai/adapters/<client>.md` + `ai/adapters/<platform>.md` | `~/.claude/CLAUDE.md` (generated) | `~/.codex/AGENTS.md` (generated, versioned) | `~/.gemini/config/AGENTS.md` (generated; no parallel `GEMINI.md`) |
 | Project rules | Each repository | `CLAUDE.md` and `AGENTS.md` (`claude-md-and-agents-md`) | `AGENTS.md` | `AGENTS.md` |
-| Skills | `ai/skills/` (17 own + vendored `playwright-cli`) | `~/.claude/skills/` | `~/.agents/skills/` | `~/.gemini/config/skills/` |
+| Skills | `ai/skills/` (17 own + vendored `playwright-cli`) | `~/.claude/skills/` | `~/.agents/skills/` | `~/.gemini/config/skills/` *(excludes Claude-only `verify`, and Linux-only `cachyos-host-audit` on Windows)* |
 | Roles | `ai/roles/*.json` | `~/.claude/agents/*.md` | `~/.codex/agents/*.toml` | — *(uses Orchestrator + skills + built-in `research` and `browser` to avoid subagent token overhead)* |
 | Hooks | `ai/hooks/*.py` | `~/.claude/hooks/` + `settings.json` | `~/.codex/hooks/` + `hooks.json` | `~/.gemini/config/hooks/` + `hooks.json` |
 | Settings | `scripts/sync-ai.py` | managed keys in `~/.claude/settings.json` | managed keys in `~/.codex/config.toml` | managed keys in `~/.gemini/antigravity-cli/settings.json` *(App GUI `config.json` stays untouched)* |
@@ -74,11 +74,11 @@ local `model` choice and `trustedWorkspaces` are never modified.
 | Piece | Managed value | Why |
 |---|---|---|
 | `~/.gemini/config/AGENTS.md` | `common.md` + `antigravity.md` + `<platform>.md` | Always-on rules (~150 lines, well under Antigravity's 24 KB file cap and 20k-token rules budget). No parallel `GEMINI.md`, because Antigravity loads both cumulatively. |
-| `~/.gemini/config/skills/` | Links (Linux) or copies (Windows) of `ai/skills/` | Shared by App, CLI and IDE. Antigravity natively honors `disable-model-invocation: true` on user skills. |
+| `~/.gemini/config/skills/` | Links (Linux) or copies (Windows) of `ai/skills/`, excluding `verify` (Claude Code pre-commit skill) and `cachyos-host-audit` on Windows | Shared by App, CLI and IDE. Antigravity natively honors `disable-model-invocation: true` on user skills. |
 | `~/.gemini/config/agents/` | None *(deliberately empty)* | Avoids the subagent cold-start token multiplier and shared 20k customization-budget tax. Antigravity uses a single thread or **Orchestrator** plus skills, and falls back to the tuned built-in `research` and `browser` subagents only when isolation genuinely helps. |
-| `~/.gemini/config/hooks.json` | Named blocks `ai-guard` (`PreToolUse`, `PreInvocation`) and `project-gate` (`PostToolUse`, `PreToolUse`, `Stop`) | Foreign and plugin hooks stay untouched. Both scripts auto-detect Antigravity's camelCase protojson protocol and return `exit 0` with `{"decision": "deny"|"allow"|"continue"|"stop"}` because non-zero exits fail open in Antigravity user hooks. |
+| `~/.gemini/config/hooks.json` | Named blocks `ai-guard` (`PreToolUse`, `PreInvocation`) and `project-gate` (`SessionStart`, `PostToolUse`, `PreToolUse`, `Stop`) | Foreign and plugin hooks stay untouched. Both scripts auto-detect Antigravity's camelCase protojson protocol and return `exit 0` with `{"decision": "deny"|"allow"|"continue"|"stop"}` because non-zero exits fail open in Antigravity user hooks. `ai-guard.py` fast-paths non-initial `PreInvocation` calls before importing heavy modules, and `project-gate.py session-start` advertises active `ai.*` repo config once per session. |
 | `~/.gemini/config/mcp_config.json` | `linear` (`https://mcp.linear.app/mcp/readonly`) | Read-only Linear endpoint; refuses a persistent `linear-write` or a conflicting `linear` URL. Install optional partner docs plugins (such as Context7 or Google Developer Knowledge) from the Antigravity Marketplace instead of hardcoding tokens. |
-| `~/.gemini/antigravity-cli/settings.json` | `$schema`, `agentMode: "auto"`, `enableTerminalSandbox: true`, `artifactReviewPolicy: "asks-for-review"`, `usageIndicators: ["context", "quota", "reset"]`, `pickerGrouping: "grouped"`, `notifications: true`, and normalized absolute-path `permissions.deny` rules for credential stores and `workflow-grants` | Enables OS-level terminal sandboxing (Linux namespaces, Windows 11 24H2+ AppContainer) and live context/quota indicators while keeping local `model` and `trustedWorkspaces`. |
+| `~/.gemini/antigravity-cli/settings.json` | `$schema`, `agentMode: "auto"`, `enableTerminalSandbox: true`, `artifactReviewPolicy: "asks-for-review"`, `usageIndicators: ["context", "quota", "reset"]`, `pickerGrouping: "grouped"`, `notifications: true`, non-owned defaults (`colorScheme: "adaptive"`, `queuedMessages: "queue"`), and normalized absolute-path `permissions.deny` rules for credential stores and `workflow-grants` | Enables OS-level terminal sandboxing (Linux namespaces, Windows 11 24H2+ AppContainer) and live context/quota indicators while keeping local `model`, `trustedWorkspaces`, and `/config` overrides for `colorScheme`/`queuedMessages`. Governs **Antigravity CLI and ACP IDE extensions**; the **Antigravity App** uses its Global Permissions UI, native terminal sandbox, and `ai-guard.py`. Tessera `provider-consent.json` is guarded by `ai-guard.py` rather than a directory-prefix `write_file()` deny rule because Tessera writes `catalog.json` inside `~/.local/share/tessera/projects/<slug>/`. |
 
 **Antigravity App GUI checklist (set once per machine, not overwritten by sync):**
 
@@ -109,7 +109,7 @@ blocks only what is never part of a normal task:
 | `gh repo delete`, `gh pr merge --admin`, `gh api -X DELETE`, `gh api` writes to `git/refs` or `git/tags`, and GraphQL `deleteRef`, `updateRef(s)` or `createRef` | Destructive publication is the user's. |
 | `stow` with a glob of packages | Never run Stow over every directory. |
 | `rm -r` of `/`, `~`, `$HOME`, `${HOME:?}` or the dotfiles checkout | No catastrophic deletion. |
-| A command or Antigravity file call that names a secret file or credential store, except the harmless uses listed below the table: `.env*` in any form (globs such as `.env*`, `.en?` or `*.env` for `find -name` and `grep --include`, braces such as `.en{v,}`, `HEAD:.env`, `@.env`, `< .env`, inside strings or scripts), `~/.claude.json`, `~/.claude/.credentials.json`, `~/.codex/auth.json`, `~/.config/antigravity/byok-secrets.json`, gh `hosts.yml` (including Windows `AppData/Roaming/GitHub CLI/hosts.yml`), `~/.git-credentials`, `~/.ssh` (except `*.pub`), `~/.gnupg`, `~/.aws`; also `op read`, `op inject`, `op item`, `op document`, `op run --no-masking`, `gh auth token`, `git credential fill` | Secrets only through `with-secrets`. |
+| A command or Antigravity file call that names a secret file or credential store, except the harmless uses listed below the table: `.env*` in any form (globs such as `.env*`, `.en?` or `*.env` for `find -name` and `grep --include`, braces such as `.en{v,}`, `HEAD:.env`, `@.env`, `< .env`, inside strings or scripts), `~/.claude.json`, `~/.claude/.credentials.json`, `~/.codex/auth.json`, Antigravity `byok-secrets.json` (`~/.config/antigravity/`, `~/.gemini/antigravity/`, `%APPDATA%/antigravity/`), gh `hosts.yml` (including Windows `AppData/Roaming/GitHub CLI/hosts.yml`), `~/.git-credentials`, `~/.ssh` (except `*.pub`), `~/.gnupg`, `~/.aws`; also `op read`, `op inject`, `op item`, `op document`, `op run --no-masking`, `gh auth token`, `git credential fill` | Secrets only through `with-secrets`. |
 | `tessera.py consent` and any write to `provider-consent.json` (redirections, copies, deletes, `sed -i`, inline scripts, PowerShell write cmdlets); reading or searching it is allowed | Only the user grants provider consent. |
 | `Workflow`, `run_workflow` and `swarm` tools, unless the user opted in for this session | Multi-agent workflows and swarms only on request. See [Workflow opt-in](#workflow-opt-in). |
 | Any shell command, `Write`, `Edit`, `MultiEdit`, `apply_patch`, `read_file`, `write_file` or `edit_file` that names `workflow-grants` (reads too: interpreter code cannot be told apart from a write) | Only the user grants the workflow opt-in. |
@@ -129,6 +129,9 @@ the text that the parser understood as harmless:
   the destination of `cp .env.example .env`. Credential stores are never
   written. Claude Code's own `Edit(**/.env)` deny rule still refuses recognized
   redirections into `.env`;
+- a pure PowerShell exclusion filter such as `Where-Object { $_.Name -notlike '*env*' }`
+  that uses only item properties (`$_.Name`, `$_.FullName`, `$_.BaseName`, `$_.Extension`)
+  and negative comparisons (`-notlike`, `-notmatch`, `-ne`) without `$()` or backtick expansions;
 - an alias name used as an argument;
 - comments, which never run;
 - nested code (`bash -c`, `eval`, a here-doc read by a shell) that passed its
@@ -525,7 +528,14 @@ just ai-eval                                  # all cases, 1 run each, $4 cap
 just ai-eval --runs 3 --model sonnet -j 3 --max-cost-usd 4   # steadier
 just ai-eval --case generic-bug --runs 3      # one case
 just ai-eval --outcome --model sonnet         # with and without the skills, $4 cap
+just ai-eval-antigravity --dry-run            # preview Antigravity / Gemini 4 smoke cases
+just ai-eval-antigravity --case implement-ui  # run headless `agy -p` routing smoke check
 ```
+
+For Antigravity / Gemini 4, `scripts/ai-eval-antigravity.py` (`just ai-eval-antigravity`)
+runs 8 curated smoke cases in isolated temporary directories via `agy -p --output-format stream-json --mode plan --sandbox`,
+detects loaded skills from `read_file` calls on `SKILL.md` and evaluates deterministic graders
+(`llm` judges and Claude `Skill`-arg contracts are marked skipped rather than faked).
 
 `scripts/ai-eval.sh` assembles a temporary plugin from `ai/skills` and the cases
 in `ai/evals/cases/`, runs it and keeps results under
@@ -876,7 +886,10 @@ where they are absent. Only the verification reminder below works without them.
 | `ai.check` | `Stop` | Runs the command when the state changed since the last passing run. The state is HEAD, the `ai.check` text and the working tree (tracked diff and untracked files), so a commit or a stash made during the turn does not skip the check. A failure exits 2 with the last 40 output lines, so Claude fixes it before ending the turn. In the same stop cycle (`stop_hook_active`), an unchanged state is not checked again, and a second failure lets the turn end and tells Claude to report it. |
 
 Keep `ai.check` fast (lint and typecheck, or unit tests that finish in
-seconds). The Stop entry allows 300 s; the hook keeps one 290 s budget for
+seconds). On Windows `project-gate.py` invokes `ai.check` and `ai.format`
+through `cmd.exe` (`shell=True`), so configure Windows repo commands with
+`cmd`-compatible syntax (`&&`, standard CLI tools) rather than PowerShell
+cmdlets. The Stop entry allows 300 s; the hook keeps one 290 s budget for
 all its Git calls and the check (the format hook: 27 s of 30 s), and keeps 8 s
 of it free to stop a command that times out. On timeout it kills the whole
 process tree (its own session and process group on Linux, `taskkill /T /F` on

@@ -19,7 +19,10 @@ import uuid
 from pathlib import Path
 
 import tomllib
-from ai_sources import NAMED_SKILLS, USER_SKILLS, ROOT, LINUX_SKILLS, RETIRED, hook_scripts, instructions, roles
+from ai_sources import (
+    ANTIGRAVITY_EXCLUDED_SKILLS, NAMED_SKILLS, USER_SKILLS, ROOT, LINUX_SKILLS, RETIRED,
+    hook_scripts, instructions, roles,
+)
 
 MISSING = {"$absent": True}
 GRANTS = ".local/state/dotfiles/ai/workflow-grants"
@@ -42,11 +45,19 @@ ANTIGRAVITY_CLI_KEYS = {
     ("pickerGrouping",): "grouped",
     ("notifications",): True,
 }
+# Defaults set only when absent and never owned afterwards, so a user's /config choice is kept.
+ANTIGRAVITY_CLI_DEFAULTS = {
+    ("colorScheme",): "adaptive",
+    ("queuedMessages",): "queue",
+}
 ANTIGRAVITY_DENY_READ_REL = (
     ".ssh", ".gnupg", ".aws", ".git-credentials", ".config/gh/hosts.yml",
     ".claude.json", ".claude/.credentials.json", ".codex/auth.json",
-    ".config/antigravity/byok-secrets.json",
+    ".config/antigravity/byok-secrets.json", ".gemini/antigravity/byok-secrets.json",
 )
+# Tessera `provider-consent.json` is guarded by ai-guard.py rather than a directory-prefix
+# write_file() deny rule, because Antigravity write_file rules match path prefixes (not mid-path
+# `*` globs) and Tessera curation legitimately writes `catalog.json` inside `~/.local/share/tessera/projects/`.
 ANTIGRAVITY_DENY_WRITE_REL = (GRANTS,)
 NOTIFY = {"hooks": [{"type": "command", "command": "claude-notify", "timeout": 5}]}
 CLAUDE_KEYS = {
@@ -80,6 +91,8 @@ DENY = ["Read(**/.env)", "Read(**/.env.*)",
         "Read(~/.ssh/**)", "Read(~/.gnupg/**)", "Read(~/.aws/**)", "Read(~/.git-credentials)",
         "Read(~/.config/gh/hosts.yml)", "Read(~/.claude.json)", "Read(~/.claude/.credentials.json)",
         "Read(~/.codex/auth.json)", "Read(~/.config/antigravity/byok-secrets.json)",
+        "Read(~/.gemini/antigravity/byok-secrets.json)",
+        "Read(~/AppData/Roaming/antigravity/byok-secrets.json)",
         # Claude applies Edit rules to every file write; Write deny rules are ignored.
         "Edit(~/.local/share/tessera/projects/*/provider-consent.json)",
         "Edit(~/AppData/Local/tessera/projects/*/provider-consent.json)",
@@ -103,7 +116,8 @@ SANDBOX_KEYS = {
 # Read(**/.env*) deny rules, which Claude Code merges into this list.
 SANDBOX_DENY_READ = ["~/.env", "~/.env.op", "~/.ssh", "~/.gnupg", "~/.aws", "~/.git-credentials",
                      "~/.config/gh/hosts.yml", "~/.claude.json", "~/.claude/.credentials.json",
-                     "~/.codex/auth.json", "~/.config/antigravity/byok-secrets.json"]
+                     "~/.codex/auth.json", "~/.config/antigravity/byok-secrets.json",
+                     "~/.gemini/antigravity/byok-secrets.json"]
 # Narrower than the ~/.ssh deny, so it re-opens only the public signer list that
 # `git log --show-signature` and `git verify-commit` read.
 SANDBOX_ALLOW_READ = ["~/.ssh/allowed_signers"]
@@ -235,13 +249,27 @@ def atomic_file(path: Path, data: bytes, mode=0o600) -> None:
             os.unlink(tmp)
 
 
+def remove_empty_dirs(path: Path) -> None:
+    """Remove an empty directory tree; fails closed if any file or symlink remains."""
+    for child in sorted(path.iterdir()):
+        if child.is_dir() and not child.is_symlink():
+            remove_empty_dirs(child)
+    path.rmdir()
+
+
 def restore(path: Path, value: dict) -> None:
     kind = value["kind"]
     if kind == "file" and not (path.is_dir() and not path.is_symlink()):
         atomic_file(path, base64.b64decode(value["data"]), value.get("mode", 0o600))
         return
+    if kind == "dir" and value.get("entries") == {}:
+        if path.is_symlink() or path.is_file():
+            raise ValueError(f"Folders are updated file by file, never replaced: {path}")
+        path.mkdir(parents=True, exist_ok=True)
+        return
     if kind == "dir" or (path.is_dir() and not path.is_symlink()):
-        raise ValueError(f"Folders are updated file by file, never replaced: {path}")
+        if kind != "absent":
+            raise ValueError(f"Folders are updated file by file, never replaced: {path}")
     if kind == "link":
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_name(".ai-link-" + uuid.uuid4().hex)
@@ -254,6 +282,8 @@ def restore(path: Path, value: dict) -> None:
         return
     if path.is_symlink() or path.is_file():
         path.unlink()
+    elif path.is_dir():
+        remove_empty_dirs(path)
     if kind == "absent":
         return
     raise ValueError("Invalid backup type")
@@ -377,6 +407,8 @@ class Sync:
                 after = after_entries.get(name, {"kind": "absent"})
                 if not equivalent(before, after):
                     self.asset_operations(path / name, before, after)
+            if current["kind"] == "dir" and desired["kind"] == "absent":
+                self.operations.append({"path": str(path), "before": {"kind": "dir", "entries": {}}, "after": {"kind": "absent"}})
         else:
             self.operations.append({"path": str(path), "before": current, "after": desired})
 
@@ -486,6 +518,8 @@ class Sync:
         for source in sorted((self.root / "ai/skills").iterdir()):
             if not source.is_dir() or (self.platform == "windows" and source.name in LINUX_SKILLS):
                 continue
+            if client == "antigravity" and source.name in ANTIGRAVITY_EXCLUDED_SKILLS:
+                continue
             # Generated bytecode is not a skill asset. Backups and observed
             # destinations still use complete snapshots for safe rollback.
             value = snapshot(source, skip_python_cache=True)
@@ -504,6 +538,13 @@ class Sync:
                 self.asset(target, {"kind": "absent"}, legacy=True)
             elif target.exists() or target.is_symlink():
                 raise ValueError(f"Review the foreign Atlas skill before retiring it: {target}")
+        if client == "antigravity":
+            for name in sorted(ANTIGRAVITY_EXCLUDED_SKILLS):
+                target = folder / name
+                rel = str(target.relative_to(self.home))
+                linked_here = target.is_symlink() and target.resolve() == (self.root / "ai/skills" / name).resolve()
+                if rel in self.state or linked_here:
+                    self.asset(target, {"kind": "absent"}, legacy=linked_here)
 
     def claude(self):
         base = self.home / ".claude"
@@ -675,6 +716,7 @@ class Sync:
                 "PreInvocation": [{"type": "command", "command": guard_cmd, "timeout": 5}],
             },
             ("project-gate",): {
+                "SessionStart": [{"type": "command", "command": f"{gate_cmd} session-start", "timeout": 5}],
                 "PostToolUse": [{"matcher": "^(write_file|edit_file)$",
                                  "hooks": [{"type": "command", "command": f"{gate_cmd} format", "timeout": 30}]}],
                 "PreToolUse": [{"matcher": "^run_command$",
@@ -710,9 +752,12 @@ class Sync:
         cli_keys = dict(ANTIGRAVITY_CLI_KEYS)
         for route, value in cli_keys.items():
             put(desired, route, value)
+        for route, value in ANTIGRAVITY_CLI_DEFAULTS.items():
+            if get(original, route) == MISSING:
+                put(desired, route, value)
         deny_read_rel = list(ANTIGRAVITY_DENY_READ_REL)
         if self.platform == "windows":
-            deny_read_rel.append("AppData/Roaming/GitHub CLI/hosts.yml")
+            deny_read_rel.extend(["AppData/Roaming/GitHub CLI/hosts.yml", "AppData/Roaming/antigravity/byok-secrets.json"])
         deny_rules = [f"read_file({norm_antigravity_path(self.home / rel)})" for rel in deny_read_rel]
         deny_rules += [f"write_file({norm_antigravity_path(self.home / rel)})" for rel in ANTIGRAVITY_DENY_WRITE_REL]
         wanted = [(("permissions", "deny"), rule) for rule in deny_rules]

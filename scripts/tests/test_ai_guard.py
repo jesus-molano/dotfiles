@@ -569,17 +569,49 @@ class AntigravityGuardTest(unittest.TestCase):
         self.assertEqual(bash("cat ~/.config/antigravity/byok-secrets.json").returncode, 2)
         for tool, path in (("read_file", "/repo/.env"),
                            ("read_file", "/home/u/.config/antigravity/byok-secrets.json"),
+                           ("read_file", "/home/u/AppData/Roaming/antigravity/byok-secrets.json"),
+                           ("read_file", "/home/u/.gemini/antigravity/byok-secrets.json"),
                            ("read_file", r"C:\Users\me\AppData\Roaming\GitHub CLI\hosts.yml"),
+                           ("read_file", r"C:\Users\me\AppData\Roaming\antigravity\byok-secrets.json"),
                            ("write_file", "/home/u/.ssh/id_ed25519"),
                            ("edit_file", "/home/u/.local/share/tessera/projects/p/provider-consent.json"),
                            ("read_file", "/home/u/.local/state/dotfiles/ai/workflow-grants/s1.json")):
             self.assertEqual(self.pre(tool, {"Path": path})["decision"], "deny", (tool, path))
+        for cmd in ("cat ~/AppData/Roaming/antigravity/byok-secrets.json",
+                    "cat ~/.gemini/antigravity/byok-secrets.json",
+                    "Get-Content C:\\Users\\me\\AppData\\Roaming\\Antigravity\\BYOK-SECRETS.json",
+                    "Get-Content $env:APPDATA\\antigravity\\byok-secrets.json",
+                    "Get-Content %APPDATA%\\antigravity\\byok-secrets.json"):
+            if os.name == "nt" or cmd.startswith("cat "):
+                self.assertEqual(self.pre("run_command", {"CommandLine": cmd})["decision"], "deny", cmd)
         if os.name == "nt":
             for path in (r"C:\repo\.ENV", r"C:\Users\me\.SSH\id_ed25519"):
                 self.assertEqual(self.pre("read_file", {"Path": path})["decision"], "deny", path)
             self.assertEqual(self.pre("read_file", {"Path": r"C:\repo\.ENV.EXAMPLE"}), {"decision": "allow"})
         for tool, path in (("read_file", "/repo/.env.example"), ("edit_file", "/repo/src/app.ts")):
             self.assertEqual(self.pre(tool, {"Path": path}), {"decision": "allow"})
+
+    def test_powershell_defensive_negative_filter_and_blocked_filters(self):
+        allowed = (
+            "Get-ChildItem $env:USERPROFILE\\.config\\antigravity | "
+            "Where-Object { $_.Name -notlike '*env*' -and $_.Name -notlike '*secret*' } | "
+            "Select-Object FullName"
+        )
+        blocked = (
+            "Get-ChildItem . | Where-Object { $_.Name -like '*env*' } | Get-Content",
+            "Where-Object { Get-Content .env }",
+            "Get-ChildItem . | Where-Object { $_.Name -notlike '*env*' -and (Get-Content .env) }",
+            "Where-Object { $_.Name -notlike \"$(Get-Content .env)\" }",
+            "$_.Name -notlike '.env' | iex",
+        )
+        if os.name == "nt":
+            self.assertEqual(self.pre("run_command", {"CommandLine": allowed}), {"decision": "allow"})
+            for cmd in blocked:
+                self.assertEqual(self.pre("run_command", {"CommandLine": cmd})["decision"], "deny", cmd)
+        # PowerShell tool in Claude/Codex must behave identically on any platform.
+        self.assertEqual(run("ai-guard.py", {"tool_name": "PowerShell", "tool_input": {"command": allowed}}).returncode, 0)
+        for cmd in blocked:
+            self.assertEqual(run("ai-guard.py", {"tool_name": "PowerShell", "tool_input": {"command": cmd}}).returncode, 2, cmd)
 
     def test_workflow_and_swarm_opt_in_and_self_grant_block(self):
         self.assertEqual(self.pre("run_workflow", {"Script": "pass"})["decision"], "deny")

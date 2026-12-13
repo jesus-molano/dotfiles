@@ -12,12 +12,22 @@
   burn.
 - Keep the user's selected model, Orchestrator pairing and thinking level.
   Do not add persistent single-task custom agents under `~/.gemini/config/agents/`.
-  When a broad read-only search or an unbiased clean-slate review is genuinely
-  justified (medium or large diff per `engineering-flow` step 7), use the
-  built-in read-only `research` subagent (`Model: "flash"` for searches,
-  `Model: "pro"` or `inherit` for reviews) with the diff, test results and
-  review criteria in its prompt. Keep the built-in `browser` subagent on
-  `Model: "flash"`.
+  References in shared skills to `reuse-scout`, `catalog-writer` or
+  `reviewer-*` map here to the built-in read-only `research` subagent
+  (`Model: "flash"` for searches and drafts, `Model: "pro"` or `inherit` for
+  unbiased clean-slate reviews) when isolation is justified (medium or large
+  diff per `engineering-flow` step 7), and inline execution otherwise. Pass the
+  diff, test results and review criteria in its prompt. Keep the built-in
+  `browser` subagent on `Model: "flash"`.
+- Browser checks: use the built-in `browser` subagent (`Model: "flash"`) for
+  interactive visual inspection, live UI flows or authenticated pages; use
+  `playwright-cli` for reproducible scripted checks or headless CLI/CI
+  verification.
+- Antigravity runs skills inline and ignores Claude's `context: fork`: for
+  multi-page `research-primary-sources` lookups, delegate fetching and
+  synthesis to the built-in `research` subagent (`Model: "flash"`) so raw pages
+  stay out of the main context; use `search_web` directly for single targeted
+  lookups.
 - Never run `/swarm`, `/boost`, `/teamwork`, `swarm` or `run_workflow` unless
   the user explicitly asks for them.
 - The `ai-guard` hook and `permissions.deny` rules enforce the hard limits;
@@ -30,5 +40,6 @@
   (or `/fork` for experiments), and `/learn` to save durable lessons.
 - Linear: read through the read-only `linear` server; writes follow
   `linear-workflow` and never stay permanently configured. Keep tokens,
-  `~/.config/antigravity/byok-secrets.json` and local App state (`config.json`,
-  `projects/`) out of dotfiles.
+  Antigravity `byok-secrets.json` (`~/.config/antigravity/`,
+  `~/.gemini/antigravity/`, `%APPDATA%\antigravity\`) and local App state
+  (`config.json`, `projects/`) out of dotfiles.

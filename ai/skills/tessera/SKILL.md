@@ -9,7 +9,7 @@ Tessera is personal tooling that keeps reusable-implementation knowledge per
 project. Catalogs, history, tasks and runs live in local user storage outside
 every Git repository, including personal dotfiles. The helper is
 [scripts/tessera.py](scripts/tessera.py) (Python 3.11+ and Git; no server).
-Claude and Codex use the same catalog and protocol.
+Claude, Codex and Antigravity use the same catalog and protocol.
 
 ## 1. Look up (normal path, cheap)
 
@@ -47,11 +47,12 @@ agent refreshes meaning. Never change a revision or date just to clear a warning
 
 Follow [lifecycle](references/lifecycle.md): `init`, then `skeleton` for
 deterministic starting evidence, then review every pending file in resumable
-batches and `finalize`. Delegate card drafting to the `catalog-writer` role in
-batches, grouped by the skeleton's evidence: trivial files (types, constants,
-simple pages) in large batches, components with consumers in smaller ones. The
-main agent validates and writes the cards. Initialization is a one-off cost;
-state it before you start on a large repository.
+batches and `finalize`. Delegate card drafting to `catalog-writer` (or the
+client's read-only search subagent) in batches, grouped by the skeleton's
+evidence: trivial files (types, constants, simple pages) in large batches,
+components with consumers in smaller ones. The main agent validates and writes
+the cards. Initialization is a one-off cost; state it before you start on a
+large repository.
 
 ## 4. Provider decision (optional, explicit)
 

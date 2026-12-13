@@ -84,6 +84,10 @@ ai-check:
 ai-eval *args:
     "{{ dotfiles_dir }}/scripts/ai-eval.sh" {{ args }}
 
+# Smoke-test skill routing on Antigravity / Gemini 4 via `agy -p` (uses your agy quota; pass --dry-run to preview).
+ai-eval-antigravity *args:
+    python3 "{{ dotfiles_dir }}/scripts/ai-eval-antigravity.py" {{ args }}
+
 # Static checks of the versioned skills and Codex agent files (also run by CI).
 skills-check:
     python3 "{{ dotfiles_dir }}/scripts/check-skills.py" --required-agent reuse-scout --required-agent catalog-writer

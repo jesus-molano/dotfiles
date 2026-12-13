@@ -36,8 +36,8 @@ import time
 from pathlib import Path
 
 # Budget for the whole hook, git calls included, below the hook entry timeouts
-# (Stop: 300 s, PostToolUse and PreToolUse: 30 s).
-BUDGET = {"check": 290, "format": 27, "commit": 27}
+# (Stop: 300 s, PostToolUse and PreToolUse: 30 s, SessionStart: 5 s).
+BUDGET = {"check": 290, "format": 27, "commit": 27, "session-start": 4}
 GIT_TIMEOUT = 20
 # Kept free inside the budget so a timed-out command can still be killed and reaped.
 KILL_TIME = 8
@@ -251,12 +251,15 @@ def inside(path, root: Path) -> bool:
 def last_edit_unverified(transcript: Path, root: Path) -> str:
     """The id of the last applied edit inside root that no verification followed, or ""."""
     root = root.resolve()
-    events, failed = [], set()  # ("edit", id) or ("verify", ""), in transcript order
+    events, failed = [], set()  # ("edit", id) or ("verify", id), in transcript order
+    ag_step_to_id: dict[int, str] = {}
     with transcript.open(encoding="utf-8", errors="replace") as lines:
         for line_no, line in enumerate(lines, 1):
+            is_ag_error = '"GENERIC"' in line and ('"ERROR"' in line or '"error"' in line)
             if ('"tool_use"' not in line and "<command-name>" not in line
                     and '"is_error":true' not in line
-                    and '"PLANNER_RESPONSE"' not in line and '"USER_INPUT"' not in line):
+                    and '"PLANNER_RESPONSE"' not in line and '"USER_INPUT"' not in line
+                    and not is_ag_error):
                 continue
             try:
                 entry = json.loads(line)
@@ -264,10 +267,16 @@ def last_edit_unverified(transcript: Path, root: Path) -> str:
                 continue
             if not isinstance(entry, dict):
                 continue
-            # Antigravity transcript entries (USER_INPUT / PLANNER_RESPONSE).
+            # Antigravity transcript entries (USER_INPUT / PLANNER_RESPONSE / failed GENERIC).
             if entry.get("type") == "USER_INPUT" and isinstance(entry.get("content"), str):
                 if SLASH_VERIFY.match(entry["content"]):
                     events.append(("verify", ""))
+                continue
+            if entry.get("type") == "GENERIC":
+                if entry.get("status") == "ERROR" or entry.get("error"):
+                    step = entry.get("step_index")
+                    if isinstance(step, int) and step in ag_step_to_id:
+                        failed.add(ag_step_to_id[step])
                 continue
             if entry.get("type") == "PLANNER_RESPONSE" and isinstance(entry.get("tool_calls"), list):
                 step = entry.get("step_index")
@@ -278,10 +287,15 @@ def last_edit_unverified(transcript: Path, root: Path) -> str:
                     name = call.get("name")
                     args = call.get("args") if isinstance(call.get("args"), dict) else {}
                     path = decode_transcript_arg(args.get("Path"))
+                    call_id = f"ag-{step_id}-{idx}"
                     if name == "read_file" and is_verification_skill_path(path):
-                        events.append(("verify", ""))
+                        events.append(("verify", call_id))
+                        if isinstance(step, int):
+                            ag_step_to_id[step + 1 + idx] = call_id
                     elif name in ANTIGRAVITY_EDIT_TOOLS and inside(path, root):
-                        events.append(("edit", f"ag-{step_id}-{idx}"))
+                        events.append(("edit", call_id))
+                        if isinstance(step, int):
+                            ag_step_to_id[step + 1 + idx] = call_id
                 continue
             try:
                 message = entry.get("message") or {}
@@ -311,10 +325,11 @@ def last_edit_unverified(transcript: Path, root: Path) -> str:
                     elif name in EDIT_TOOLS and inside(args.get("file_path") or args.get("notebook_path"), root):
                         events.append(("edit", item.get("id") or "edit"))
     for kind, edit in reversed(events):
+        if edit and edit in failed:
+            continue
         if kind == "verify":
             return ""
-        if edit not in failed:
-            return edit
+        return edit
     return ""
 
 
@@ -408,6 +423,30 @@ def stop(event: dict) -> int:
     return code or remind(event)
 
 
+def session_start(event: dict) -> int:
+    """SessionStart: advertise local ai.check / ai.format / ai.remind git config once per session."""
+    cwd = event_cwd(event)
+    root = repo(cwd) if cwd else None
+    parts = []
+    if root:
+        if check_cmd := setting(root, "ai.check"):
+            parts.append(f"ai.check={check_cmd}")
+        if format_cmd := setting(root, "ai.format"):
+            parts.append(f"ai.format={format_cmd}")
+        if disabled(root):
+            parts.append("ai.remind=false")
+    antigravity = is_antigravity(event)
+    if parts:
+        message = "Workspace project-gate active: " + "; ".join(parts) + "."
+        if antigravity:
+            print(json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": message}}]}))
+        else:
+            print(message)
+    elif antigravity:
+        print("{}")
+    return 0
+
+
 def pre_commit(event: dict) -> int:
     """PreToolUse on Bash|PowerShell (or Antigravity run_command): block one unverified `git commit`."""
     antigravity = is_antigravity(event)
@@ -470,7 +509,8 @@ def main() -> int:
     except ValueError:
         return 0
     try:
-        return {"format": format_file, "check": stop, "commit": pre_commit}.get(mode, lambda _: 0)(event)
+        return {"format": format_file, "check": stop, "commit": pre_commit,
+                "session-start": session_start}.get(mode, lambda _: 0)(event)
     except (OSError, subprocess.SubprocessError) as error:
         print(f"project-gate: {error}", file=sys.stderr)
         return 0
