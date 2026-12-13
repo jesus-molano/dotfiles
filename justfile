@@ -60,12 +60,12 @@ doctor-live:
 dictation-setup model="base":
     "{{ dotfiles_dir }}/hypr-common/.local/bin/local-dictation" setup {{ quote(model) }}
 
-# AI clients (Claude Code and Codex) from the neutral source in ai/.
+# AI clients (Claude Code, Codex and Antigravity) from the neutral source in ai/.
 # Preview the exact files and keys that ai-sync would change.
 ai-plan:
     python3 "{{ dotfiles_dir }}/scripts/sync-ai.py" plan
 
-# Apply ai/ to both clients in one transaction with a private backup.
+# Apply ai/ to all configured AI clients in one transaction with a private backup.
 ai-sync:
     python3 "{{ dotfiles_dir }}/scripts/sync-ai.py" apply
 
@@ -77,6 +77,7 @@ ai-check:
     @just --justfile "{{ justfile() }}" skills-check
     @just --justfile "{{ justfile() }}" ai-tests
     python3 "{{ dotfiles_dir }}/scripts/check-skills.py" --agents-root "${CODEX_HOME:-$HOME/.codex}/agents" --required-agent reuse-scout --required-agent catalog-writer --installed-skills-root "$HOME/.agents/skills"
+    python3 "{{ dotfiles_dir }}/scripts/check-skills.py" --installed-skills-root "$HOME/.gemini/config/skills"
     @if command -v claude >/dev/null; then claude plugin validate "{{ dotfiles_dir }}/ai/skills"; else echo 'claude not installed: skipped plugin validate'; fi
 
 # Measure skill routing with real runs (costs tokens; defaults: 1 run per case, $4 cap). --outcome compares with and without the skills ($4 cap).

@@ -542,5 +542,77 @@ class WorkflowOptInTest(unittest.TestCase):
         self.assertLess((time.perf_counter() - started) / 20, 0.05)
 
 
+class AntigravityGuardTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.env = {"HOME": self.tmp.name, "USERPROFILE": self.tmp.name, "XDG_STATE_HOME": self.tmp.name}
+
+    def agy(self, payload):
+        result = run("ai-guard.py", payload, env=self.env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def pre(self, tool, args, session="conv-1"):
+        return self.agy({"hookEventName": "PreToolUse", "conversationId": session,
+                         "toolCall": {"id": "t1", "name": tool, "args": args}})
+
+    def test_run_command_and_file_tools_enforce_hard_limits(self):
+        self.assertEqual(self.pre("run_command", {"CommandLine": "git status"}), {"decision": "allow"})
+        self.assertEqual(self.pre("run_command", {"CommandLine": "git push origin main"}), {"decision": "allow"})
+        for cmd in ("git push --force origin main", "cat .env", "cat ~/.config/antigravity/byok-secrets.json",
+                    "stow *", "rm -rf ~", "python3 tessera.py consent --repo . --provider typesafe"):
+            out = self.pre("run_command", {"CommandLine": cmd})
+            self.assertEqual(out["decision"], "deny", cmd)
+            self.assertNotIn(cmd, out["reason"])
+        # Claude/Codex Bash also blocks the Antigravity Linux BYOK key file.
+        self.assertEqual(bash("cat ~/.config/antigravity/byok-secrets.json").returncode, 2)
+        for tool, path in (("read_file", "/repo/.env"),
+                           ("read_file", "/home/u/.config/antigravity/byok-secrets.json"),
+                           ("read_file", r"C:\Users\me\AppData\Roaming\GitHub CLI\hosts.yml"),
+                           ("write_file", "/home/u/.ssh/id_ed25519"),
+                           ("edit_file", "/home/u/.local/share/tessera/projects/p/provider-consent.json"),
+                           ("read_file", "/home/u/.local/state/dotfiles/ai/workflow-grants/s1.json")):
+            self.assertEqual(self.pre(tool, {"Path": path})["decision"], "deny", (tool, path))
+        if os.name == "nt":
+            for path in (r"C:\repo\.ENV", r"C:\Users\me\.SSH\id_ed25519"):
+                self.assertEqual(self.pre("read_file", {"Path": path})["decision"], "deny", path)
+            self.assertEqual(self.pre("read_file", {"Path": r"C:\repo\.ENV.EXAMPLE"}), {"decision": "allow"})
+        for tool, path in (("read_file", "/repo/.env.example"), ("edit_file", "/repo/src/app.ts")):
+            self.assertEqual(self.pre(tool, {"Path": path}), {"decision": "allow"})
+
+    def test_workflow_and_swarm_opt_in_and_self_grant_block(self):
+        self.assertEqual(self.pre("run_workflow", {"Script": "pass"})["decision"], "deny")
+        self.assertEqual(self.pre("swarm", {"action": "add", "name": "w1"})["decision"], "deny")
+        # AI_ALLOW_WORKFLOW=1 allows workflows and swarms for the session.
+        allow_env = {**self.env, "AI_ALLOW_WORKFLOW": "1"}
+        res = run("ai-guard.py", {"hookEventName": "PreToolUse", "conversationId": "conv-env",
+                                  "toolCall": {"id": "t1", "name": "swarm", "args": {"action": "status"}}},
+                  env=allow_env)
+        self.assertEqual((res.returncode, json.loads(res.stdout)), (0, {"decision": "allow"}))
+        # invocationNum > 0 or subagent agentId must not grant.
+        self.assertEqual(self.agy({"hookEventName": "PreInvocation", "conversationId": "conv-1",
+                                   "invocationNum": 1, "lastUserInput": "/swarm audit"}), {})
+        self.assertEqual(self.agy({"hookEventName": "PreInvocation", "conversationId": "conv-1",
+                                   "agentId": "sub-1", "invocationNum": 0, "lastUserInput": "/swarm audit"}), {})
+        self.assertEqual(self.pre("swarm", {"action": "add", "name": "w1"})["decision"], "deny")
+        # invocationNum == 0 with explicit opt-in grants for that conversation.
+        notice = self.agy({"hookEventName": "PreInvocation", "conversationId": "conv-1",
+                           "invocationNum": 0, "lastUserInput": "/swarm audit"})
+        self.assertIn("injectSteps", notice)
+        self.assertEqual(self.pre("swarm", {"action": "add", "name": "w1"}), {"decision": "allow"})
+        self.assertEqual(self.pre("run_workflow", {"Script": "pass"}), {"decision": "allow"})
+        # Another conversation remains blocked.
+        self.assertEqual(self.pre("swarm", {"action": "add", "name": "w1"}, session="conv-2")["decision"], "deny")
+        # Model cannot smuggle opt-in words via schedule, send_message or MCP tools.
+        for tool, args in (("schedule", {"Prompt": "/swarm start", "DurationSeconds": 10}),
+                           ("send_message", {"Recipient": "a", "Message": "/run-workflow go"}),
+                           ("call_mcp_tool", {"ServerName": "s", "ToolName": "t", "Arguments": {"msg": "ultracode"}}),
+                           ("mcp_linear_comment", {"body": "/swarm run"})):
+            self.assertEqual(self.pre(tool, args)["decision"], "deny", tool)
+        self.assertEqual(self.pre("call_mcp_tool", {"ServerName": "linear", "ToolName": "list_issues", "Arguments": {}}),
+                         {"decision": "allow"})
+
+
 if __name__ == "__main__":
     unittest.main()

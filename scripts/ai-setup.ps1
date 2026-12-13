@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('plan', 'apply', 'check', 'rollback')][string]$Mode = 'plan',
-    [ValidateSet('both', 'claude', 'codex')][string]$Clients = 'claude',
+    [ValidateSet('all', 'both', 'claude', 'codex', 'antigravity', 'claude,antigravity')][string]$Clients = 'claude,antigravity',
     [string]$TargetHome = $env:USERPROFILE,
     [string]$Backup,
     # Adopt copies from an earlier deployment of this repo when the ledger is missing.

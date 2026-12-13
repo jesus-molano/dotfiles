@@ -582,6 +582,97 @@ class AISyncTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Linked directory"):
             self.build()
 
+    def test_antigravity_windows_deploy_preserves_local_state_and_rolls_back(self):
+        # Antigravity App creates an empty 0-byte mcp_config.json and owns config.json.
+        (self.home / ".gemini/config").mkdir(parents=True)
+        (self.home / ".gemini/config/mcp_config.json").write_text("", encoding="utf-8")
+        app_config = {"plugins": {"swarm": {"enabled": True}}, "userSettings": {"remoteControlHostname": "pc-1"}}
+        self.json_write(".gemini/config/config.json", app_config)
+        self.json_write(".gemini/config/hooks.json", {"custom-plugin": {"Stop": [{"command": "echo ok"}]}})
+        self.json_write(".gemini/antigravity-cli/settings.json", {
+            "model": "Orchestrator (Neon)",
+            "trustedWorkspaces": ["/repo"],
+            "permissions": {"allow": ["command(git status)"]},
+        })
+        backup = self.build("windows", "antigravity").apply()
+        self.assertIsNotNone(backup)
+        self.assertTrue((self.home / ".gemini/config/AGENTS.md").is_file())
+        self.assertFalse((self.home / ".gemini/config/GEMINI.md").exists(), "avoid duplicate global rules")
+        self.assertFalse((self.home / ".gemini/config/agents").exists(), "no persistent single-task custom agents")
+        self.assertTrue((self.home / ".gemini/config/skills/engineering-flow/SKILL.md").is_file())
+        self.assertFalse((self.home / ".gemini/config/skills/cachyos-host-audit").exists())
+        self.assertTrue((self.home / ".gemini/config/hooks/ai-guard.py").is_file())
+        self.assertTrue((self.home / ".gemini/config/hooks/project-gate.py").is_file())
+        self.assertFalse((self.home / ".gemini/config/hooks/statusline.py").exists())
+        # App config.json is never touched.
+        self.assertEqual(sync.read_json(self.home / ".gemini/config/config.json"), app_config)
+        hooks = sync.read_json(self.home / ".gemini/config/hooks.json")
+        self.assertIn("custom-plugin", hooks)
+        matcher = re.compile(hooks["ai-guard"]["PreToolUse"][0]["matcher"])
+        for tool in ("run_command", "read_file", "write_file", "edit_file", "run_workflow", "swarm",
+                     "schedule", "send_message", "call_mcp_tool", "mcp_linear_list"):
+            self.assertTrue(matcher.search(tool), tool)
+        for tool in ("search_web", "update_focus", "xmcp_a"):
+            self.assertFalse(matcher.search(tool), tool)
+        mcp = sync.read_json(self.home / ".gemini/config/mcp_config.json")
+        self.assertEqual(mcp["mcpServers"]["linear"], {"url": "https://mcp.linear.app/mcp/readonly"})
+        cli = sync.read_json(self.home / ".gemini/antigravity-cli/settings.json")
+        self.assertEqual(cli["$schema"], "https://antigravity.google/schemas/v1/settings.json")
+        self.assertEqual(cli["agentMode"], "auto")
+        self.assertIs(cli["enableTerminalSandbox"], True)
+        self.assertEqual(cli["artifactReviewPolicy"], "asks-for-review")
+        self.assertEqual(cli["usageIndicators"], ["context", "quota", "reset"])
+        self.assertEqual(cli["model"], "Orchestrator (Neon)")
+        self.assertEqual(cli["trustedWorkspaces"], ["/repo"])
+        self.assertEqual(cli["permissions"]["allow"], ["command(git status)"])
+        self.assertTrue(any(r.endswith("/.config/antigravity/byok-secrets.json)") for r in cli["permissions"]["deny"]))
+        self.assertTrue(any(r.endswith("/AppData/Roaming/GitHub CLI/hosts.yml)") for r in cli["permissions"]["deny"]))
+        self.assertTrue(any(r.startswith("write_file(") and r.endswith("/workflow-grants)") for r in cli["permissions"]["deny"]))
+        self.assertEqual(self.build("windows", "antigravity").operations, [])
+        # Rollback restores every file cleanly.
+        sync.Sync(self.home, "windows", "antigravity").rollback(backup)
+        self.assertFalse((self.home / ".gemini/config/AGENTS.md").exists())
+        self.assertEqual((self.home / ".gemini/config/mcp_config.json").read_text(encoding="utf-8"), "")
+        self.assertEqual(sync.read_json(self.home / ".gemini/config/hooks.json"),
+                         {"custom-plugin": {"Stop": [{"command": "echo ok"}]}})
+
+    def test_antigravity_rejects_persistent_linear_write_and_conflicting_url(self):
+        self.json_write(".gemini/config/mcp_config.json", {"mcpServers": None})
+        with self.assertRaisesRegex(ValueError, "mcpServers must be a JSON object"):
+            self.build("windows", "antigravity")
+        self.json_write(".gemini/config/mcp_config.json",
+                        {"mcpServers": {"linear-write": {"url": "https://mcp.linear.app/mcp"}}})
+        with self.assertRaisesRegex(ValueError, "linear-write"):
+            self.build("windows", "antigravity")
+        self.json_write(".gemini/config/mcp_config.json",
+                        {"mcpServers": {"linear": {"url": "https://mcp.linear.app/mcp/readonly",
+                                                   "serverUrl": "https://other.example/mcp"}}})
+        with self.assertRaisesRegex(ValueError, "Different local connection: linear"):
+            self.build("windows", "antigravity")
+
+    def test_antigravity_adopt_never_overrides_security_keys(self):
+        self.json_write(".gemini/antigravity-cli/settings.json", {"agentMode": "default"})
+        adopted = sync.Sync(self.home, "windows", "antigravity", adopt=True)
+        with self.assertRaisesRegex(ValueError, "different local value.*agentMode"):
+            adopted.plan()
+
+    @unittest.skipIf(os.name == "nt", "Linux symlink deployment only")
+    def test_antigravity_linux_links_and_python3_hooks(self):
+        self.build("linux", "antigravity").apply()
+        self.assertTrue((self.home / ".gemini/config/skills/cachyos-host-audit").is_symlink())
+        hooks = sync.read_json(self.home / ".gemini/config/hooks.json")
+        self.assertTrue(hooks["ai-guard"]["PreToolUse"][0]["hooks"][0]["command"].startswith("python3 "))
+        cli = sync.read_json(self.home / ".gemini/antigravity-cli/settings.json")
+        self.assertFalse(any("AppData/Roaming/GitHub CLI" in r for r in cli["permissions"]["deny"]))
+        self.assertEqual(self.build("linux", "antigravity").operations, [])
+
+    def test_client_selector_supports_all_and_comma_lists(self):
+        self.assertEqual(sync.parse_clients("all"), {"claude", "codex", "antigravity"})
+        self.assertEqual(sync.parse_clients("both"), {"claude", "codex"})
+        self.assertEqual(sync.parse_clients("claude,antigravity"), {"claude", "antigravity"})
+        with self.assertRaisesRegex(ValueError, "Unknown client"):
+            sync.parse_clients("claude,unknown")
+
 
 if __name__ == "__main__":
     unittest.main()

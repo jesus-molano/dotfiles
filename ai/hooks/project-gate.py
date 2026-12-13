@@ -133,64 +133,107 @@ def read(path: Path) -> str:
         return ""
 
 
+def is_antigravity(event: dict) -> bool:
+    return "hookEventName" in event or "toolCall" in event or "conversationId" in event
+
+
+def event_cwd(event: dict) -> str:
+    cwd = event.get("cwd")
+    if isinstance(cwd, str) and cwd:
+        return cwd
+    paths = event.get("workspacePaths")
+    if isinstance(paths, list) and paths and isinstance(paths[0], str):
+        return paths[0]
+    return ""
+
+
 def format_file(event: dict) -> int:
-    root = repo(event.get("cwd", ""))
+    root = repo(event_cwd(event))
     path = (event.get("tool_input") or {}).get("file_path")
+    if not path and isinstance(event.get("toolCall"), dict):
+        args = event["toolCall"].get("args")
+        path = args.get("Path") if isinstance(args, dict) else None
     command = setting(root, "ai.format")
-    if not (command and path):
-        return 0
-    file = Path(path) if Path(path).is_absolute() else root / path
-    if not file.is_file() or not file.resolve().is_relative_to(root.resolve()):
-        return 0
-    quoted = f'"{file}"' if sys.platform == "win32" else shlex.quote(str(file))
-    run(f"{command} {quoted}", root, remaining() - 1)
+    if command and path:
+        file = Path(path) if Path(path).is_absolute() else root / path
+        if file.is_file() and file.resolve().is_relative_to(root.resolve()):
+            quoted = f'"{file}"' if sys.platform == "win32" else shlex.quote(str(file))
+            run(f"{command} {quoted}", root, remaining() - 1)
+    if is_antigravity(event):
+        print("{}")
     return 0
 
 
-def check(event: dict) -> int:
-    root = repo(event.get("cwd", ""))
+def check_result(event: dict) -> tuple[int, str]:
+    root = repo(event_cwd(event))
     command = setting(root, "ai.check")
     if not command:
-        return 0
+        return 0, ""
     git_dir = git(root, "rev-parse", "--absolute-git-dir")
     if not git_dir:  # never write the state files into the working tree
-        return 0
+        return 0, ""
     passed, failed = Path(git_dir) / "ai-gate-pass", Path(git_dir) / "ai-gate-fail"
     status = git(root, "status", "--porcelain=v1", "-uall", "-z", raw=True)
     state = fingerprint(root, command, status)
     if state == read(passed):
-        return 0
+        return 0, ""
     if not status and not (read(passed) or read(failed)):
         # First visit with a clean tree: take it as the baseline instead of checking
         # work that no gated session made (a fresh clone, an old repository).
         passed.write_text(state, encoding="utf-8")
-        return 0
-    again = event.get("stop_hook_active")
-    # Claude already continued once for this gate and changed nothing: do not run it again.
+        return 0, ""
+    again = bool(event.get("stop_hook_active") or event.get("continuationActive"))
+    # The agent already continued once for this gate and changed nothing: do not run it again.
     if not (again and state == read(failed)):
         code, output = run(command, root, remaining() - 2)
         if code == 0:
             passed.write_text(state, encoding="utf-8")
             failed.unlink(missing_ok=True)
-            return 0
+            return 0, ""
         failed.write_text(state, encoding="utf-8")
     if again:
         # Report and let the turn end instead of looping.
-        print(f"project-gate: `{command}` still fails; report it to the user.", file=sys.stderr)
-        return REPORTED
+        return REPORTED, f"project-gate: `{command}` still fails; report it to the user."
     tail = "\n".join(output.strip().splitlines()[-TAIL:])
-    print(f"project-gate: `{command}` failed (exit {code}). Fix the cause, do not skip "
-          f"or weaken checks, then finish.\n{tail}", file=sys.stderr)
-    return 2
+    return 2, (f"project-gate: `{command}` failed (exit {code}). Fix the cause, do not skip "
+               f"or weaken checks, then finish.\n{tail}")
+
+
+def check(event: dict) -> int:
+    code, message = check_result(event)
+    if message:
+        print(message, file=sys.stderr)
+    return code
 
 
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+ANTIGRAVITY_EDIT_TOOLS = {"write_file", "edit_file"}
 VERIFY_SKILLS = {"verification-before-completion", "verify", "verify-web-change"}
+SLASH_VERIFY = re.compile(r"^\s*/(?:verification-before-completion|verify|verify-web-change)(?:\s|$)")
 
 
 def is_verification(name) -> bool:
     # A plugin build of the same skills arrives namespaced, such as `dotfiles-ai:verify`.
     return isinstance(name, str) and name.rsplit(":", 1)[-1] in VERIFY_SKILLS
+
+
+def is_verification_skill_path(path) -> bool:
+    if not isinstance(path, str) or not path:
+        return False
+    parts = [part for part in path.replace("\\", "/").split("/") if part]
+    return len(parts) >= 2 and parts[-1] == "SKILL.md" and parts[-2] in VERIFY_SKILLS
+
+
+def decode_transcript_arg(value):
+    # Antigravity logs tool_calls argument values as JSON-encoded strings inside transcript.jsonl.
+    if isinstance(value, str) and len(value) >= 2 and value[0] == '"' and value[-1] == '"':
+        try:
+            decoded = json.loads(value)
+            if isinstance(decoded, str):
+                return decoded
+        except ValueError:
+            pass
+    return value
 
 
 def inside(path, root: Path) -> bool:
@@ -210,15 +253,40 @@ def last_edit_unverified(transcript: Path, root: Path) -> str:
     root = root.resolve()
     events, failed = [], set()  # ("edit", id) or ("verify", ""), in transcript order
     with transcript.open(encoding="utf-8", errors="replace") as lines:
-        for line in lines:
+        for line_no, line in enumerate(lines, 1):
             if ('"tool_use"' not in line and "<command-name>" not in line
-                    and '"is_error":true' not in line):
+                    and '"is_error":true' not in line
+                    and '"PLANNER_RESPONSE"' not in line and '"USER_INPUT"' not in line):
                 continue
             try:
                 entry = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(entry, dict):
+                continue
+            # Antigravity transcript entries (USER_INPUT / PLANNER_RESPONSE).
+            if entry.get("type") == "USER_INPUT" and isinstance(entry.get("content"), str):
+                if SLASH_VERIFY.match(entry["content"]):
+                    events.append(("verify", ""))
+                continue
+            if entry.get("type") == "PLANNER_RESPONSE" and isinstance(entry.get("tool_calls"), list):
+                step = entry.get("step_index")
+                step_id = step if step is not None else f"line{line_no}"
+                for idx, call in enumerate(entry["tool_calls"]):
+                    if not isinstance(call, dict):
+                        continue
+                    name = call.get("name")
+                    args = call.get("args") if isinstance(call.get("args"), dict) else {}
+                    path = decode_transcript_arg(args.get("Path"))
+                    if name == "read_file" and is_verification_skill_path(path):
+                        events.append(("verify", ""))
+                    elif name in ANTIGRAVITY_EDIT_TOOLS and inside(path, root):
+                        events.append(("edit", f"ag-{step_id}-{idx}"))
+                continue
+            try:
                 message = entry.get("message") or {}
                 content = message.get("content")
-            except (ValueError, AttributeError):
+            except AttributeError:
                 continue
             from_user = entry.get("type") == "user" or message.get("role") == "user"
             if isinstance(content, str):
@@ -281,32 +349,59 @@ COMMIT = re.compile(
     r"\s+commit(?![\w-])")
 
 
-def remind(event: dict, moment: str = "stop") -> int:
-    """Block once when the session edited this repository after its last verification."""
-    root = repo(event.get("cwd", ""))
-    transcript = Path(event.get("transcript_path") or "")
+def remind_message(event: dict, moment: str = "stop") -> str | None:
+    """Return one reminder when the session edited this repository after its last verification."""
+    root = repo(event_cwd(event))
+    transcript = Path(event.get("transcript_path") or event.get("transcriptPath") or "")
     if not root or not transcript.is_file() or disabled(root):
-        return 0
+        return None
     try:
         edit = last_edit_unverified(transcript, root)
     except (TypeError, ValueError, AttributeError) as error:
         print(f"project-gate: verification reminder skipped: {error}", file=sys.stderr)
-        return 0
+        return None
     if not edit:
-        return 0
+        return None
     # One reminder per unverified edit and moment: the state lives outside the project tree.
-    session = event.get("session_id") or transcript.stem
+    session = event.get("session_id") or event.get("conversationId") or transcript.stem
     marker = Path(tempfile.gettempdir()) / "ai-verify-reminder" / (
         session if moment == "stop" else f"{session}.{moment}")
     if read(marker) == edit:
-        return 0
+        return None
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.write_text(edit, encoding="utf-8")
-    print(REMINDERS[moment], file=sys.stderr)
+    return REMINDERS[moment]
+
+
+def remind(event: dict, moment: str = "stop") -> int:
+    message = remind_message(event, moment)
+    if not message:
+        return 0
+    print(message, file=sys.stderr)
     return 2
 
 
 def stop(event: dict) -> int:
+    if is_antigravity(event):
+        reason = event.get("terminationReason")
+        if isinstance(reason, str) and reason and reason != "NO_TOOL_CALL":
+            print(json.dumps({"decision": "stop"}))
+            return 0
+        code, message = check_result(event)
+        if code == 2:
+            print(json.dumps({"decision": "continue", "reason": message}))
+            return 0
+        if code == REPORTED:
+            if message:
+                print(message, file=sys.stderr)
+            print(json.dumps({"decision": "stop"}))
+            return 0
+        reminder = remind_message(event)
+        if reminder:
+            print(json.dumps({"decision": "continue", "reason": reminder}))
+            return 0
+        print(json.dumps({"decision": "stop"}))
+        return 0
     code = check(event)
     if code == REPORTED:
         return 0  # the turn ends with the failure report; a reminder now would contradict it
@@ -314,17 +409,31 @@ def stop(event: dict) -> int:
 
 
 def pre_commit(event: dict) -> int:
-    """PreToolUse on Bash|PowerShell: block one `git commit` of unverified edits."""
-    command = (event.get("tool_input") or {}).get("command")
-    if event.get("tool_name") not in ("Bash", "PowerShell") or not isinstance(command, str):
+    """PreToolUse on Bash|PowerShell (or Antigravity run_command): block one unverified `git commit`."""
+    antigravity = is_antigravity(event)
+    if antigravity:
+        tool_call = event.get("toolCall") if isinstance(event.get("toolCall"), dict) else {}
+        args = tool_call.get("args") if isinstance(tool_call.get("args"), dict) else {}
+        command = args.get("CommandLine") if tool_call.get("name") == "run_command" else None
+    else:
+        command = (event.get("tool_input") or {}).get("command") if event.get("tool_name") in ("Bash", "PowerShell") else None
+    if not isinstance(command, str):
+        if antigravity:
+            print(json.dumps({"decision": "allow"}))
         return 0
     match = COMMIT.search(command)
     if not match:
+        if antigravity:
+            print(json.dumps({"decision": "allow"}))
         return 0
     if match.group("path"):
         # `git -C <path> commit` commits in that repository, relative to the session cwd.
-        target = Path(event.get("cwd") or ".") / match.group("path").strip("\"'")
+        target = Path(event_cwd(event) or ".") / match.group("path").strip("\"'")
         event = {**event, "cwd": str(target)}
+    if antigravity:
+        message = remind_message(event, "commit")
+        print(json.dumps({"decision": "deny", "reason": message} if message else {"decision": "allow"}))
+        return 0
     return remind(event, "commit")
 
 
@@ -353,6 +462,9 @@ def main() -> int:
     if mode == "suggest":
         return suggest(sys.argv[2] if len(sys.argv) > 2 else ".")
     deadline = time.monotonic() + BUDGET.get(mode, BUDGET["format"])
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     try:
         event = json.loads(sys.stdin.buffer.read().decode("utf-8") or "{}")
     except ValueError:

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """PreToolUse guard: turns the hard limits in ai/rules into checks the model cannot skip.
 
-Claude Code and Codex send the same JSON event on stdin. Exit 0 allows the call; exit 2 blocks
-it and the stderr reason is shown to the model. Only commands that are never
-part of a normal task are blocked, so the guard stays cheap and quiet:
+Claude Code and Codex send snake_case JSON on stdin and block on exit 2 + stderr.
+Antigravity sends camelCase protojson (`hookEventName`, `toolCall`) and blocks on
+exit 0 with `{"decision": "deny", "reason": "..."}` on stdout (a non-zero exit
+fails open in Antigravity user hooks). Only commands that are never part of a
+normal task are blocked, so the guard stays cheap and quiet:
 
 - publication: only a plain top-level `git push [-u] [remote] [branch]` passes;
   forcing, deleting, tags, several refs, aliases and hidden pushes are blocked,
@@ -64,11 +66,13 @@ CREDENTIAL = re.compile(
     r"(^|/)\.claude\.json(\.[^/]*)?$"                         # Claude config, with MCP tokens
     r"|(\.claude|CLAUDE_CONFIG_DIR)\}?/\.credentials\.json$"  # Claude Code login
     r"|(\.codex|CODEX_HOME)\}?/auth\.json$"                   # Codex login
-    r"|(^|/)(gh|CLI)/hosts\.yml$|GH_CONFIG_DIR\}?/hosts\.yml$"  # GitHub CLI tokens (Windows: `GitHub CLI`)
+    r"|(^|/)\.config/antigravity/byok-secrets\.json$"         # Antigravity Linux BYOK API key
+    r"|(^|/)(?:gh|(?:(?i:github)\s+)?(?i:cli))/hosts\.yml$|GH_CONFIG_DIR\}?/hosts\.yml$"  # GitHub CLI tokens (Windows: `GitHub CLI`)
     r"|(^|/)\.git-credentials$|(^|/)\.(aws|gnupg)(/|$)|(^|/)\.ssh(/(?!.*\.pub$)|$)")
 SAFE_SECRET_SUFFIXES = (".example", ".template", ".sample")
 # The part of a credential path that makes it secret, for globs such as `~/.codex/*.json`.
-CREDENTIAL_SAMPLES = (".claude.json", ".claude/.credentials.json", ".codex/auth.json", "gh/hosts.yml",
+CREDENTIAL_SAMPLES = (".claude.json", ".claude/.credentials.json", ".codex/auth.json",
+                      ".config/antigravity/byok-secrets.json", "gh/hosts.yml",
                       ".git-credentials", ".aws/credentials", ".gnupg/pubring.kbx", ".ssh/id_ed25519")
 CREDENTIAL_TEXT = re.compile(
     r"(?<![\w./-])op(?:\.exe)?(?:\s+-[\w-]+(?:[=\s]+(?!-)\S+)?){0,16}\s+(?:read|inject|item|document)\b"
@@ -123,13 +127,13 @@ GRANT_REASON = "only the user grants the workflow opt-in; its state directory is
 SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 # The grant must be a strict subset of OPT_IN_TEXT below, or a scheduled prompt could pass
 # the send-side block and still grant: ASCII letters only, and no `-` after the keyword.
-OPT_IN = re.compile(r"\s*(?:ultracode(?![\w-])|/workflow-authoring(?:\s|$))", re.I | re.A)
+OPT_IN = re.compile(r"\s*(?:ultracode(?![\w-])|/(?:workflow-authoring|run-workflow|swarm)(?:\s|$))", re.I | re.A)
 # The keyword anywhere, as a word. A scheduled prompt or a message to a session can
 # arrive as a prompt of this session, and the hook cannot see where a prompt came from.
-OPT_IN_TEXT = re.compile(r"(?<![\w-])ultracode(?![\w-])|/workflow-authoring(?![\w-])", re.I)
-OPT_IN_REASON = ("text that starts a workflow opt-in (`ultracode`, `/workflow-authoring`) never goes into a "
-                 "scheduled prompt, a message or a shell command; only the user types it (to find it in files, "
-                 "use the Grep tool)")
+OPT_IN_TEXT = re.compile(r"(?<![\w-])ultracode(?![\w-])|/(?:workflow-authoring|run-workflow|swarm)(?![\w-])", re.I)
+OPT_IN_REASON = ("text that starts a workflow opt-in (`ultracode`, `/workflow-authoring`, `/run-workflow`, `/swarm`) "
+                 "never goes into a scheduled prompt, a message or a shell command; only the user types it "
+                 "(to find it in files, use the Grep tool)")
 # Tools that send text into a session as a prompt; MCP tools may do the same.
 PROMPT_SENDERS = {"CronCreate", "ScheduleWakeup", "RemoteTrigger", "SendMessage"}
 # The inbox socket of this session (Linux and macOS default directory: /tmp/cc-socks-<uid>).
@@ -943,9 +947,18 @@ def grant_path(session) -> Path | None:
     return root / "dotfiles/ai" / GRANT_DIR / f"{session}.json"
 
 
+def is_antigravity(event: dict) -> bool:
+    return "hookEventName" in event or "toolCall" in event
+
+
 def opted_in(event: dict) -> bool:
-    if event.get("agent_id"):  # subagents never speak for the user
+    if event.get("agent_id") or event.get("agentId"):  # subagents never speak for the user
         return False
+    if event.get("hookEventName") == "PreInvocation":
+        # PreInvocation fires before every model call in a turn; only invocation 0 sees a fresh user turn.
+        if event.get("invocationNum", 0) != 0:
+            return False
+        return isinstance(event.get("lastUserInput"), str) and OPT_IN.match(event["lastUserInput"]) is not None
     if event.get("hook_event_name") == "UserPromptSubmit":
         return isinstance(event.get("prompt"), str) and OPT_IN.match(event["prompt"]) is not None
     # UserPromptExpansion fires only for a command the user typed, never for the Skill tool.
@@ -955,7 +968,7 @@ def opted_in(event: dict) -> bool:
 
 
 def record_grant(event: dict) -> str | None:
-    path = grant_path(event.get("session_id"))
+    path = grant_path(event.get("session_id") or event.get("conversationId"))
     if path is None or not opted_in(event):
         return None
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -990,12 +1003,51 @@ def carries_opt_in(data) -> bool:
     comes first, so a normal MCP call costs almost nothing."""
     for text in strings(data):
         lower = text.lower()
-        if ("ultracode" in lower or "workflow-authoring" in lower) and OPT_IN_TEXT.search(text):
-            return True
+        if any(word in lower for word in ("ultracode", "workflow-authoring", "run-workflow", "/swarm")):
+            if OPT_IN_TEXT.search(text):
+                return True
     return False
 
 
+def decide_antigravity(event: dict) -> str | None:
+    tool_call = event.get("toolCall")
+    if not isinstance(tool_call, dict):
+        return None
+    tool = tool_call.get("name")
+    data = tool_call.get("args") if isinstance(tool_call.get("args"), dict) else {}
+    session = event.get("conversationId")
+    if tool in {"run_workflow", "swarm"} and os.environ.get("AI_ALLOW_WORKFLOW") != "1" and not workflow_granted(session):
+        return ("multi-agent workflows and swarms need the user's opt-in; ask the user, who can start a prompt "
+                "with `/run-workflow`, `/swarm` or `ultracode`")
+    if isinstance(tool, str) and (tool in {"schedule", "send_message", "call_mcp_tool"} or tool.startswith("mcp_")):
+        return OPT_IN_REASON if carries_opt_in(data) else None
+    if tool == "run_command" and isinstance(data.get("CommandLine"), str):
+        command = data["CommandLine"]
+        if names_grants(command):
+            return GRANT_REASON
+        if MESSAGING.search(command):
+            return MESSAGING_REASON
+        if carries_opt_in(command):
+            return OPT_IN_REASON
+        return check_bash(command) or (check_powershell(command) if os.name == "nt" else None)
+    if tool in {"read_file", "write_file", "edit_file"} and isinstance(data.get("Path"), str):
+        path = data["Path"]
+        if names_grants(path):
+            return GRANT_REASON
+        if tool in {"write_file", "edit_file"} and "provider-consent" in path.lower():
+            return "provider consent is granted by the user in their own terminal"
+        target = path.replace("\\", "/")
+        # NTFS is case-insensitive, so lowercase before matching case-sensitive secret patterns.
+        if os.name == "nt":
+            target = target.lower()
+        if secret_kind(target) in ("credential", "dotenv"):
+            return SECRET_REASON
+    return None
+
+
 def decide(event: dict) -> str | None:
+    if is_antigravity(event):
+        return decide_antigravity(event)
     tool = event.get("tool_name")
     data = event.get("tool_input") or {}
     if tool == "Workflow" and os.environ.get("AI_ALLOW_WORKFLOW") != "1" and not workflow_granted(event.get("session_id")):
@@ -1039,6 +1091,15 @@ def main() -> int:
         return 0
     if not isinstance(event, dict):
         return 0
+    antigravity = is_antigravity(event)
+    if antigravity and event.get("hookEventName") == "PreInvocation":
+        try:
+            note = record_grant(event)
+        except Exception:
+            note = "ai-guard: the workflow opt-in could not be recorded; workflows stay blocked."
+        payload = {"injectSteps": [{"systemMessage": {"systemMessage": note}}]} if note else {}
+        print(json.dumps(payload))
+        return 0
     if event.get("hook_event_name") in {"UserPromptSubmit", "UserPromptExpansion"}:
         # Exit 2 here would erase the user's prompt: always let it through.
         try:
@@ -1048,12 +1109,21 @@ def main() -> int:
         if note:
             print(note)  # plain stdout on these events becomes context for Claude
         return 0
-    if isinstance(event.get("cwd"), str) and os.path.isdir(event["cwd"]):
-        os.chdir(event["cwd"])  # tag lookups run in the session's repository
+    cwd = event.get("cwd")
+    if not (isinstance(cwd, str) and cwd) and isinstance(event.get("workspacePaths"), list) and event["workspacePaths"]:
+        cwd = event["workspacePaths"][0]
+    if isinstance(cwd, str) and os.path.isdir(cwd):
+        os.chdir(cwd)  # tag lookups run in the session's repository
     try:
         reason = decide(event)
     except Exception:  # an exit other than 0 or 2 would let the call run
         reason = "the guard failed on this input and blocks it; simplify the command"
+    if antigravity:
+        # Antigravity user PreToolUse hooks fail open on non-zero exit; return 0 with protojson.
+        # "allow" delegates to the next hook or default permission policy (unlike "auto_approve").
+        result = {"decision": "deny", "reason": f"Blocked by ai-guard: {reason}."} if reason else {"decision": "allow"}
+        print(json.dumps(result))
+        return 0
     if reason:
         print(f"Blocked by ai-guard: {reason}.", file=sys.stderr)
         return 2
