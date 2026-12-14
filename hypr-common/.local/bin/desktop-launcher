@@ -433,7 +433,7 @@ run_ssh() {
 	local selection=$1 host
 	host=$(record_id_for_selection "$selection" ssh_records) || return 2
 	[[ "$host" =~ ^[A-Za-z0-9._-]+$ ]] || return 2
-	ssh_hosts | grep -Fxq -- "$host" || {
+	grep -Fxq -- "$host" < <(ssh_hosts) || {
 		notify_error 'The selected SSH alias no longer exists.'
 		return 1
 	}

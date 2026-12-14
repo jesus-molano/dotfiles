@@ -124,8 +124,8 @@ PATH="$test_root/bin:/usr/bin" HOME="$test_root/home" XDG_STATE_HOME="$test_root
 	DISPLAY='' WAYLAND_DISPLAY='' TEST_REPO="$repo_root" TEST_INSTALLED="$test_root/installed-packages.tsv" \
 	TEST_AVAILABLE="$test_root/available.tsv" TEST_SHELLY_CALLS="$test_root/shelly.calls" \
 	"$test_root/install-packages.sh" >/dev/null
-sed -n '1p' "$test_root/shelly.calls" | grep -Fxq 'upgrade standard'
-sed -n '2p' "$test_root/shelly.calls" | grep -Fxq 'install aur aur-missing'
+grep -Fxq 'upgrade standard' < <(sed -n '1p' "$test_root/shelly.calls")
+grep -Fxq 'install aur aur-missing' < <(sed -n '2p' "$test_root/shelly.calls")
 
 # Con un paquete nativo faltante, Shelly combina la actualización completa y
 # su instalación en una sola transacción soportada.
@@ -138,7 +138,7 @@ PATH="$test_root/bin:/usr/bin" HOME="$test_root/home" XDG_STATE_HOME="$test_root
 	TEST_AVAILABLE="$test_root/available.tsv" TEST_SHELLY_CALLS="$test_root/shelly.calls" \
 	TEST_NATIVE_PACKAGE=native-missing TEST_AUR_PACKAGE=aur-present \
 	"$test_root/install-packages.sh" >/dev/null
-sed -n '1p' "$test_root/shelly.calls" | grep -Fxq 'install standard --upgrade native-missing'
+grep -Fxq 'install standard --upgrade native-missing' < <(sed -n '1p' "$test_root/shelly.calls")
 [[ $(wc -l <"$test_root/shelly.calls") -eq 1 ]]
 
 # Stow despliega .config dentro de HOME. El instalador debe rechazar un XDG

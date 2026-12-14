@@ -40,6 +40,8 @@ HOME="$test_root/home" "$migrator" --apply >"$test_root/applied"
 [[ ! -L "$test_root/home/.local/share/wallpapers/noctalia-themes/atlas/removed.png" ]]
 [[ -L "$test_root/home/.local/share/wallpapers/noctalia-themes/atlas/default.png" ]]
 [[ -L "$test_root/home/.local/bin/dev-pulse-status" ]]
-HOME="$test_root/home" "$migrator" --apply | grep -Fxq 'No hay enlaces retirados del desktop.'
+# Capture first so set -e still fails the test when the migrator exits non-zero.
+migrator_output=$(HOME="$test_root/home" "$migrator" --apply)
+grep -Fxq 'No hay enlaces retirados del desktop.' <<<"$migrator_output"
 
 printf '%s\n' 'PASS: la migración retira solo enlaces obsoletos propiedad de estos dotfiles'

@@ -222,7 +222,7 @@ if run apply dracula >/dev/null 2>&1; then
 	exit 1
 fi
 # Con coma decimal en LC_NUMERIC, flock debe seguir aceptando un plazo fraccionario.
-if locale -a 2>/dev/null | grep -qiE '^es_ES\.utf-?8$'; then
+if grep -qiE '^es_ES\.utf-?8$' < <(locale -a 2>/dev/null); then
 	if LC_ALL='' LC_NUMERIC=es_ES.UTF-8 run apply dracula >/dev/null 2>"$test_root/locale-busy.err"; then
 		printf '%s\n' 'FAIL: no respetó el bloqueo con LC_NUMERIC=es_ES.UTF-8.' >&2
 		exit 1

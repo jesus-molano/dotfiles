@@ -78,7 +78,7 @@ launch_uwsm() {
 zellij_session_exists() {
 	local session=$1
 	command -v zellij >/dev/null 2>&1 || return 1
-	zellij list-sessions --short 2>/dev/null | grep -Fxq -- "$session"
+	grep -Fxq -- "$session" < <(zellij list-sessions --short 2>/dev/null)
 }
 
 launch_terminal() {
