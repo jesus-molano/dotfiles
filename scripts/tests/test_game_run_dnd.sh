@@ -141,8 +141,8 @@ run_case() {
 			"$case_name" "$expected" "$actual" >&2
 		return 1
 	}
-	if find "$runtime_dir/dotfiles-gaming-sessions" -maxdepth 1 -type f -name '[0-9]*' \
-		-print -quit 2>/dev/null | grep -q .; then
+	if grep -q . < <(find "$runtime_dir/dotfiles-gaming-sessions" -maxdepth 1 -type f -name '[0-9]*' \
+		-print -quit 2>/dev/null); then
 		printf 'FAIL (%s): quedó una marca gaming obsoleta\n' "$case_name" >&2
 		return 1
 	fi

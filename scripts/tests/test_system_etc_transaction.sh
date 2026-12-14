@@ -155,12 +155,15 @@ sed -e 's/@MNT_BACKUPS_UUID@/ABCD-1234/g' -e 's/@MNT_BACKUPS_UID@/1001/g' -e 's/
 	"$repo_root/system-etc/systemd/system/mnt-backups.mount.template" \
 	>"$test_root/etc/systemd/system/mnt-backups.mount"
 cp -- "$repo_root/system-etc/systemd/system/mnt-backups.automount" "$test_root/etc/systemd/system/mnt-backups.automount"
-DOTFILES_SYSTEM_ETC_TARGET_ROOT="$test_root/etc" XDG_CONFIG_HOME="$test_root/config" \
-	bash "$helper" --check systemd | grep -Fqx "= $test_root/etc/systemd/system/mnt-backups.mount"
+# Capture first so set -e still fails the test when the helper exits non-zero.
+check_output=$(DOTFILES_SYSTEM_ETC_TARGET_ROOT="$test_root/etc" XDG_CONFIG_HOME="$test_root/config" \
+	bash "$helper" --check systemd)
+grep -Fqx "= $test_root/etc/systemd/system/mnt-backups.mount" <<<"$check_output"
 
 # sysctl se copia a /etc/sysctl.d, el único directorio que lee systemd-sysctl.
-DOTFILES_SYSTEM_ETC_TARGET_ROOT="$test_root/etc" XDG_CONFIG_HOME="$test_root/config" \
-	bash "$helper" --check sysctl | grep -Fqx "+ $test_root/etc/sysctl.d/90-arp-multihome.conf"
+check_output=$(DOTFILES_SYSTEM_ETC_TARGET_ROOT="$test_root/etc" XDG_CONFIG_HOME="$test_root/config" \
+	bash "$helper" --check sysctl)
+grep -Fqx "+ $test_root/etc/sysctl.d/90-arp-multihome.conf" <<<"$check_output"
 grep -Fqx "system_packages := \"sddm udev snapper systemd sysctl\"" "$repo_root/justfile"
 mkdir -p "$test_root/sysctl-source/sysctl/nested"
 printf '%s\n' 'kernel.example = 1' >"$test_root/sysctl-source/sysctl/nested/10-ignored.conf"

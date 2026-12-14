@@ -120,7 +120,9 @@ common_env=(
 )
 
 env "${common_env[@]}" "$helper" start
-env "${common_env[@]}" "$helper" status | grep -Fxq recording
+# Capture first so set -e still fails the test when the helper exits non-zero.
+status_output=$(env "${common_env[@]}" "$helper" status)
+grep -Fxq recording <<<"$status_output"
 env "${common_env[@]}" "$helper" stop --paste
 
 [[ "$(<"$test_root/clipboard")" == 'texto dictado de prueba' ]] || {
@@ -131,7 +133,8 @@ env "${common_env[@]}" "$helper" stop --paste
 	printf '%s\n' 'FAIL: --paste no escribió la transcripción' >&2
 	exit 1
 }
-env "${common_env[@]}" "$helper" status | grep -Fxq idle
+status_output=$(env "${common_env[@]}" "$helper" status)
+grep -Fxq idle <<<"$status_output"
 
 # Sin override, la selección persistente decide el modelo de Hyper+T.
 mkdir -p "$test_root/model-state" "$test_root/model-data/whisper.cpp"

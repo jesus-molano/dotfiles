@@ -31,7 +31,7 @@ plan_json=$(python3 "$repo_root/scripts/dotfiles_host.py" show --safe-defaults 2
   plan_json='{}'
 }
 has() {
-  python3 -c 'import json,sys; print("yes" if sys.argv[2] in json.load(sys.stdin).get(sys.argv[1], []) else "no")' "$1" "$2" <<<"$plan_json" 2>/dev/null | grep -qx yes
+  grep -qx yes < <(python3 -c 'import json,sys; print("yes" if sys.argv[2] in json.load(sys.stdin).get(sys.argv[1], []) else "no")' "$1" "$2" <<<"$plan_json" 2>/dev/null)
 }
 bundle_packages() {
   awk -F, -v scope="bundle:$1" '$1 == scope { print $3 }' "$repo_root/packages.csv"
@@ -241,7 +241,7 @@ check_dualsense() {
   has bundles gaming-core || { info 'DualSense no requerido sin gaming-core'; return; }
   modinfo hid_playstation >/dev/null 2>&1 && ok 'Driver hid-playstation disponible' || info 'Driver hid-playstation no disponible (mando opcional)'
   systemctl is-active --quiet bluetooth.service && ok 'Bluetooth activo para mando' || warn 'Bluetooth no está activo; el mando queda disponible por USB'
-  if grep -Eiq 'Name=.*(DualSense|Sony Interactive Entertainment.*Wireless Controller)' /proc/bus/input/devices 2>/dev/null || { command -v lsusb >/dev/null 2>&1 && lsusb | grep -Eiq '054c:(0ce6|0df2)'; }; then ok 'DualSense conectado'; else info 'DualSense no conectado (opcional)'; fi
+  if grep -Eiq 'Name=.*(DualSense|Sony Interactive Entertainment.*Wireless Controller)' /proc/bus/input/devices 2>/dev/null || { command -v lsusb >/dev/null 2>&1 && grep -Eiq '054c:(0ce6|0df2)' < <(lsusb); }; then ok 'DualSense conectado'; else info 'DualSense no conectado (opcional)'; fi
 }
 check_nvidia_cache() {
   has capabilities gpu-nvidia || { info 'Caché NVIDIA no seleccionada'; return; }
@@ -348,9 +348,9 @@ if [[ "$mode" != config ]]; then
 	[[ -z "$user_failed" ]] && ok 'Sin unidades de usuario fallidas' || fail 'Hay unidades de usuario fallidas'
 	systemctl is-enabled --quiet btrfs-scrub@-.timer && ok 'Scrub Btrfs periódico activo' || warn 'Scrub Btrfs periódico desactivado'
 	systemctl is-enabled --quiet smartd.service && ok 'SMART periódico activo' || warn 'smartd.service desactivado'
-	if journalctl -b --no-pager 2>/dev/null | grep -q 'Timed out waiting for device /dev/tpm'; then warn 'El arranque esperó por un TPM inexistente'; else ok 'Sin timeout TPM'; fi
+	if grep -q 'Timed out waiting for device /dev/tpm' < <(journalctl -b --no-pager 2>/dev/null); then warn 'El arranque esperó por un TPM inexistente'; else ok 'Sin timeout TPM'; fi
   if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
-    if hyprctl configerrors 2>/dev/null | grep -q .; then fail 'Hyprland tiene errores activos'; else ok 'Hyprland sin errores activos'; fi
+    if grep -q . < <(hyprctl configerrors 2>/dev/null); then fail 'Hyprland tiene errores activos'; else ok 'Hyprland sin errores activos'; fi
   else info 'Hyprland no está disponible en esta sesión'
   fi
   check_backup

@@ -6,11 +6,16 @@ if (($#)); then
 	exit 2
 fi
 
+doctor=''
 for candidate in "${DOTFILES_DIR:-}" "$HOME/.dotfiles"; do
 	[[ -n "$candidate" && -x "$candidate/scripts/doctor.sh" ]] || continue
-	exec "$candidate/scripts/doctor.sh" --live-only
+	doctor="$candidate/scripts/doctor.sh"
+	break
 done
 
-printf '%s\n' 'No se encontró scripts/doctor.sh en DOTFILES_DIR ni ~/.dotfiles.' >&2
-printf '%s\n' 'Ejecuta las comprobaciones de references/checklist.md manualmente.' >&2
-exit 1
+if [[ -z "$doctor" ]]; then
+	printf '%s\n' 'No se encontró scripts/doctor.sh en DOTFILES_DIR ni ~/.dotfiles.' >&2
+	printf '%s\n' 'Ejecuta las comprobaciones de references/checklist.md manualmente.' >&2
+	exit 1
+fi
+exec "$doctor" --live-only

@@ -21,7 +21,7 @@ check_tool avdmanager cmdline-tools/latest/bin/avdmanager
 check_tool adb platform-tools/adb
 check_tool emulator emulator/emulator
 
-if ! find "$sdk_root/platforms" -mindepth 1 -maxdepth 1 -type d -name 'android-*' -print -quit 2>/dev/null | grep -q .; then
+if ! grep -q . < <(find "$sdk_root/platforms" -mindepth 1 -maxdepth 1 -type d -name 'android-*' -print -quit 2>/dev/null); then
 	printf '✗ Falta una plataforma Android bajo %s/platforms.\n' "$sdk_root" >&2
 	missing=1
 fi

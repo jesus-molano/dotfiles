@@ -1036,7 +1036,7 @@ write_restored_snapshot_links() {
 		printf '%s\t%s\n' "$relative" "$snapshot" >>"$MIGRATION_DIR/restored-snapshot-links.tsv"
 	done < <(cat "$MIGRATION_DIR/previous-restore-links.tsv" "$MIGRATION_DIR/legacy-links.tsv" \
 		"$MIGRATION_DIR/checkpoint-restored-snapshot-links.tsv" 2>/dev/null)
-	if cut -f1 "$MIGRATION_DIR/restored-snapshot-links.tsv" | sort | uniq -d | grep -q .; then
+	if grep -q . < <(cut -f1 "$MIGRATION_DIR/restored-snapshot-links.tsv" | sort | uniq -d); then
 		warn 'Los snapshots restaurados contienen destinos solapados.'
 		return 1
 	fi
