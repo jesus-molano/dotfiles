@@ -183,6 +183,34 @@ fi''')
         self.assertEqual(by_id['codex']['window'], '5h')
         self.assertFalse(by_id['claude']['enabled'])
 
+    def test_ai_hub_status_does_not_report_offline_or_unknown_usage_as_full(self):
+        cfg = self.home / '.config/codexbar/config.json'
+        cfg.parent.mkdir(parents=True)
+        cfg.write_text(json.dumps({
+            'providers': [
+                {'id': 'antigravity', 'enabled': True},
+                {'id': 'codex', 'enabled': True},
+                {'id': 'claude', 'enabled': False},
+            ]
+        }))
+        self.script('codexbar', '''if [[ "$*" == *"--provider antigravity"* ]]; then
+  printf '[{"provider":"antigravity","source":"offline","diagnostic":"Live Antigravity usage is unavailable; showing offline data. Antigravity CLI is signed out. Run agy in a terminal to sign in, then retry.","usage":{"primary":null,"secondary":null,"tertiary":null,"extraRateWindows":[{"title":"Offline · 17 conversations","usageKnown":false,"window":{"usedPercent":0}}]}}]'
+elif [[ "$*" == *"--provider codex"* ]]; then
+  printf '[{"provider":"codex","source":"cli","usage":{"primary":null,"extraRateWindows":[{"title":"Offline count","usageKnown":false,"window":{"usedPercent":0}},{"title":"Session","usageKnown":true,"window":{"usedPercent":35,"windowMinutes":300}}]}}]'
+fi''')
+        self.provider('set', 'antigravity')
+        proc = subprocess.run([str(HUB_STATUS)], env=dict(self.env, CODEXBAR_CONFIG=str(cfg),
+                              CODEXBAR_BIN=str(self.bin / 'codexbar')), capture_output=True, text=True, check=True)
+        data = json.loads(proc.stdout)
+        by_id = {row['id']: row for row in data['providers']}
+        self.assertIsNone(by_id['antigravity']['remaining'])
+        self.assertEqual(
+            by_id['antigravity']['error'],
+            'Antigravity CLI is signed out. Run agy in a terminal to sign in, then retry.',
+        )
+        self.assertEqual(by_id['codex']['remaining'], 65)
+        self.assertEqual(by_id['codex']['error'], '')
+
 
 if __name__ == '__main__':
     unittest.main()
