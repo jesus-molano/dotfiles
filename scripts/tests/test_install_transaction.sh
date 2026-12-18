@@ -555,10 +555,11 @@ printf '%s\n' "$migration" >"$fixture_state/dotfiles/last-migration"
 restored_runner="$test_root/restored-active.sh"
 cat >"$restored_runner" <<'EOF'
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 # errexit stops this runner without a message; name the failing command so a
-# CI-only failure can be diagnosed from the log.
-trap 'printf "FAIL: restored-active.sh:%s: %s\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
+# CI-only failure can be diagnosed from the log. errtrace (-E) also reports a
+# failure inside the sourced install.sh functions.
+trap 'printf "FAIL: restored-active.sh %s:%s: %s\n" "${FUNCNAME[0]:-main}" "$LINENO" "$BASH_COMMAND" >&2' ERR
 export DOTFILES_INSTALL_SOURCE_ONLY=1
 source "$FIXTURE_REPO/install.sh"
 PLAN_JSON=$TEST_PLAN
