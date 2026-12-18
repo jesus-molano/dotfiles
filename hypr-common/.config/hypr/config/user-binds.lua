@@ -110,6 +110,8 @@ bind(hyper .. " + Q", hl.dsp.exec_cmd(noctalia .. "panel-toggle session"), "Open
 bind(hyper .. " + L", hl.dsp.exec_cmd(noctalia .. "session lock"), "Lock session")
 bind(hyper .. " + K", hl.dsp.exec_cmd("hyprpicker -a -n"), "Pick and copy a color")
 bind(hyper .. " + 1", hl.dsp.exec_cmd(launch .. "1password"), "Open 1Password")
+bind(hyper .. " + 2", hl.dsp.exec_cmd(noctalia .. "panel-toggle noctalia/notes:panel"),
+    "Toggle quick notes")
 bind(hyper .. " + C", hl.dsp.exec_cmd(noctalia .. "caffeine-toggle"), "Toggle caffeine")
 bind(hyper .. " + I", hl.dsp.exec_cmd("desktop-focus-mode toggle"),
     "Toggle focus mode")

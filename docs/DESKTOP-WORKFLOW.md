@@ -104,6 +104,7 @@ el servidor en su terminal y muestra su salida.
 | `Hyper + Space` | Abre `/cmd`. |
 | `Hyper + V` | Abre `/media`. |
 | `Hyper + 7` | Alterna `/keys`, el panel buscable de atajos activos. |
+| `Hyper + 2` | Alterna las notas rápidas de Noctalia (`~/Documents/Notes`). |
 | `Hyper + [` / `Hyper + ]` | Usa el fondo anterior/siguiente del tema activo. |
 | `Hyper + T` | Abre el selector de apariencias. |
 | `Hyper + R` | Inicia o detiene el dictado local y pega el texto. |
@@ -143,6 +144,7 @@ dispositivos Bluetooth apagados.
 | `Toggle local dictation` | Graba o transcribe y pega el texto. |
 | `Toggle focus mode` | Activa o restaura el modo foco. |
 | `Prepare demo mode` | Activa el modo demo con grabación. |
+| `Quick notes` | Abre u oculta el panel lateral de notas de Noctalia. |
 | `Toggle direct scanout` | Prueba direct scanout auto para juegos. Es experimental y no cambia la configuración persistente. |
 | `Audit this computer` | Abre la auditoría del host en Ghostty. |
 | `System monitor` | Abre btop. |
@@ -157,6 +159,8 @@ El launcher también ofrece estos proveedores de trabajo:
 | `/ports` | Lista solo los servidores TCP del usuario y abre el puerto revalidado. |
 | `/crash` | Prepara contexto Markdown de un coredump reciente y enfoca la IA seleccionada. |
 | `/typing` | Abre Ttyper en inglés, ejercicios de código o Keybr. |
+
+En **Fish** puedes usar `ai` (lanza el CLI de la IA activa: `agy`, `claude` o `codex`), `aip` (`ai-provider`), `aiv` (`agy agentview`), `agp` (`agy -i --mode plan`), `zai` (`zellij -l ai`) y `proj -s` (reabrir sesión de proyecto con `project-session`). Además, cualquier comando no interactivo que supere 15 segundos sin foco en el terminal envía un aviso mediante `desktop-notify`.
 
 `/typing` usa el teclado inglés del desktop. La práctica rápida abre 50 palabras
 de `english1000`; la larga abre 100. Los modos de código ofrecen Python,

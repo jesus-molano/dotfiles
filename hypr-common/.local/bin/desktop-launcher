@@ -294,7 +294,8 @@ keybinding_category() {
 		'Focus or open ChatGPT' | 'Focus or open selected AI' | 'Open AI hub launcher' | \
 		'Focus or open YouTube Music' | 'Focus or open Spotify' | 'Focus or open Stremio' | \
 		'Focus or open Steam' | 'Open launcher' | 'Open launcher commands' | \
-		'Open launcher projects' | 'Open launcher media' | 'Open 1Password') printf '%s' apps ;;
+		'Open launcher projects' | 'Open launcher media' | 'Open 1Password' | \
+		'Toggle quick notes') printf '%s' apps ;;
 	*volume* | 'Mute audio' | 'Mute microphone' | 'Play or pause' | 'Next track' | \
 		'Previous track' | 'Capture a region' | 'Capture a region and prepare context for ChatGPT' | \
 		'Capture a region and prepare context for selected AI' | \
@@ -419,6 +420,7 @@ command_records() {
 	emit_record focus_toggle 'Toggle focus mode' 'Control distractions and performance'
 	emit_record demo_mode 'Prepare demo mode' 'Set up the desktop for a demo or recording'
 	emit_record timer 'Timer' 'Start or manage a countdown'
+	emit_record notes 'Quick notes' 'Open or hide the Noctalia notes side panel'
 	emit_record appearance_next 'Next appearance' 'Cycle coordinated palette and wallpapers'
 	emit_record power_balanced 'Use balanced power' 'Switch to the balanced power profile'
 	emit_record power_performance 'Use performance power' 'Switch to the performance power profile'
@@ -683,6 +685,7 @@ run_command() {
 	focus_toggle) exec desktop-focus-mode toggle ;;
 	demo_mode) exec desktop-focus-mode demo-toggle ;;
 	timer) open_noctalia_timer ;;
+	notes) exec noctalia msg panel-toggle noctalia/notes:panel ;;
 	appearance_next) exec appearance-switch next ;;
 	direct_scanout_toggle)
 		command -v game-run >/dev/null 2>&1 || return 127

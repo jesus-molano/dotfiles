@@ -5,6 +5,7 @@ font-size = 11
 # Window
 window-padding-x = 10
 window-padding-y = 10
+window-padding-balance = true
 window-decoration = false
 background-opacity = 0.95
 
@@ -14,6 +15,7 @@ background-opacity = 0.95
 scrollback-limit = 10000000
 shell-integration = detect
 confirm-close-surface = true
+mouse-hide-while-typing = true
 
 # Cursor
 cursor-style = block

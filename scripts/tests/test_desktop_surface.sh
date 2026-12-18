@@ -24,6 +24,8 @@ with open(sys.argv[1], "rb") as source:
     config = tomllib.load(source)
 
 bar = config["bar"]["default"]
+assert bar["capsule_fill"] == "surface_container"
+assert config["widget"]["tray"]["drawer"] is True
 assert config["audio"]["enable_sounds"] is True
 assert config["audio"]["sound_volume"] == 0.65
 assert "group:resources" in bar["end"]
@@ -149,6 +151,7 @@ grep -Fq 'if status is-interactive; and command -q mise' "$fish_config"
 grep -Fq 'bind(hyper .. " + bracketleft", hl.dsp.exec_cmd(noctalia .. "wallpaper-previous")' "$common_binds"
 grep -Fq 'bind(hyper .. " + bracketright", hl.dsp.exec_cmd(noctalia .. "wallpaper-next")' "$common_binds"
 grep -Fq 'bind(hyper .. " + T", hl.dsp.exec_cmd(noctalia .. "panel-open launcher /appearance")' "$common_binds"
+grep -Fq 'bind(hyper .. " + 2", hl.dsp.exec_cmd(noctalia .. "panel-toggle noctalia/notes:panel")' "$common_binds"
 grep -Fq 'bind(hyper .. " + A", hl.dsp.exec_cmd("desktop-launcher open timer")' "$common_binds"
 grep -Fq 'bind(hyper .. " + Q", hl.dsp.exec_cmd(noctalia .. "panel-toggle session")' "$common_binds"
 grep -Fq 'panel-toggle control-center' "$common_binds"

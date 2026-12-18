@@ -20,7 +20,7 @@ radius = 12
 capsule = true
 capsule_thickness = 0.72
 capsule_radius = 9
-capsule_fill = "surface_variant"
+capsule_fill = "surface_container"
 capsule_opacity = 0.82
 capsule_padding = 6
 padding = 8
@@ -32,7 +32,7 @@ end = [ "group:resources", "ai_hub", "screen_recorder", "privacy", "tray", "noti
 [[bar.default.capsule_group]]
 id = "resources"
 members = [ "cpu", "cpu_temp", "gpu_usage", "gpu_temp", "ram" ]
-fill = "surface_variant"
+fill = "surface_container"
 padding = 5.0
 opacity = 0.82
 enabled = true
@@ -545,5 +545,5 @@ color = "primary"
 
 [widget.tray]
 capsule = false
-drawer = false
+drawer = true
 hidden = []

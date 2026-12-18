@@ -38,7 +38,11 @@ run 'Sintaxis y contratos de todos los scripts Shell versionados' \
 	shellcheck -x "${shell_files[@]}"
 run 'Sintaxis Python' python3 -c \
 	'import ast,pathlib; [ast.parse(path.read_text(encoding="utf-8"), filename=str(path)) for path in pathlib.Path("scripts").rglob("*.py")]'
-run 'Sintaxis Fish Android' fish -n android/.config/fish/conf.d/android.fish
+run 'Sintaxis Fish' fish -n \
+	android/.config/fish/conf.d/android.fish \
+	fish/.config/fish/config.fish \
+	fish/.config/fish/conf.d/long-command-notify.fish \
+	fish/.config/fish/functions/*.fish
 run 'Configuración Zellij' env -u ZELLIJ_CONFIG_FILE ZELLIJ_CONFIG_DIR="$repo_root/zellij/.config/zellij" \
 	zellij setup --check
 run 'Versioned skills and Codex agent catalog' just skills-check
