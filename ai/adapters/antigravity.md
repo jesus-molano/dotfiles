@@ -14,8 +14,9 @@
   Do not add persistent single-task custom agents under `~/.gemini/config/agents/`.
   References in shared skills to `reuse-scout`, `catalog-writer` or
   `reviewer-*` map here to the built-in read-only `research` subagent
-  (`Model: "flash"` for searches and drafts, `Model: "pro"` or `inherit` for
-  unbiased clean-slate reviews) when isolation is justified (medium or large
+  (`Model: "flash"` for searches and drafts, `Model: "inherit"` for unbiased
+  clean-slate reviews, because the `pro` tier does not guarantee the user's
+  Gemini 4 Neon choice) when isolation is justified (medium or large
   diff per `engineering-flow` step 7), and inline execution otherwise. Pass the
   diff, test results and review criteria in its prompt. Keep the built-in
   `browser` subagent on `Model: "flash"`.
