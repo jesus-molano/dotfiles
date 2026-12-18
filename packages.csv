@@ -99,7 +99,8 @@ base,system,socat,native
 base,system,networkmanager-openvpn,native
 base,system,bluez,native
 base,system,bluez-utils,native
-base,system,power-profiles-daemon,native
+base,system,tuned-cachy,native
+base,system,tuned-cachy-ppd,native
 base,system,upower,native
 base,system,ufw,native
 base,system,smartmontools,native
