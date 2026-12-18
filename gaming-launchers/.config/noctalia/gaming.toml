@@ -5,4 +5,4 @@ label = "Games"
 prefix = "game"
 glyph = "device-gamepad-2"
 global = false
-exec = "gaming-launcher run \"{selection}\""
+exec = "gaming-launcher run {selection}"

@@ -66,7 +66,7 @@ with (root / "gaming-launchers/.config/noctalia/gaming.toml").open("rb") as sour
     entry = tomllib.load(source)["shell"]["launcher"]["dmenu"]["entry"]["games"]
 assert entry["label"] == "Games"
 assert entry["glyph"] == "device-gamepad-2"
-assert entry["exec"] == 'gaming-launcher run "{selection}"'
+assert entry["exec"] == "gaming-launcher run {selection}"
 
 gaming = (root / "gaming-core/.config/hypr/config/gaming.lua").read_text(encoding="utf-8")
 launcher = (root / "gaming-launchers/.local/bin/gaming-launcher").read_text(encoding="utf-8")

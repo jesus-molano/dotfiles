@@ -94,7 +94,7 @@ with (root / "noctalia/.config/noctalia/config.toml").open("rb") as source:
 assert entry["prefix"] == "share"
 assert entry["label"] == "Share"
 assert entry["glyph"] == "share-2"
-assert entry["exec"] == 'desktop-launcher run share "{selection}"'
+assert entry["exec"] == "desktop-launcher run share {selection}"
 
 service = root / "hypr-common/.local/share/kio/servicemenus/localsend.desktop"
 assert service.stat().st_mode & 0o111

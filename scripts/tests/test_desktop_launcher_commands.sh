@@ -229,28 +229,32 @@ grep -Fxq $'ai-provider\tset antigravity' "$log"
 PATH="$test_root/bin:$PATH" TEST_LOG="$log" "$launcher" run commands "$(grep '^Annotate screen (Noctalia)'$'\t' <<<"$commands")"
 grep -Fxq $'noctalia\tmsg annotate' "$log"
 
-python3 - "$repo_root" <<'PY'
+python3 - "$repo_root" "$test_root" <<'PY'
 from pathlib import Path
+import os
+import shlex
+import subprocess
 import sys
 import tomllib
 
 root = Path(sys.argv[1])
+test_root = Path(sys.argv[2])
 with (root / "noctalia/.config/noctalia/config.toml").open("rb") as source:
     config = tomllib.load(source)
 
 entries = config["shell"]["launcher"]["dmenu"]["entry"]
 expected = {
-    "projects": ("Projects", "folder-code", 'desktop-launcher run projects "{selection}"'),
-    "project_actions": ("Project actions", "tools", 'desktop-launcher run project-actions "{selection}"'),
-    "ssh": ("SSH", "server", 'desktop-launcher run ssh "{selection}"'),
-    "media": ("Media", "device-tv", 'desktop-launcher run media "{selection}"'),
-    "typing": ("Typing", "keyboard", 'desktop-launcher run typing "{selection}"'),
-    "appearance": ("Appearance", "palette", 'desktop-launcher run appearance "{selection}"'),
-    "ports": ("Development ports", "world-www", 'desktop-launcher run ports "{selection}"'),
-    "crashes": ("Recent crashes", "bug", 'desktop-launcher run crashes "{selection}"'),
-    "share": ("Share", "share-2", 'desktop-launcher run share "{selection}"'),
-    "commands": ("Commands", "terminal-2", 'desktop-launcher run commands "{selection}"'),
-    "ai": ("AI Hub", "sparkles", 'desktop-launcher run ai "{selection}"'),
+    "projects": ("Projects", "folder-code", "desktop-launcher run projects {selection}"),
+    "project_actions": ("Project actions", "tools", "desktop-launcher run project-actions {selection}"),
+    "ssh": ("SSH", "server", "desktop-launcher run ssh {selection}"),
+    "media": ("Media", "device-tv", "desktop-launcher run media {selection}"),
+    "typing": ("Typing", "keyboard", "desktop-launcher run typing {selection}"),
+    "appearance": ("Appearance", "palette", "desktop-launcher run appearance {selection}"),
+    "ports": ("Development ports", "world-www", "desktop-launcher run ports {selection}"),
+    "crashes": ("Recent crashes", "bug", "desktop-launcher run crashes {selection}"),
+    "share": ("Share", "share-2", "desktop-launcher run share {selection}"),
+    "commands": ("Commands", "terminal-2", "desktop-launcher run commands {selection}"),
+    "ai": ("AI Hub", "sparkles", "desktop-launcher run ai {selection}"),
 }
 for name, (label, glyph, command) in expected.items():
     assert entries[name]["label"] == label
@@ -260,7 +264,21 @@ for name, (label, glyph, command) in expected.items():
 entry = entries["keybindings"]
 assert entry["prefix"] == "keys"
 assert entry["command"] == "desktop-launcher list keybindings"
-assert entry["exec"] == 'desktop-launcher run keybinding-categories "{selection}"'
+assert entry["exec"] == "desktop-launcher run keybinding-categories {selection}"
+
+# Noctalia 5.8 shell-quotes {selection} itself; wrapping it in quotes causes /bin/sh -lc
+# to pass literal single quotes to desktop-launcher and fail category matching.
+sim_log = test_root / "noctalia-sim.log"
+sim_log.write_text("", encoding="utf-8")
+sim_cmd = entry["exec"].replace(
+    "{selection}", shlex.quote("Windows and focus\tMovement, size, and layout")
+)
+env = os.environ.copy()
+env["PATH"] = f"{test_root / 'bin'}:{root / 'hypr-common/.local/bin'}:/usr/bin:/bin"
+env["TEST_LOG"] = str(sim_log)
+subprocess.run(["/bin/sh", "-lc", sim_cmd], check=True, env=env)
+assert sim_log.read_text(encoding="utf-8").strip() == "noctalia\tmsg panel-open launcher /keys-windows"
+
 for suffix in ("windows", "workspaces", "apps", "media", "system", "all"):
     child = entries[f"keybindings_{suffix}"]
     assert child["prefix"] == f"keys-{suffix}"
