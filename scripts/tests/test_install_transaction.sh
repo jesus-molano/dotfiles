@@ -159,6 +159,9 @@ ln -s "$mise_expected" "$mise_target"
 ln -s "$unit_source" "$HOME/.config/systemd/user/default.target.wants/unit-test.service"
 ln -s "$mise_target" "$HOME/.local/state/mise/tracked-configs/0123456789abcdef"
 ln -s "$DOTFILES_DIR/ai/skills/example-skill" "$HOME/.agents/skills/example-skill"
+# ai-sync links the same catalog into Antigravity's global skills directory.
+mkdir -p "$HOME/.gemini/config/skills"
+ln -s "$DOTFILES_DIR/ai/skills/example-skill" "$HOME/.gemini/config/skills/example-skill"
 mkdir -p "$HOME/.codex/agents"
 ln -s "$DOTFILES_DIR/codex/.codex/agents/reuse-scout.toml" "$HOME/.codex/agents/reuse-scout.toml"
 intent="$XDG_STATE_HOME/stow-intent.tsv"
@@ -197,6 +200,11 @@ bad_before="$(find "$HOME" -printf '%y\t%i\t%P\t%l\n' | LC_ALL=C sort)"
 if check_dotfiles; then exit 9; fi
 [[ "$(find "$HOME" -printf '%y\t%i\t%P\t%l\n' | LC_ALL=C sort)" == "$bad_before" ]]
 rm -- "$HOME/.agents/skills/not-example-skill"
+ln -s "$DOTFILES_DIR/ai/skills/example-skill" "$HOME/.gemini/config/skills/not-example-skill"
+bad_before="$(find "$HOME" -printf '%y\t%i\t%P\t%l\n' | LC_ALL=C sort)"
+if check_dotfiles; then exit 9; fi
+[[ "$(find "$HOME" -printf '%y\t%i\t%P\t%l\n' | LC_ALL=C sort)" == "$bad_before" ]]
+rm -- "$HOME/.gemini/config/skills/not-example-skill"
 rm -- "$HOME/.agents/skills/example-skill"
 ln -s "$DOTFILES_DIR" "$HOME/.dotfiles"
 ln -s "$HOME/.dotfiles/ai/skills/example-skill" "$HOME/.agents/skills/example-skill"
