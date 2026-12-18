@@ -1,6 +1,0 @@
-interface:
-  display_name: "Linear Workflow"
-  short_description: "Read Linear and update it with authorization"
-  default_prompt: "Use $linear-workflow to read Linear or prepare an explicitly authorized update."
-policy:
-  allow_implicit_invocation: true

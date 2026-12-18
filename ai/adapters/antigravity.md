@@ -12,14 +12,13 @@
   burn.
 - Keep the user's selected model, Orchestrator pairing and thinking level.
   Do not add persistent single-task custom agents under `~/.gemini/config/agents/`.
-  References in shared skills to `reuse-scout`, `catalog-writer` or
-  `reviewer-*` map here to the built-in read-only `research` subagent
-  (`Model: "flash"` for searches and drafts, `Model: "inherit"` for unbiased
-  clean-slate reviews, because the `pro` tier does not guarantee the user's
-  Gemini 4 Neon choice) when isolation is justified (medium or large
-  diff per `engineering-flow` step 7), and inline execution otherwise. Pass the
-  diff, test results and review criteria in its prompt. Keep the built-in
-  `browser` subagent on `Model: "flash"`.
+  References in shared skills to `reviewer-*` map here to the built-in
+  read-only `research` subagent (`Model: "flash"` for bounded searches and
+  `Model: "inherit"` for unbiased clean-slate reviews, because the `pro` tier
+  does not guarantee the user's Gemini 4 Neon choice) when isolation is
+  justified (medium or large diff per `engineering-flow` step 7), and inline
+  execution otherwise. Pass the diff, test results and review criteria in its
+  prompt. Keep the built-in `browser` subagent on `Model: "flash"`.
 - Browser checks: use the built-in `browser` subagent (`Model: "flash"`) for
   interactive visual inspection, live UI flows or authenticated pages; use
   `playwright-cli` for reproducible scripted checks or headless CLI/CI
@@ -39,8 +38,6 @@
 - Suggest `/grill-me` and `/plan` before ambiguous changes, `/compact <focus>`
   after milestones, `/btw` for read-only side questions, `/rewind` or Revert
   (or `/fork` for experiments), and `/learn` to save durable lessons.
-- Linear: read through the read-only `linear` server; writes follow
-  `linear-workflow` and never stay permanently configured. Keep tokens,
-  Antigravity `byok-secrets.json` (`~/.config/antigravity/`,
+- Keep tokens, Antigravity `byok-secrets.json` (`~/.config/antigravity/`,
   `~/.gemini/antigravity/`, `%APPDATA%\antigravity\`) and local App state
   (`config.json`, `projects/`) out of dotfiles.

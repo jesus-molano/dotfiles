@@ -76,11 +76,11 @@ model = "gpt-5.6-sol"
 [features]
 memories = false
 
-[mcp_servers.linear]
-url = "https://mcp.linear.app/mcp/readonly"
+[mcp_servers.custom_api]
+url = "https://mcp.example/readonly"
 
-[mcp_servers.linear-write]
-url = "https://mcp.linear.app/mcp"
+[mcp_servers.custom_api_write]
+url = "https://mcp.example/mcp"
 enabled = false
 
 [mcp_servers.component-atlas]
@@ -92,12 +92,12 @@ args = ["/opt/atlas/server.js"]
         document = tomllib.loads(rendered)
 
         self.assertEqual(
-            document["mcp_servers"]["linear"],
-            {"url": "https://mcp.linear.app/mcp/readonly"},
+            document["mcp_servers"]["custom_api"],
+            {"url": "https://mcp.example/readonly"},
         )
         self.assertEqual(
-            document["mcp_servers"]["linear-write"],
-            {"url": "https://mcp.linear.app/mcp", "enabled": False},
+            document["mcp_servers"]["custom_api_write"],
+            {"url": "https://mcp.example/mcp", "enabled": False},
         )
         self.assertEqual(
             document["mcp_servers"]["component-atlas"]["command"],
@@ -119,8 +119,8 @@ enabled = true
 [projects."/work"]
 trust_level = "trusted"
 
-[mcp_servers.linear]
-url = "https://mcp.linear.app/mcp/readonly"
+[mcp_servers.custom_api]
+url = "https://mcp.example/readonly"
 
 [custom]
 keep = "yes"
@@ -133,8 +133,8 @@ keep = "yes"
         self.assertEqual(document["hooks"], {"enabled": True})
         self.assertEqual(document["projects"]["/work"], {"trust_level": "trusted"})
         self.assertEqual(
-            document["mcp_servers"]["linear"],
-            {"url": "https://mcp.linear.app/mcp/readonly"},
+            document["mcp_servers"]["custom_api"],
+            {"url": "https://mcp.example/readonly"},
         )
         self.assertEqual(document["custom"], {"keep": "yes"})
 

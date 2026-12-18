@@ -225,7 +225,7 @@ class CheckCodexSkillsTest(unittest.TestCase):
             checked = run_checker(skills, agents)
             self.assertEqual(checked.returncode, 0, checked.stderr)
 
-            for name in ("engineering-flow", "handoff"):
+            for name in ("engineering-flow", "systematic-debugging"):
                 implicit_skill = skills / name
                 implicit_skill.mkdir()
                 (implicit_skill / "SKILL.md").write_text(
@@ -255,7 +255,7 @@ class CheckCodexSkillsTest(unittest.TestCase):
             self.assertEqual(valid.returncode, 0, valid.stderr)
             self.assertIn("✓", valid.stdout)
             invalid = run_checker(
-                skills, agents, required_agents=("reuse-scout",), env=locale
+                skills, agents, required_agents=("reviewer-web",), env=locale
             )
             self.assertIn("Skills Codex inválidas", invalid.stderr)
 
@@ -302,7 +302,7 @@ class CheckCodexSkillsTest(unittest.TestCase):
 
     def test_explicit_skill_requires_claude_invocation_field(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
-            skills, agents, skill = roots(Path(temporary), "to-tickets")
+            skills, agents, skill = roots(Path(temporary), "codebase-design")
             write_metadata(skill, implicit=False)
             document = skill / "SKILL.md"
             document.write_text(document.read_text(encoding="utf-8").replace(
@@ -384,76 +384,33 @@ class CheckCodexSkillsTest(unittest.TestCase):
             self.assertNotEqual(checked.returncode, 0)
             self.assertIn("gpt-6-sol", checked.stderr)
 
-    def test_reuse_scout_accepts_its_lightweight_read_only_configuration(self) -> None:
+    def test_reviewer_accepts_valid_configuration_and_required_agent(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             skills, agents, skill = roots(Path(temporary), "engineering-flow")
             write_metadata(skill, implicit=True)
-            (agents / "reuse-scout.toml").write_text(
-                'name = "reuse-scout"\n'
-                'description = "Fixture"\n'
-                'developer_instructions = "Read only."\n'
-                'model = "gpt-6-luna"\n'
-                'model_reasoning_effort = "low"\n'
-                'sandbox_mode = "read-only"\n',
-                encoding="utf-8",
-            )
-            checked = run_checker(
-                skills, agents, required_agents=("reuse-scout",)
-            )
-            self.assertEqual(checked.returncode, 0, checked.stderr)
-
-    def test_required_reuse_scout_cannot_be_omitted(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            skills, agents, skill = roots(Path(temporary), "engineering-flow")
-            write_metadata(skill, implicit=True)
-            checked = run_checker(
-                skills, agents, required_agents=("reuse-scout",)
-            )
-            self.assertNotEqual(checked.returncode, 0)
-            self.assertIn("faltan agentes requeridos: reuse-scout", checked.stderr)
-
-    def test_reuse_scout_rejects_wrong_resource_configuration(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            skills, agents, _ = roots(Path(temporary))
-            agent = agents / "reuse-scout.toml"
-            agent.write_text(
-                'name = "reuse-scout"\n'
+            (agents / "reviewer-web.toml").write_text(
+                'name = "reviewer-web"\n'
                 'description = "Fixture"\n'
                 'developer_instructions = "Read only."\n'
                 'model = "gpt-6-sol"\n'
-                'model_reasoning_effort = "low"\n'
+                'model_reasoning_effort = "high"\n'
                 'sandbox_mode = "read-only"\n',
                 encoding="utf-8",
             )
-            checked = run_checker(skills, agents)
-            self.assertNotEqual(checked.returncode, 0)
-            self.assertIn("modelo ligero gpt-6-luna", checked.stderr)
-
-            agent.write_text(
-                'name = "reuse-scout"\n'
-                'description = "Fixture"\n'
-                'developer_instructions = "Read only."\n'
-                'model = "gpt-6-luna"\n'
-                'model_reasoning_effort = "low"\n'
-                'sandbox_mode = "workspace-write"\n',
-                encoding="utf-8",
+            checked = run_checker(
+                skills, agents, required_agents=("reviewer-web",)
             )
-            checked = run_checker(skills, agents)
-            self.assertNotEqual(checked.returncode, 0)
-            self.assertIn("sandbox_mode = read-only", checked.stderr)
+            self.assertEqual(checked.returncode, 0, checked.stderr)
 
-            agent.write_text(
-                'name = "reuse-scout"\n'
-                'description = "Fixture"\n'
-                'developer_instructions = "Read only."\n'
-                'model = "gpt-6-luna"\n'
-                'model_reasoning_effort = "medium"\n'
-                'sandbox_mode = "read-only"\n',
-                encoding="utf-8",
+    def test_required_reviewer_cannot_be_omitted(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            skills, agents, skill = roots(Path(temporary), "engineering-flow")
+            write_metadata(skill, implicit=True)
+            checked = run_checker(
+                skills, agents, required_agents=("reviewer-web",)
             )
-            checked = run_checker(skills, agents)
             self.assertNotEqual(checked.returncode, 0)
-            self.assertIn("model_reasoning_effort = low", checked.stderr)
+            self.assertIn("faltan agentes requeridos: reviewer-web", checked.stderr)
 
 
 if __name__ == "__main__":

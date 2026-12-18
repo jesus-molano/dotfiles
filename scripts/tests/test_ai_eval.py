@@ -74,13 +74,13 @@ class AiEvalScriptTest(unittest.TestCase):
                 self.assertNotIn("append_system_prompt:", head, case)
 
     def test_routing_defaults(self):
-        result = self.run_eval("--case", "handoff")
+        result = self.run_eval("--case", "generic-bug")
         self.assertEqual(result.returncode, 0, result.stderr)
         args = (self.out / "args").read_text(encoding="utf-8").splitlines()
         self.assertEqual(args[:2], ["plugin", "eval"])
         self.assertIn("--max-cost-usd", args)
         self.assertEqual(args[args.index("--max-cost-usd") + 1], "4")
-        self.assertEqual(args[-2:], ["--case", "handoff"])
+        self.assertEqual(args[-2:], ["--case", "generic-bug"])
 
     def test_failed_run_prints_results_and_keeps_status(self):
         for status in (1, 2):

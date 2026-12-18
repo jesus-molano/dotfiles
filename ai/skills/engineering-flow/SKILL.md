@@ -41,12 +41,14 @@ description: Guides a request to implement, add, build, change, refactor or fix 
      specialists the changed domains justify.
    Run the reviewer in the foreground and wait for its result in the same
    turn; never end the turn or report the work while a reviewer still runs.
-   Give reviewers the delta, the test results and the reuse decision. Require
-   file/line evidence and verify findings before changing code. Fix blockers,
-   rerun the affected checks and request one fresh review. Stop after two
-   review passes; report blocked or partial if a blocker remains. End the
-   report with one line: `Review: small|medium|large -> <reviewer> or <reason
-   for none>`.
+   Give reviewers the exact list of changed/added files, a compact `git diff`
+   (or `git diff --stat` plus the key hunks), the test results and the reuse
+   decision—read-only reviewer roles (such as `reviewer-web`) have no shell
+   tool to run `git diff` themselves. Require file/line evidence and verify
+   findings before changing code. Fix blockers, rerun the affected checks and
+   request one fresh review. Stop after two review passes; report blocked or
+   partial if a blocker remains. End the report with one line:
+   `Review: small|medium|large -> <reviewer> or <reason for none>`.
 8. Commit only after steps 6 and 7 pass for the delta, when the governing
    instructions allow it.
    Keep the configured Git identity; never add `Co-authored-by`. Tracker

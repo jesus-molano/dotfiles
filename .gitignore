@@ -22,8 +22,6 @@ codex/.codex/agents/*
 !codex/.codex/agents/reviewer-linux.toml
 !codex/.codex/agents/reviewer-spec.toml
 !codex/.codex/agents/reviewer-standards.toml
-!codex/.codex/agents/reuse-scout.toml
-!codex/.codex/agents/catalog-writer.toml
 
 # Política ExecPolicy específica de este repositorio (la exclusión global de
 # ~/.codex no debe ocultar la capa local confiable).
@@ -48,6 +46,3 @@ codex/.codex/agents/*
 # Python bytecode and interpreter caches
 __pycache__/
 *.pyc
-
-# Prepared pilot contexts contain project source; review before versioning.
-/ai/tessera/pilots/*/runs/
