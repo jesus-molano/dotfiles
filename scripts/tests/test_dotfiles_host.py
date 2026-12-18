@@ -119,8 +119,8 @@ fi
         by_scope: dict[str, set[str]] = {}
         for scope, _category, package, _source in rows:
             by_scope.setdefault(scope, set()).add(package)
-        self.assertEqual(len(by_scope["base"]), 122)
-        self.assertEqual(len({package for packages in by_scope.values() for package in packages}), 143)
+        self.assertEqual(len(by_scope["base"]), 123)
+        self.assertEqual(len({package for packages in by_scope.values() for package in packages}), 144)
         self.assertIn("bat", by_scope["base"])
         self.assertIn("antigravity-cli", by_scope["base"])
         self.assertIn("npm", by_scope["base"])

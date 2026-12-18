@@ -77,7 +77,7 @@ bind(hyper .. " + E", hl.dsp.exec_cmd(launch .. FILE_MANAGER), "Open Dolphin")
 bind(hyper .. " + Y", hl.dsp.exec_cmd(launch .. TERMINAL .. " -e fish -ic y"),
     "Open Yazi in Ghostty")
 bind(hyper .. " + W", hl.dsp.exec_cmd("hypr-ai"), "Focus or open selected AI")
-bind(hyper .. " + M", hl.dsp.exec_cmd("hypr-spotify"), "Focus or open Spotify")
+bind(hyper .. " + M", hl.dsp.exec_cmd("hypr-youtube-music"), "Focus or open YouTube Music")
 bind(hyper .. " + S", hl.dsp.exec_cmd("hypr-stremio"), "Focus or open Stremio")
 bind(alt .. " + Space", hl.dsp.exec_cmd(noctalia .. "panel-toggle launcher"), "Open launcher")
 bind(hyper .. " + Space", hl.dsp.exec_cmd(noctalia .. "panel-open launcher /cmd"),
