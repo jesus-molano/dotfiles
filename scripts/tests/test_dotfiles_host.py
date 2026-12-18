@@ -767,9 +767,9 @@ frame_rate = 75
         backup = applied.stdout.strip().split("Backup: ", 1)[1]
         migration = state / "dotfiles/migrations/codex-history"
         migration.mkdir(parents=True)
-        agent_relative = ".codex/agents/reuse-scout.toml"
+        agent_relative = ".codex/agents/reviewer-web.toml"
         agent = home / agent_relative
-        source = ROOT / "codex/.codex/agents/reuse-scout.toml"
+        source = ROOT / "codex/.codex/agents/reviewer-web.toml"
         ordinary = home / ".config/ordinary.conf"
         ordinary.parent.mkdir(parents=True)
         ordinary.symlink_to(root / "ordinary-source")
@@ -804,7 +804,7 @@ frame_rate = 75
                 environment, migration, agent, ordinary = self.codex_migration_fixture(Path(temporary))
                 before = {p.name: p.read_bytes() for p in migration.iterdir() if p.is_file()}
                 preview = json.loads(self.run_tool(command, env=environment).stdout)
-                self.assertNotIn(".codex/agents/reuse-scout.toml", preview.get("remove_links", []))
+                self.assertNotIn(".codex/agents/reviewer-web.toml", preview.get("remove_links", []))
                 self.assertEqual(before, {p.name: p.read_bytes() for p in migration.iterdir() if p.is_file()})
                 self.run_tool(command, "--apply", env=environment)
                 self.assertTrue(agent.is_file())

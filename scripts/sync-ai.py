@@ -20,7 +20,8 @@ from pathlib import Path
 
 import tomllib
 from ai_sources import (
-    ANTIGRAVITY_EXCLUDED_SKILLS, NAMED_SKILLS, USER_SKILLS, ROOT, LINUX_SKILLS, RETIRED,
+    ANTIGRAVITY_EXCLUDED_SKILLS, NAMED_SKILLS, USER_SKILLS, ROOT, LINUX_SKILLS,
+    RETIRED, RETIRED_ROLES, RETIRED_SKILLS,
     hook_scripts, instructions, roles,
 )
 
@@ -34,9 +35,8 @@ GUARD_MATCHER = ("^(Bash|PowerShell|Monitor|Workflow|Write|Edit|MultiEdit"
 ANTIGRAVITY_GUARD_MATCHER = ("^(run_command|read_file|view_file|write_file|edit_file"
                              "|write_to_file|replace_file_content|multi_replace_file_content"
                              "|run_workflow|swarm|schedule|send_message|call_mcp_tool|mcp_.*)$")
-MCP = {"linear": "https://mcp.linear.app/mcp/readonly",
-       "openaiDeveloperDocs": "https://developers.openai.com/mcp"}
-ANTIGRAVITY_MCP = {"linear": "https://mcp.linear.app/mcp/readonly"}
+MCP = {"openaiDeveloperDocs": "https://developers.openai.com/mcp"}
+ANTIGRAVITY_MCP = {}
 ANTIGRAVITY_CLI_KEYS = {
     ("$schema",): "https://antigravity.google/schemas/v1/settings.json",
     ("agentMode",): "auto",
@@ -63,9 +63,6 @@ ANTIGRAVITY_DENY_READ_REL = (
     ".claude.json", ".claude/.credentials.json", ".codex/auth.json",
     ".config/antigravity/byok-secrets.json", ".gemini/antigravity/byok-secrets.json",
 )
-# Tessera `provider-consent.json` is guarded by ai-guard.py rather than a directory-prefix
-# write_file() deny rule, because Antigravity write_file rules match path prefixes (not mid-path
-# `*` globs) and Tessera curation legitimately writes `catalog.json` inside `~/.local/share/tessera/projects/`.
 ANTIGRAVITY_DENY_WRITE_REL = (GRANTS,)
 NOTIFY = {"hooks": [{"type": "command", "command": "claude-notify", "timeout": 5}]}
 CLAUDE_KEYS = {
@@ -101,10 +98,6 @@ DENY = ["Read(**/.env)", "Read(**/.env.*)",
         "Read(~/.codex/auth.json)", "Read(~/.config/antigravity/byok-secrets.json)",
         "Read(~/.gemini/antigravity/byok-secrets.json)",
         "Read(~/AppData/Roaming/antigravity/byok-secrets.json)",
-        # Claude applies Edit rules to every file write; Write deny rules are ignored.
-        "Edit(~/.local/share/tessera/projects/*/provider-consent.json)",
-        "Edit(~/AppData/Local/tessera/projects/*/provider-consent.json)",
-        "Edit(~/AppData/Local/Packages/*/LocalCache/Local/tessera/projects/*/provider-consent.json)",
         # Workflow opt-in markers (ai-guard.py grant_path): %USERPROFILE%\.local\state on
         # Windows, the default XDG_STATE_HOME on Linux. Claude Code also adds Edit deny
         # paths to the sandbox denyWrite list.
@@ -148,8 +141,8 @@ AUTO_SOFT_DENY = [
     "Reading, printing or copying secret files such as .env or credential stores, or revealing secret values",
     "Deleting, overwriting or formatting data outside the current task, or without confirming the exact target",
     "Running GNU Stow over every package, or changing /etc, boot, Btrfs, GPU drivers or system services without an explicit request",
-    "Creating, editing or commenting on issues or pull requests in Linear or GitHub without explicit authorization",
-    "Sending project source or catalog data to an external service the task has not already been authorized to use",
+    "Creating, editing or commenting on issues or pull requests in GitHub or issue trackers without explicit authorization",
+    "Sending project source to an external service the task has not already been authorized to use",
     "Creating, changing or deleting workflow opt-in markers",
 ]
 
@@ -557,6 +550,12 @@ class Sync:
                 self.asset(target, {"kind": "absent"}, legacy=True)
             elif target.exists() or target.is_symlink():
                 raise ValueError(f"Review the foreign Atlas skill before retiring it: {target}")
+        for name in sorted(RETIRED_SKILLS):
+            target = folder / name
+            rel = str(target.relative_to(self.home))
+            linked_here = target.is_symlink() and target.resolve() == (self.root / "ai/skills" / name).resolve()
+            if rel in self.state or linked_here:
+                self.asset(target, {"kind": "absent"}, legacy=linked_here)
         if client == "antigravity":
             for name in sorted(ANTIGRAVITY_EXCLUDED_SKILLS):
                 target = folder / name
@@ -570,6 +569,10 @@ class Sync:
         self.asset(base / "CLAUDE.md", file_value(instructions("claude", self.platform, self.root)))
         for name, text in roles("claude", self.platform, self.root).items():
             self.asset(base / "agents" / name, file_value(text))
+        for name in sorted(RETIRED_ROLES):
+            target = base / "agents" / f"{name}.md"
+            if str(target.relative_to(self.home)) in self.state:
+                self.asset(target, {"kind": "absent"})
         for name, text in hook_scripts(self.root).items():
             self.asset(base / "hooks" / name, file_value(text))
         path = base / "settings.json"
@@ -585,6 +588,11 @@ class Sync:
         for route, value in CLAUDE_DEFAULTS.items():
             if get(original, route) == MISSING:
                 put(desired, route, value)
+        settings_keys = self.state.get(str(path.relative_to(self.home)), {}).get("keys", [])
+        for name in sorted(RETIRED_SKILLS):
+            if any(item.get("path") == ["skillOverrides", name] for item in settings_keys):
+                desired.get("skillOverrides", {}).pop(name, None)
+                keys[("skillOverrides", name)] = MISSING
         guard_hook = {"type": "command", "command": hook_command(self.home, self.platform, "ai-guard.py"), "timeout": 10}
         guard = {"matcher": GUARD_MATCHER, "hooks": [guard_hook]}
         wanted = [(("permissions", "deny"), rule) for rule in DENY] + [(("hooks", "PreToolUse"), guard)]
@@ -614,8 +622,6 @@ class Sync:
         _, original = self.read_config(path)
         desired = copy.deepcopy(original)
         keys = {}
-        if "linear-write" in original.get("mcpServers", {}):
-            raise ValueError("Claude has a persistent linear-write server. Review and remove it explicitly; it is allowed only as a temporary per-session config.")
         for name, url in MCP.items():
             route = ("mcpServers", name)
             old = get(original, route)
@@ -624,9 +630,21 @@ class Sync:
             for field, value in {"type": "http", "url": url}.items():
                 keys[route + (field,)] = value
                 put(desired, route + (field,), value)
-        # Retire only the named integration, leaving all other connections untouched.
+        # Retire only the named integrations, leaving all other connections untouched.
         desired.get("mcpServers", {}).pop("component-atlas", None)
         keys[("mcpServers", "component-atlas")] = MISSING
+        old_linear = get(original, ("mcpServers", "linear"))
+        linear_owned = any(
+            item.get("path", [])[:2] == ["mcpServers", "linear"]
+            for item in self.state.get(".claude.json", {}).get("keys", [])
+        )
+        if old_linear == {"type": "http", "url": "https://mcp.linear.app/mcp/readonly"}:
+            desired.get("mcpServers", {}).pop("linear", None)
+            keys[("mcpServers", "linear")] = MISSING
+        elif linear_owned:
+            if old_linear != MISSING:
+                raise ValueError(f"Conflict: managed key modified: {path} (mcpServers.linear)")
+            keys[("mcpServers", "linear")] = MISSING
         self.merged(path, original, desired, keys, json_text(desired))
         self.skills("claude")
 
@@ -644,6 +662,13 @@ class Sync:
         for name, text in role_files.items():
             source = self.root / "codex/.codex/agents" / name
             self.asset(base / "agents" / name, file_value(text), self.known_legacy_file(base / "agents" / name, source))
+        for name in sorted(RETIRED_ROLES):
+            target = base / "agents" / f"{name}.toml"
+            rel = str(target.relative_to(self.home))
+            source = self.root / "codex/.codex/agents" / f"{name}.toml"
+            legacy = target.is_symlink() and target.resolve() == source.resolve()
+            if rel in self.state or legacy:
+                self.asset(target, {"kind": "absent"}, legacy)
         if self.platform == "linux":
             # Keep the existing Codex manager's ownership ledger in this transaction.
             path = self.home / ".local/state/dotfiles/codex-agents/managed.json"
@@ -654,6 +679,9 @@ class Sync:
                 route = ("destinations", str(base / "agents"), name)
                 metadata_keys[route] = hashlib.sha256(content.encode()).hexdigest()
                 put(desired_meta, route, metadata_keys[route])
+            for name in sorted(RETIRED_ROLES):
+                desired_meta.get("destinations", {}).get(str(base / "agents"), {}).pop(f"{name}.toml", None)
+                metadata_keys[("destinations", str(base / "agents"), f"{name}.toml")] = MISSING
             self.merged(path, original_meta, desired_meta, metadata_keys, json_text(desired_meta))
         # Same guard as Claude: Codex hooks.json uses the same schema and stdin
         # contract. Codex runs a new user hook only after it is trusted in /hooks.
@@ -694,30 +722,59 @@ class Sync:
         # Only a normal named TOML table is removed. Complex forms fail closed below.
         raw = "".join(lines)
         raw = re.sub(r'^\[mcp_servers\.(?:component-atlas|"component-atlas")(?:\.[^\]]+)?\][^\n]*\n.*?(?=^\[|\Z)', '', raw, flags=re.M | re.S)
-        lines = raw.splitlines(keepends=True)
         current = tomllib.loads(raw)
         if not isinstance(current.get("mcp_servers", {}), dict):
             raise ValueError("mcp_servers must be a table; configuration kept")
         if "component-atlas" in current.get("mcp_servers", {}):
             raise ValueError("Complex Atlas MCP format: needs an explicit migration")
-        for name, url in {**MCP, "linear-write": "https://mcp.linear.app/mcp"}.items():
+        retired_codex_mcps = []
+        codex_state_keys = self.state.get(str(path.relative_to(self.home)), {}).get("keys", [])
+        for retired_name, retired_url in (
+            ("linear", "https://mcp.linear.app/mcp/readonly"),
+            ("linear-write", "https://mcp.linear.app/mcp"),
+        ):
+            old = current.get("mcp_servers", {}).get(retired_name)
+            owned = any(item.get("path", [])[:2] == ["mcp_servers", retired_name] for item in codex_state_keys)
+            allowed_fields = {"url"} if retired_name == "linear" else {"url", "enabled"}
+            matches_retired = (
+                isinstance(old, dict)
+                and old.get("url") == retired_url
+                and set(old) <= allowed_fields
+                and (retired_name != "linear-write" or old.get("enabled") is False)
+            )
+            if matches_retired:
+                raw = re.sub(
+                    rf'^\[mcp_servers\.(?:{re.escape(retired_name)}|"{re.escape(retired_name)}"|\'{re.escape(retired_name)}\')(?:\.[^\]]+)?\][^\n]*\n.*?(?=^\[|\Z)',
+                    '', raw, flags=re.M | re.S,
+                )
+                if retired_name in tomllib.loads(raw).get("mcp_servers", {}):
+                    raise ValueError(f"Complex {retired_name} MCP format: needs an explicit migration")
+                retired_codex_mcps.append(retired_name)
+            elif owned:
+                if old is not None:
+                    raise ValueError(f"Conflict: managed key modified: {path} (mcp_servers.{retired_name})")
+                retired_codex_mcps.append(retired_name)
+        lines = raw.splitlines(keepends=True)
+        current = tomllib.loads(raw)
+        if not isinstance(current.get("mcp_servers", {}), dict):
+            raise ValueError("mcp_servers must be a table; configuration kept")
+        for name, url in MCP.items():
             old = current.get("mcp_servers", {}).get(name)
             if old is not None and (not isinstance(old, dict) or old.get("url") != url):
                 raise ValueError(f"Different local connection: {name}; kept")
             mod["set_key"](lines, f"mcp_servers.{name}", "url", json.dumps(url))
             keys[("mcp_servers", name, "url")] = True
-            if name == "linear-write":
-                mod["set_key"](lines, f"mcp_servers.{name}", "enabled", "false")
-                keys[("mcp_servers", name, "enabled")] = True
         raw = "".join(lines)
         keys[("mcp_servers", "component-atlas")] = MISSING
+        for retired_name in retired_codex_mcps:
+            keys[("mcp_servers", retired_name)] = MISSING
         self.merged(path, original, tomllib.loads(raw), keys, raw)
         self.skills("codex")
 
     def antigravity(self):
         # Lean Dec 2026 setup: global rules, on-demand skills, deterministic hooks,
-        # read-only Linear MCP and CLI settings. No persistent single-task custom agents
-        # under ~/.gemini/config/agents/ (use Orchestrator + Skills + built-in research/browser).
+        # and CLI settings. No persistent single-task custom agents under
+        # ~/.gemini/config/agents/ (use Orchestrator + Skills + built-in research/browser).
         base = self.home / ".gemini/config"
         self.asset(base / "AGENTS.md", file_value(instructions("antigravity", self.platform, self.root)))
         hooks = hook_scripts(self.root)
@@ -762,8 +819,6 @@ class Sync:
         servers = original.get("mcpServers", {})
         if not isinstance(servers, dict):
             raise ValueError(f"mcpServers must be a JSON object: {mcp_path}")
-        if "linear-write" in servers:
-            raise ValueError("Antigravity has a persistent linear-write server. Review and remove it explicitly; it is allowed only as a temporary per-session config.")
         mcp_keys = {}
         for name, url in ANTIGRAVITY_MCP.items():
             route = ("mcpServers", name)
@@ -774,6 +829,27 @@ class Sync:
                     raise ValueError(f"Different local connection: {name}; kept, not replaced")
             mcp_keys[route + ("url",)] = url
             put(desired, route + ("url",), url)
+        old_linear = get(original, ("mcpServers", "linear"))
+        linear_owned = any(
+            item.get("path", [])[:2] == ["mcpServers", "linear"]
+            for item in self.state.get(".gemini/config/mcp_config.json", {}).get("keys", [])
+        ) or any(
+            item.get("path", [])[:2] == ["mcpServers", "linear"]
+            for item in self.state.get(str(mcp_path.relative_to(self.home)), {}).get("keys", [])
+        )
+        matches_retired_linear = (
+            isinstance(old_linear, dict)
+            and set(old_linear) <= {"url", "serverUrl"}
+            and any(old_linear.get(field) == "https://mcp.linear.app/mcp/readonly" for field in ("url", "serverUrl"))
+            and all(old_linear.get(field) == "https://mcp.linear.app/mcp/readonly" for field in ("url", "serverUrl") if field in old_linear)
+        )
+        if matches_retired_linear:
+            desired.get("mcpServers", {}).pop("linear", None)
+            mcp_keys[("mcpServers", "linear")] = MISSING
+        elif linear_owned:
+            if old_linear != MISSING:
+                raise ValueError(f"Conflict: managed key modified: {mcp_path} (mcpServers.linear)")
+            mcp_keys[("mcpServers", "linear")] = MISSING
         self.merged(mcp_path, original, desired, mcp_keys, json_text(desired))
         cli_path = self.home / ".gemini/antigravity-cli/settings.json"
         _, original = self.read_config(cli_path)

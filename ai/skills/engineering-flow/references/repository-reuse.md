@@ -7,19 +7,13 @@ requirements, contracts or relevant code changed.
 
 ## Find candidates
 
-- **Tessera catalog, when the project has one.** Run
-  `tessera.py status --repo PROJECT` (read-only, no network). If the status is
-  `ready` or `needs_update`, run `tessera.py index --repo PROJECT` for the
-  compact list and `tessera.py card --repo PROJECT --id ID` for the few cards
-  that matter. Refresh stale cards as the `tessera` skill describes. Never read
-  the whole catalog into context, and never start initialization (`init`)
-  unless the user asks for it: an uninitialized project uses the search below.
-- **Search.** Otherwise, or to fill a gap, delegate one bounded search to
-  `reuse-scout` (or the client's read-only search subagent on a light model).
-  Give it the repository, the requested behavior, the platform and known owner
-  paths, not the whole conversation. It returns candidate paths, contracts, real
-  consumers and evidence gaps. If delegation is unavailable, say so and do the
-  minimum local inspection; never claim a model switch that did not happen.
+- **Search.** Delegate one bounded search to the client's native read-only
+  search subagent (`Explore` in Claude Code, `research` on a light model in
+  Antigravity, built-in read-only search in Codex). Give it the repository, the
+  requested behavior, the platform and known owner paths, not the whole
+  conversation. It returns candidate paths, contracts, real consumers and
+  evidence gaps. If delegation is unavailable, say so and do the minimum local
+  inspection; never claim a model switch that did not happen.
 
 ## Decide
 
@@ -32,8 +26,7 @@ requirements, contracts or relevant code changed.
    platform compatibility. For functionality, check existing hooks, services,
    helpers, validation and generated clients. A name match alone proves nothing.
 3. Record one decision: `reuse`, `extend`, `compose`, `extract-and-reuse`,
-   `create` or `not-applicable` (Tessera uses `reuse`, `modify`, `wrap`,
-   `create`, `insufficient_evidence`). Name the candidate path and the reason.
+   `create` or `not-applicable`. Name the candidate path and the reason.
    For `create`, give the nearest rejected candidate and the missing capability,
    or the searched locations. An incomplete search is an evidence gap, not
    proof of absence.

@@ -1,6 +1,0 @@
-interface:
-  display_name: "Tessera"
-  short_description: "Per-project reuse catalog and decisions"
-  default_prompt: "Use $tessera to look up reusable implementations for this task."
-policy:
-  allow_implicit_invocation: true

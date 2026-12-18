@@ -26,7 +26,7 @@ def load_manager():
 def source_catalog(root: Path) -> Path:
     source = root / "source"
     source.mkdir()
-    for name in ("one", "two", "three", "four", "reuse-scout"):
+    for name in ("one", "two", "three", "four", "reviewer-web"):
         (source / f"{name}.toml").write_text(f'name = "{name}"\n', encoding="utf-8")
     return source
 
@@ -85,15 +85,15 @@ class ManageCodexAgentFilesTest(unittest.TestCase):
         self.destination.mkdir(parents=True)
         for name in ("one", "two", "three", "four"):
             (self.destination / f"{name}.toml").symlink_to(self.source / f"{name}.toml")
-        reuse = self.destination / "reuse-scout.toml"
-        reuse.write_text((self.source / "reuse-scout.toml").read_text(), encoding="utf-8")
+        reviewer = self.destination / "reviewer-web.toml"
+        reviewer.write_text((self.source / "reviewer-web.toml").read_text(), encoding="utf-8")
         applied = run(self.root, self.source, self.destination, "--apply")
         self.assertEqual(applied.returncode, 0, applied.stderr)
         self.assertTrue(
             all(
                 (self.destination / f"{name}.toml").is_file()
                 and not (self.destination / f"{name}.toml").is_symlink()
-                for name in ("one", "two", "three", "four", "reuse-scout")
+                for name in ("one", "two", "three", "four", "reviewer-web")
             )
         )
         self.assertEqual(run(self.root, self.source, self.destination, "--verify").returncode, 0)

@@ -26,8 +26,8 @@
   (versions, dates, APIs) → `research-primary-sources`.
 - Load `engineering-flow` before the first file edit. A recipe (pull, sync,
   deploy) needs no skill until it fails unexpectedly.
-- As a read-only role subagent (explorer, reuse scout, catalog drafter or
-  reviewer), follow your role; do not load skills or delegate.
+- As a read-only role subagent (explorer or reviewer), follow your role; do not
+  load skills or delegate.
 
 ## Reuse before creating
 - Before adding or replacing UI or behavior, even in a small change, find the
@@ -72,6 +72,11 @@
 - An implementation request authorizes one coherent local commit when checks
   are fresh and the staging is unambiguous. Do not commit during analysis,
   diagnosis or review, or when the user forbids it.
+- Never implement or commit directly on an integration branch (`main`,
+  `master`, `development`) unless the user explicitly asks to. Before the
+  first edit or commit, check the current branch and create a dedicated
+  branch from it (`feat/HRS-<id>-<slug>` or `fix/HRS-<id>-<slug>` when a
+  Jira key is known, or `feat/<slug>` / `fix/<slug>` otherwise).
 - Write every commit subject in Conventional Commits format:
   `type(scope): summary`, with `feat`, `fix`, `docs`, `refactor`, `perf`,
   `test`, `build`, `ci`, `chore`, `style` or `revert`, and `!` for a breaking

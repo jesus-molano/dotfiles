@@ -76,7 +76,7 @@ ai-check:
     python3 "{{ dotfiles_dir }}/scripts/render-ai.py" --check
     @just --justfile "{{ justfile() }}" skills-check
     @just --justfile "{{ justfile() }}" ai-tests
-    python3 "{{ dotfiles_dir }}/scripts/check-skills.py" --agents-root "${CODEX_HOME:-$HOME/.codex}/agents" --required-agent reuse-scout --required-agent catalog-writer --installed-skills-root "$HOME/.agents/skills"
+    python3 "{{ dotfiles_dir }}/scripts/check-skills.py" --agents-root "${CODEX_HOME:-$HOME/.codex}/agents" --required-agent reviewer-web --required-agent reviewer-standards --installed-skills-root "$HOME/.agents/skills"
     python3 "{{ dotfiles_dir }}/scripts/check-skills.py" --installed-skills-root "$HOME/.gemini/config/skills"
     @if command -v claude >/dev/null; then claude plugin validate "{{ dotfiles_dir }}/ai/skills"; else echo 'claude not installed: skipped plugin validate'; fi
 
@@ -90,7 +90,7 @@ ai-eval-antigravity *args:
 
 # Static checks of the versioned skills and Codex agent files (also run by CI).
 skills-check:
-    python3 "{{ dotfiles_dir }}/scripts/check-skills.py" --required-agent reuse-scout --required-agent catalog-writer
+    python3 "{{ dotfiles_dir }}/scripts/check-skills.py" --required-agent reviewer-web --required-agent reviewer-standards
 
 # Python regressions for the AI tooling, without writing bytecode to the repository.
 ai-tests:

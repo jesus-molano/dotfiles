@@ -342,13 +342,6 @@ def check_agent(path: Path) -> str:
         and document.get("model_reasoning_effort") != "high"
     ):
         raise ValueError("todo reviewer debe declarar model_reasoning_effort = high")
-    if document["name"] == "reuse-scout":
-        if document.get("sandbox_mode") != "read-only":
-            raise ValueError("reuse-scout debe declarar sandbox_mode = read-only")
-        if document.get("model") != "gpt-6-luna":
-            raise ValueError("reuse-scout debe usar el modelo ligero gpt-6-luna")
-        if document.get("model_reasoning_effort") != "low":
-            raise ValueError("reuse-scout debe declarar model_reasoning_effort = low")
     return document["name"]
 
 

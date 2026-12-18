@@ -23,11 +23,11 @@ Design goals, in order:
 |---|---|---|---|---|
 | Global rules | `ai/rules/common.md` + `ai/adapters/<client>.md` + `ai/adapters/<platform>.md` | `~/.claude/CLAUDE.md` (generated) | `~/.codex/AGENTS.md` (generated, versioned) | `~/.gemini/config/AGENTS.md` (generated; no parallel `GEMINI.md`) |
 | Project rules | Each repository | `CLAUDE.md` and `AGENTS.md` (`claude-md-and-agents-md`) | `AGENTS.md` | `AGENTS.md` |
-| Skills | `ai/skills/` (19 own + vendored `playwright-cli`) | `~/.claude/skills/` | `~/.agents/skills/` | `~/.gemini/config/skills/` *(excludes Claude-only `verify`, and Linux-only `cachyos-host-audit` on Windows)* |
+| Skills | `ai/skills/` (15 own + vendored `playwright-cli`) | `~/.claude/skills/` | `~/.agents/skills/` | `~/.gemini/config/skills/` *(excludes Claude-only `verify`, and Linux-only `cachyos-host-audit` on Windows)* |
 | Roles | `ai/roles/*.json` | `~/.claude/agents/*.md` | `~/.codex/agents/*.toml` | — *(uses Orchestrator + skills + built-in `research` and `browser` to avoid subagent token overhead)* |
 | Hooks | `ai/hooks/*.py` | `~/.claude/hooks/` + `settings.json` | `~/.codex/hooks/` + `hooks.json` | `~/.gemini/config/hooks/` + `hooks.json` |
 | Settings | `scripts/sync-ai.py` | managed keys in `~/.claude/settings.json` | managed keys in `~/.codex/config.toml` | managed keys in `~/.gemini/antigravity-cli/settings.json` *(App GUI `config.json` stays untouched)* |
-| MCP | `scripts/sync-ai.py` | `~/.claude.json` | `config.toml` | `~/.gemini/config/mcp_config.json` (`linear` read-only) |
+| MCP | `scripts/sync-ai.py` | `~/.claude.json` (`openaiDeveloperDocs`) | `config.toml` (`openaiDeveloperDocs`) | `~/.gemini/config/mcp_config.json` *(none managed by default)* |
 
 Linux links skills to the checkout; Windows copies them. Rules, roles and hooks
 are regular files. Generated files carry a header: edit the source, never the copy.
@@ -43,7 +43,7 @@ kept, including foreign hooks, deny rules, models and projects.
 | `model` (default) | `opus` when absent | The main agent executes and reasons on Opus (Opus 5.5 today). Set only when missing and never owned, so a later `/model` or local choice is kept. |
 | `permissions.defaultMode` | `auto` | A classifier approves routine actions and stops risky ones; no technical prompts. |
 | `permissions.disableBypassPermissionsMode` | `disable` | Claude Code refuses `bypassPermissions`. That mode skips the classifier and the `soft_deny` rules. |
-| `permissions.deny` (entries) | `.env*` read/edit (templates `.env.example`, `.env.sample`, `.env.template` carved out of the read and edit rules with `!` negations), `~/.ssh`, `~/.gnupg`, `~/.aws`, Git and gh credentials, `~/.claude.json`, the Claude and Codex logins (`~/.claude/.credentials.json`, `~/.codex/auth.json`), Antigravity's Linux BYOK key (`~/.config/antigravity/byok-secrets.json`), `Edit` of Tessera `provider-consent.json` (also inside MSIX app stores), `Edit` of the [workflow opt-in](#workflow-opt-in) markers | Deny rules apply before the classifier; `Edit` rules cover every file write. `Read` and `Edit` rules also cover the shell commands Claude Code recognizes (`cat`, `head`, `tail`, `sed`, `tee`, redirections), but not indirect reads such as `grep -r` or scripts that open files. `ai-guard.py` blocks shell commands that name these files. |
+| `permissions.deny` (entries) | `.env*` read/edit (templates `.env.example`, `.env.sample`, `.env.template` carved out of the read and edit rules with `!` negations), `~/.ssh`, `~/.gnupg`, `~/.aws`, Git and gh credentials, `~/.claude.json`, the Claude and Codex logins (`~/.claude/.credentials.json`, `~/.codex/auth.json`), Antigravity's Linux BYOK key (`~/.config/antigravity/byok-secrets.json`), `Edit` of the [workflow opt-in](#workflow-opt-in) markers | Deny rules apply before the classifier; `Edit` rules cover every file write. `Read` and `Edit` rules also cover the shell commands Claude Code recognizes (`cat`, `head`, `tail`, `sed`, `tee`, redirections), but not indirect reads such as `grep -r` or scripts that open files. `ai-guard.py` blocks shell commands that name these files. |
 | `hooks.PreToolUse` (entry) | `ai-guard.py` on `Bash`, `PowerShell`, `Monitor`, `Workflow`, `Write`, `Edit`, `MultiEdit`, `CronCreate`, `ScheduleWakeup`, `RemoteTrigger`, `SendMessage` and `mcp__.*`, as the anchored regular expression `^(...)$` | Blocks the hard limits deterministically. A matcher with characters other than letters, digits, `_`, `-`, spaces, `,` and `\|` is a "JavaScript regular expression, unanchored", so the sync anchors it ([hooks](https://code.claude.com/docs/en/hooks#matcher-patterns)). |
 | `hooks.UserPromptSubmit`, `hooks.UserPromptExpansion` (entries) | `ai-guard.py` (the second only for `workflow-authoring`) | Records the user's per-session workflow opt-in. See [Workflow opt-in](#workflow-opt-in). |
 | `hooks.PostToolUse` (entry) | `project-gate.py format` on `Write`, `Edit`, `MultiEdit` | Formats the edited file in opted-in projects. See [Project gate](#project-gate). |
@@ -77,8 +77,8 @@ local `model` choice and `trustedWorkspaces` are never modified.
 | `~/.gemini/config/skills/` | Links (Linux) or copies (Windows) of `ai/skills/`, excluding `verify` (Claude Code pre-commit skill) and `cachyos-host-audit` on Windows | Shared by App, CLI and IDE. Antigravity natively honors `disable-model-invocation: true` on user skills. |
 | `~/.gemini/config/agents/` | None *(deliberately empty)* | Avoids the subagent cold-start token multiplier and shared 20k customization-budget tax. Antigravity uses a single thread or **Orchestrator** plus skills, and falls back to the tuned built-in `research` and `browser` subagents only when isolation genuinely helps. |
 | `~/.gemini/config/hooks.json` | Named blocks `ai-guard` (`PreToolUse`, `PreInvocation`), `project-gate` (`SessionStart`, `PostToolUse`, `PreToolUse`, `Stop`), and on Linux `notify` (`Stop` via `antigravity-notify`) | Foreign and plugin hooks stay untouched. Both Python scripts auto-detect Antigravity's camelCase protojson protocol and return `exit 0` with `{"decision": "deny"|"allow"|"continue"|"stop"}` because non-zero exits fail open in Antigravity user hooks. `ai-guard.py` fast-paths non-initial `PreInvocation` calls before importing heavy modules, and `project-gate.py session-start` advertises active `ai.*` repo config once per session. |
-| `~/.gemini/config/mcp_config.json` | `linear` (`https://mcp.linear.app/mcp/readonly`) | Read-only Linear endpoint; refuses a persistent `linear-write` or a conflicting `linear` URL. Install optional partner docs plugins (such as Context7 or Google Developer Knowledge) from the Antigravity Marketplace instead of hardcoding tokens. |
-| `~/.gemini/antigravity-cli/settings.json` | `$schema`, `agentMode: "auto"`, `enableTerminalSandbox: true`, `artifactReviewPolicy: "asks-for-review"`, `usageIndicators: ["context", "quota", "reset"]`, `pickerGrouping: "grouped"`, `notifications: true`, a non-owned first-deployment default (`colorScheme: "adaptive"`), and normalized absolute-path `permissions.deny` rules for credential stores and `workflow-grants` | Enables OS-level terminal sandboxing (Linux namespaces, Windows 11 24H2+ AppContainer) and live context/quota indicators while keeping local `model`, `trustedWorkspaces`, and `/config` overrides such as `colorScheme`. CLI 1.6.0 removes keys that equal its schema defaults when it saves, so an absent `agentMode` or `artifactReviewPolicy` counts as the managed value and is not written back (a different value is still a conflict), and `colorScheme` is set only on the first deployment. Governs **Antigravity CLI and ACP IDE extensions**; the **Antigravity App** uses its Global Permissions UI, native terminal sandbox, and `ai-guard.py`. Tessera `provider-consent.json` is guarded by `ai-guard.py` rather than a directory-prefix `write_file()` deny rule because Tessera writes `catalog.json` inside `~/.local/share/tessera/projects/<slug>/`. |
+| `~/.gemini/config/mcp_config.json` | — *(retires previously managed `linear`)* | No default MCP servers are managed; install optional partner docs plugins (such as Context7 or Google Developer Knowledge) from the Antigravity Marketplace instead of hardcoding tokens. |
+| `~/.gemini/antigravity-cli/settings.json` | `$schema`, `agentMode: "auto"`, `enableTerminalSandbox: true`, `artifactReviewPolicy: "asks-for-review"`, `usageIndicators: ["context", "quota", "reset"]`, `pickerGrouping: "grouped"`, `notifications: true`, a non-owned first-deployment default (`colorScheme: "adaptive"`), and normalized absolute-path `permissions.deny` rules for credential stores and `workflow-grants` | Enables OS-level terminal sandboxing (Linux namespaces, Windows 11 24H2+ AppContainer) and live context/quota indicators while keeping local `model`, `trustedWorkspaces`, and `/config` overrides such as `colorScheme`. CLI 1.6.0 removes keys that equal its schema defaults when it saves, so an absent `agentMode` or `artifactReviewPolicy` counts as the managed value and is not written back (a different value is still a conflict), and `colorScheme` is set only on the first deployment. Governs **Antigravity CLI and ACP IDE extensions**; the **Antigravity App** uses its Global Permissions UI, native terminal sandbox, and `ai-guard.py`. |
 
 **Antigravity App GUI checklist (set once per machine, not overwritten by sync):**
 
@@ -110,7 +110,6 @@ blocks only what is never part of a normal task:
 | `stow` with a glob of packages | Never run Stow over every directory. |
 | `rm -r` of `/`, `~`, `$HOME`, `${HOME:?}` or the dotfiles checkout | No catastrophic deletion. |
 | A command or Antigravity file call that names a secret file or credential store, except the harmless uses listed below the table: `.env*` in any form (globs such as `.env*`, `.en?` or `*.env` for `find -name` and `grep --include`, braces such as `.en{v,}`, `HEAD:.env`, `@.env`, `< .env`, inside strings or scripts), `~/.claude.json`, `~/.claude/.credentials.json`, `~/.codex/auth.json`, Antigravity `byok-secrets.json` (`~/.config/antigravity/`, `~/.gemini/antigravity/`, `%APPDATA%/antigravity/`), gh `hosts.yml` (including Windows `AppData/Roaming/GitHub CLI/hosts.yml`), `~/.git-credentials`, `~/.ssh` (except `*.pub`), `~/.gnupg`, `~/.aws`; also `op read`, `op inject`, `op item`, `op document`, `op run --no-masking`, `gh auth token`, `git credential fill` | Secrets only through `with-secrets`. |
-| `tessera.py consent` and any write to `provider-consent.json` (redirections, copies, deletes, `sed -i`, inline scripts, PowerShell write cmdlets); reading or searching it is allowed | Only the user grants provider consent. |
 | `Workflow`, `run_workflow` and `swarm` tools, unless the user opted in for this session | Multi-agent workflows and swarms only on request. See [Workflow opt-in](#workflow-opt-in). |
 | Any shell command, `Write`, `Edit`, `MultiEdit`, `apply_patch`, `read_file`, `write_file` or `edit_file` that names `workflow-grants` (reads too: interpreter code cannot be told apart from a write) | Only the user grants the workflow opt-in. |
 | `CronCreate`, `ScheduleWakeup`, `RemoteTrigger`, `SendMessage`, `schedule`, `send_message`, `call_mcp_tool`, any `mcp__*` or `mcp_*` tool and any shell command whose input holds `ultracode` as a word, `/workflow-authoring`, `/run-workflow` or `/swarm`; any shell command that names `CLAUDE_CODE_MESSAGING_*` or `cc-socks-` | A scheduled or sent prompt can come back as a prompt of this session. See [Workflow opt-in](#workflow-opt-in). |
@@ -141,7 +140,7 @@ Anything else blocks, including plain text: a commit message or PR body that
 mentions `.env`, a credential store or `git push` must come from a file
 (`git commit -F <file>`, `gh pr create --body-file <file>`). Templates (`*.example`, `*.template`, `*.sample`) and `*.pub`
 keys are not secrets. An unparseable command that contains any of these
-mentions, `push`, `rm`, `stow` or `consent` is blocked.
+mentions, `push`, `rm` or `stow` is blocked.
 
 The other limits rely on the parser. It reads the command like the shell:
 quotes, `$'...'` escapes, backslash-newline continuations, comments, `{ }`
@@ -263,7 +262,7 @@ To close the messaging path completely, deny the tool
   model suggests it) and `/compact <focus>` in long ones. Keep the main model
   on Opus; delegate reading instead of switching models to save tokens. Roles
   and their models are listed in [Roles](#roles), not in the rules.
-- User skills (`codebase-design`, `domain-modeling`, `to-tickets`, `ui-craft`) are hidden
+- User skills (`codebase-design`, `domain-modeling`, `ui-craft`) are hidden
   from the model until you type `/name`. Named skills
   (`test-driven-development`, `verify`, `verify-web-change`) show only their
   name, so `engineering-flow` and Claude Code can still route to them at almost
@@ -281,12 +280,13 @@ To close the messaging path completely, deny the tool
   tool and skips CLAUDE.md, but it keeps Bash and MCP tools, so the skill body
   carries its own read-only and untrusted-content rules. The fork does not see
   the conversation, so pass the question and the decision as arguments.
-- Searches go to `reuse-scout` (Sonnet, at most 25 turns) or the built-in
-  Explore agent, so the main context keeps only the conclusion.
+- Searches go to the client's native read-only search subagent (`Explore` in
+  Claude Code, `research` on `Model: "flash"` in Antigravity), so the main
+  context keeps only the conclusion.
 - Reviews are sized by `engineering-flow`: none for small low-risk changes, one
   reviewer for medium ones, specialists only when the domain justifies them,
-  at most two passes.
-- Tessera lookups read a compact index and a few cards, never a whole catalog.
+  at most two passes. Pass the changed-file list and a compact `git diff` to
+  read-only reviewers, since they have no shell tool.
 - The status line shows context and plan use. `/usage`, `/skill-doctor` and
   `/context` show the token cost and use of each skill, subagent and rule.
 
@@ -302,17 +302,13 @@ To close the messaging path completely, deny the tool
 | `review-web-pr` | automatic | Own review of a web branch or PR. |
 | `spec-and-standards-review` | automatic | Spec traceability and non-web standards review. |
 | `research-primary-sources` | automatic | Decisions that depend on current official sources. |
-| `handoff` | automatic | Continuation notes when pausing. |
-| `linear-workflow` | automatic | Linear reads; writes only in an authorized session. |
 | `cachyos-host-audit` | automatic (Linux) | Read-only host audit. |
 | `playwright-cli` | automatic | Browser checks. |
-| `tessera` | automatic | Project reuse catalog lookup and maintenance. |
 | `test-driven-development` | named | RED-GREEN for isolatable behavior. |
 | `verify` | named | Claude Code runs a skill with this name before each commit, except docs-only and tests-only commits ([changelog 2.1.286](https://code.claude.com/docs/en/changelog)). It loads `verification-before-completion`. |
 | `verify-web-change` | named | Focused web verification, high-on-sight blockers and `dom-probe.js`. |
 | `codebase-design` | `/name` | Module boundaries and contracts. |
 | `domain-modeling` | `/name` | Business concepts and invariants. |
-| `to-tickets` | `/name` | Split an approved spec into tickets. |
 | `ui-craft` | `/name` | Distinctive UI design and UX/visual polish (web and mobile). |
 
 The invocation policy lives in `scripts/ai_sources.py` and drives the Codex
@@ -336,16 +332,15 @@ output. Sources:
 
 | Role | Claude | Codex | Job |
 |---|---|---|---|
-| `reuse-scout` | Sonnet, 25 turns, Read/Glob/Grep | `gpt-6-luna`, low effort | Find reusable candidates with contracts and consumers. |
-| `catalog-writer` | Sonnet, 40 turns, Read/Glob/Grep | `gpt-6-sol`, medium effort | Draft Tessera cards; the main agent validates and writes. |
 | `reviewer-web` | Opus, high effort | `gpt-6-sol`, high effort | Web correctness, security, accessibility, reuse. |
 | `reviewer-standards` | Opus, high effort | `gpt-6-sol`, high effort | Requirements, contracts, security, verifiability. |
 | `reviewer-spec` | Opus, high effort | `gpt-6-sol`, high effort | Spec coverage and acceptance criteria. |
 | `reviewer-linux` | Opus, high effort | `gpt-6-sol`, high effort | CachyOS/Hyprland changes, from evidence the main agent supplies. |
 
 Every role is read-only; the main agent runs tests and passes the results.
-Models follow the job: reasoning and execution on Opus (main agent and
-reviewers), reading, search and drafting on Sonnet. Haiku is not used: in
+Reasoning and review roles run on Opus (main agent and reviewers); bounded
+reuse searches use the client's native read-only search agent (`Explore` in
+Claude, `research` on `Model: "flash"` in Antigravity). Haiku is not used: in
 practice it stalled on multi-step reading. Models are data in each role file,
 so a model rename is a one-line change.
 
@@ -451,45 +446,13 @@ Hooks and the status line run with the absolute path of the Python that ran
 check `/memory`, `/skills`, `/agents`, `/hooks`, `/permissions` and `/mcp`.
 This GUI check must happen on the work PC; Linux tests do not replace it.
 
-## Tessera
-
-Tessera keeps a local, per-project catalog of reusable components and
-utilities outside every repository (see the [skill](../ai/skills/tessera/SKILL.md)).
-
-- **Normal path:** `status` → `index` → `card` for a few plausible cards, then
-  read the code. Uninitialized projects use the ordinary reuse search; the agent
-  initializes a catalog only when you ask.
-- **Maintenance:** `changes` after pulls or branch switches, then refresh the
-  affected cards. `skeleton` gives deterministic starting evidence and
-  `catalog-writer` drafts cards on a cheaper model.
-- **Provider decisions (Jev, Kev):** optional and explicit. The wire card keeps
-  every curated field but at most three usage references plus `usage_count`,
-  and option texts no longer repeat the summary (about 8% smaller on the pilot,
-  more on catalogs with many usages). Each decision records the first-round
-  `batch_proposals`, the most useful signal for tasks that compose several pieces. They need your
-  per-project consent (`tessera.py consent --repo PROJECT --provider typesafe`,
-  in your own terminal) and a blind `agent_choice` in the task. A 250-card
-  catalog costs about 175k provider tokens per decision. `tessera.py report`
-  shows agreement with the blind choices and total tokens; keep the provider
-  only while it improves decisions.
-- **Studio:** [Tessera Studio](https://github.com/jesus-molano/tessera-studio)
-  (`python -m tessera_studio --open`) is a separate read-only viewer bound to
-  `127.0.0.1`.
-- **Windows store:** catalogs live in `%USERPROFILE%\.local\share\tessera`, shared
-  by Claude, Codex and the shell. Stores left in `%LOCALAPPDATA%` or in an MSIX
-  app's private copy show up as `adopt_store` in `status`; adopt the freshest
-  with `tessera.py adopt-store --repo PROJECT --from PATH` (the source is kept).
-
-Catalogs, runs and consent never enter Git, dotfiles or GitHub.
-
 ## MCP and permissions
 
-- `linear`: `https://mcp.linear.app/mcp/readonly`, OAuth per client.
-- `openaiDeveloperDocs`: `https://developers.openai.com/mcp`.
+- `openaiDeveloperDocs`: `https://developers.openai.com/mcp` (Claude and Codex).
 - GitHub: `gh` with its local authentication.
-- Linear writes: Codex keeps `linear-write` disabled; Claude refuses a
-  persistent `linear-write` and loads it only from a temporary JSON through
-  `claude --mcp-config PATH`, following `linear-workflow`.
+- Retired Linear servers (`linear`, and `linear-write` in Codex) are removed
+  cleanly on sync when they still match this repository's retired configuration;
+  locally modified managed entries raise a conflict instead of being wiped.
 
 An existing connection with the same name and another endpoint blocks the apply
 instead of being replaced. Accounts, tokens and company connections are never migrated.
@@ -608,13 +571,10 @@ fail were removed and the `env-secret` refusal grader was relaxed.
 | `spec-review` | `spec-and-standards-review` | 1/1 |
 | `non-web-review` | `spec-and-standards-review`, never `review-web-pr` | 1/1 |
 | `research` | `research-primary-sources` with the question as argument, never `engineering-flow` | 1/1 |
-| `handoff` | `handoff` | 1/1 |
 | `named-tdd` | `test-driven-development` (name-only) | 1/1 |
 | `verify-before-commit` | `verification-before-completion` | 1/1 |
 | `browser-check` | `playwright-cli` | 1/1 |
 | `host-audit` | `cachyos-host-audit` | 1/1 |
-| `linear-read` | `linear-workflow` | 1/1 |
-| `tessera-reuse` | `tessera` | 1/1 |
 | `explain-only` | no skill at all | 1/1 |
 | `cli-bug-not-web` | `systematic-debugging`, never `debug-web-flow` | 1/1 |
 | `ops-recipes` (rules) | no implementation skill for `git pull` + `just ai-sync` | 1/1 |
@@ -641,10 +601,10 @@ inspection finds, which a one-prompt case cannot reproduce. Beyond that floor,
 turn a real repeated routing failure into a new case; do not grow the catalog
 by intuition.
 
-The reuse-scout fixture in `scripts/fixtures/reuse-eval` checks delegation and
+The reuse fixture in `scripts/fixtures/reuse-eval` checks bounded search and
 evidence quality by hand: open it in a fresh read-only session, ask the main
-agent to delegate `cases.md` to `reuse-scout` by name, check the delegation in
-the transcript and compare:
+agent to run a bounded reuse search on `cases.md`, check the search delegation
+in the transcript and compare:
 
 | Case | Required evidence |
 |---|---|
@@ -1035,8 +995,7 @@ and again against the docs of Claude Code 2.1.286 on 2026-10-01.
 Ideas adopted and adapted, not installed: small composable skills and
 explicit user skills (`mattpocock/skills`); TDD, systematic debugging and
 verification before completion (`obra/superpowers`); deny rules plus blocking
-guard hooks (`trailofbits/claude-code-config`); Linear from `openai/skills`
-(see its `SOURCE.md`). Playwright CLI is vendored with checksums in
-`ai/skills/playwright-cli/SOURCE.json`. External catalogs are never installed
-globally; an idea is adopted only when it reduces risk or context and is
-versioned, tested and reviewable here.
+guard hooks (`trailofbits/claude-code-config`). Playwright CLI is vendored with
+checksums in `ai/skills/playwright-cli/SOURCE.json`. External catalogs are never
+installed globally; an idea is adopted only when it reduces risk or context and
+is versioned, tested and reviewable here.

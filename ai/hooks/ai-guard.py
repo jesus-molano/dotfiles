@@ -14,7 +14,6 @@ normal task are blocked, so the guard stays cheap and quiet:
 - recursive deletion of HOME, the dotfiles checkout or the filesystem root;
 - reading secret files (.env*), credential stores (Claude, Codex, gh, Git, SSH,
   GnuPG, AWS) or 1Password items directly;
-- `tessera.py consent` or writing `provider-consent.json`, which only the user may do;
 - the Workflow tool, unless the user opted in for this session: a prompt that starts
   with `ultracode` or `/workflow-authoring`, or AI_ALLOW_WORKFLOW=1 at CLI start;
 - any tool call that names the opt-in state directory, and any call that could
@@ -122,7 +121,7 @@ TAG_TEXT = re.compile(rf"{_GIT}tag\b", re.I)
 GIT_ENV = re.compile(r"\bGIT_(CONFIG\w*|DIR|WORK_TREE|NAMESPACE)\b")
 TOKEN = re.compile(r"(?:[^\s;&|()<>'\"`=@:,{}]|\{[^{}\s;&|'\"]*\})+")  # a path-like word; braces stay whole
 KINDS = ("dotenv", "credential", "push", "alias")
-RISKY = re.compile(r"\b(push|rm|stow|consent)\b")
+RISKY = re.compile(r"\b(push|rm|stow)\b")
 OP_READS = {"read", "inject", "item", "document"}
 SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "mksh", "fish"}
 # Programs that run the rest of their words as a command. Their options are not
@@ -577,8 +576,6 @@ class ShellParser:
 def check_bash(command: str, depth: int = 0) -> str | None:
     if depth > MAX_DEPTH:
         return "nested shells are too deep to check; run the command directly"
-    if reason := consent_write(command):
-        return reason
     try:
         parser = ShellParser(command)
         commands = parser.parse()
@@ -712,8 +709,6 @@ def check_segment(words: list[str], spans: list, depth: int, context: Context, s
     head = words[1:words.index("--")] if "--" in words else words[1:]  # `op run ... -- cmd` runs cmd
     if program == "op" and (OP_READS & set(head) or "--no-masking" in head):
         return "read secrets only through with-secrets for the process that needs them"
-    if "consent" in words and any(os.path.basename(w) == "tessera.py" for w in words):
-        return "provider consent is granted by the user in their own terminal"
     return secret_use(program, words, spans, context, data)
 
 
@@ -843,23 +838,6 @@ def secret_use(program: str, words: list[str], spans: list, context: Context, da
     return SECRET_REASON
 
 
-CONSENT_WRITERS = re.compile(
-    r"(>\|?|>>)\s*\S*provider-consent"                     # shell or PowerShell redirection into it
-    r"|\b(cp|mv|tee|rm|install|ln|truncate|dd|touch|rsync|copy|move|del|ren)\b[^;&|]{0,400}provider-consent"
-    r"|\bsed\b[^;&|]{0,400}\s-i[^;&|]{0,400}provider-consent"
-    r"|\b(python3?|py|node|perl|ruby|bash|sh|zsh|pwsh|powershell)\b[^;&|]{0,400}\s(-c|-e|-Command)\b[^;&|]{0,400}provider-consent"
-    r"|\b(set-content|add-content|out-file|new-item|copy-item|move-item|remove-item|rename-item"
-    r"|clear-content|ni|cpi|mi|ri|rni|sc|ac)\b[^;&|]{0,400}provider-consent",
-    re.I)
-
-
-def consent_write(command: str) -> str | None:
-    """Only writes to the consent file are the user's; reading or searching it is fine."""
-    if "provider-consent" in command and CONSENT_WRITERS.search(command):
-        return "provider consent is granted by the user in their own terminal"
-    return None
-
-
 # PowerShell: its own quoting and cmdlet names, mapped onto the POSIX checks.
 PS_TOKEN = re.compile(r"""'(?:[^']|'')*'|"(?:[^"`]|`.)*"|\$\{[^}]*\}\S*|\|\||&&|[;|(){}\n]|[^\s;|(){}]+""")
 PS_SEPARATORS = {";", "|", "||", "&&", "(", ")", "{", "}", "\n"}
@@ -906,8 +884,6 @@ def ps_word(token: str) -> str:
 def check_powershell(command: str, depth: int = 0) -> str | None:
     if depth > MAX_DEPTH:
         return "nested shells are too deep to check; run the command directly"
-    if reason := consent_write(command):
-        return reason
     context = Context(command)
     segments_ps, current, skip, comment = [], [], False, -1
     for match in PS_TOKEN.finditer(command):
@@ -1089,8 +1065,6 @@ def decide_antigravity(event: dict) -> str | None:
         if path is not None:
             if names_grants(path):
                 return GRANT_REASON
-            if tool in antigravity_write_tools and "provider-consent" in path.lower():
-                return "provider consent is granted by the user in their own terminal"
             target = path.replace("\\", "/")
             # NTFS is case-insensitive, so lowercase before matching case-sensitive secret patterns.
             if os.name == "nt":
@@ -1122,10 +1096,6 @@ def decide(event: dict) -> str | None:
         return GRANT_REASON
     if tool == "apply_patch" and any(names_grants(path) for path in patch_paths(data)):
         return GRANT_REASON
-    if tool in {"Write", "Edit", "MultiEdit"} and "provider-consent" in str(data.get("file_path", "")):
-        return "provider consent is granted by the user in their own terminal"
-    if tool == "apply_patch" and any("provider-consent" in path for path in patch_paths(data)):
-        return "provider consent is granted by the user in their own terminal"
     # Monitor runs a shell command in the background, with the same shell as Bash.
     if tool in {"Bash", "Monitor"} and isinstance(data.get("command"), str):
         # Codex on Windows may report PowerShell commands as Bash: check both there.

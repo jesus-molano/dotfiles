@@ -10,6 +10,8 @@ LINUX_SKILLS = {"cachyos-host-audit"}
 # override, so deploying it wastes description budget and competes with `verification-before-completion`.
 ANTIGRAVITY_EXCLUDED_SKILLS = frozenset({"verify"})
 RETIRED = {"frontend-task", "reuse-first", "visual-direction"}
+RETIRED_SKILLS = frozenset({"handoff", "linear-workflow", "tessera", "to-tickets"})
+RETIRED_ROLES = frozenset({"catalog-writer", "reuse-scout"})
 # Invocation policy for every skill; unlisted skills fail the checks.
 # - IMPLICIT: the model picks them from their description.
 # - NAMED: other skills route to them by name. Claude lists only the name
@@ -18,12 +20,12 @@ RETIRED = {"frontend-task", "reuse-first", "visual-direction"}
 # Codex has no name-only mode: NAMED and USER both get allow_implicit_invocation = false.
 IMPLICIT_SKILLS = frozenset({
     "cachyos-host-audit", "clarify-change", "debug-web-flow", "engineering-flow",
-    "handoff", "linear-workflow", "playwright-cli", "research-primary-sources",
-    "review-web-pr", "spec-and-standards-review", "systematic-debugging", "tessera",
+    "playwright-cli", "research-primary-sources", "review-web-pr",
+    "spec-and-standards-review", "systematic-debugging",
     "verification-before-completion",
 })
 NAMED_SKILLS = frozenset({"test-driven-development", "verify", "verify-web-change"})
-USER_SKILLS = frozenset({"codebase-design", "domain-modeling", "to-tickets", "ui-craft"})
+USER_SKILLS = frozenset({"codebase-design", "domain-modeling", "ui-craft"})
 EXPLICIT_SKILLS = NAMED_SKILLS | USER_SKILLS
 
 

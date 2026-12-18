@@ -163,7 +163,7 @@ ln -s "$DOTFILES_DIR/ai/skills/example-skill" "$HOME/.agents/skills/example-skil
 mkdir -p "$HOME/.gemini/config/skills"
 ln -s "$DOTFILES_DIR/ai/skills/example-skill" "$HOME/.gemini/config/skills/example-skill"
 mkdir -p "$HOME/.codex/agents"
-ln -s "$DOTFILES_DIR/codex/.codex/agents/reuse-scout.toml" "$HOME/.codex/agents/reuse-scout.toml"
+ln -s "$DOTFILES_DIR/codex/.codex/agents/reviewer-web.toml" "$HOME/.codex/agents/reviewer-web.toml"
 intent="$XDG_STATE_HOME/stow-intent.tsv"
 build_check_plan_intent "$intent"
 grep -Fq $'.config/python-app/config.py\t' "$intent"
@@ -171,14 +171,14 @@ if grep -Eq '__pycache__|SKILL\.md|\.codex/agents/' "$intent"; then exit 9; fi
 home_before="$(find "$HOME" -printf '%y\t%i\t%P\t%l\n' | LC_ALL=C sort)"
 check_dotfiles
 [[ "$(find "$HOME" -printf '%y\t%i\t%P\t%l\n' | LC_ALL=C sort)" == "$home_before" ]]
-ln -s "$DOTFILES_DIR/codex/.codex/agents/reuse-scout.toml" "$HOME/.codex/agents/not-reuse-scout.toml"
+ln -s "$DOTFILES_DIR/codex/.codex/agents/reviewer-web.toml" "$HOME/.codex/agents/not-reviewer-web.toml"
 if check_dotfiles; then exit 9; fi
-rm -- "$HOME/.codex/agents/not-reuse-scout.toml"
+rm -- "$HOME/.codex/agents/not-reviewer-web.toml"
 PLAN_MODULES=(unit-test mise-test python-app)
 if check_dotfiles; then exit 9; fi
 PLAN_MODULES=(unit-test mise-test codex python-app)
-rm -- "$HOME/.codex/agents/reuse-scout.toml"
-ln -s ../../../repo/codex/.codex/agents/reuse-scout.toml "$HOME/.codex/agents/reuse-scout.toml"
+rm -- "$HOME/.codex/agents/reviewer-web.toml"
+ln -s ../../../repo/codex/.codex/agents/reviewer-web.toml "$HOME/.codex/agents/reviewer-web.toml"
 check_dotfiles
 ln -s ../unit-test.service "$HOME/.config/systemd/user/default.target.wants/not-unit-test.service"
 bad_before="$(find "$HOME" -printf '%y\t%i\t%P\t%l\n' | LC_ALL=C sort)"
@@ -266,8 +266,8 @@ for codex_mode in adopt mixed managed; do
 	mkdir -p "$codex_home/.codex" "$codex_config" "$codex_state"
 	cp -a -- "$fixture_repo/codex/.codex/agents" "$codex_home/.codex/agents"
 	if [[ "$codex_mode" == mixed ]]; then
-		rm -- "$codex_home/.codex/agents/reuse-scout.toml"
-		ln -s "$fixture_repo/codex/.codex/agents/reuse-scout.toml" "$codex_home/.codex/agents/reuse-scout.toml"
+		rm -- "$codex_home/.codex/agents/reviewer-web.toml"
+		ln -s "$fixture_repo/codex/.codex/agents/reviewer-web.toml" "$codex_home/.codex/agents/reviewer-web.toml"
 	fi
 	if [[ "$codex_mode" == managed ]]; then
 		HOME="$codex_home" XDG_STATE_HOME="$codex_state" \
@@ -281,7 +281,7 @@ for codex_mode in adopt mixed managed; do
 		: >"$codex_old/applied-snapshot-links.tsv"
 		for codex_source in "$fixture_repo/codex/.codex/agents/"*.toml; do
 			codex_name=${codex_source##*/}
-			[[ "$codex_mode" == managed || "$codex_name" == reuse-scout.toml ]] || continue
+			[[ "$codex_mode" == managed || "$codex_name" == reviewer-web.toml ]] || continue
 			cp -- "$codex_source" "$codex_old/snapshots/$codex_name"
 			printf '.codex/agents/%s\t%s\n' "$codex_name" "$codex_source" >>"$codex_old/applied-links.tsv"
 			printf '.codex/agents/%s\t%s\n' "$codex_name" "$codex_old/snapshots/$codex_name" >>"$codex_old/applied-snapshot-links.tsv"
@@ -314,7 +314,7 @@ for codex_mode in adopt mixed managed; do
 	for codex_source in "$fixture_repo/codex/.codex/agents/"*.toml; do
 		codex_target="$codex_home/.codex/agents/${codex_source##*/}"
 		cmp -s -- "$codex_source" "$codex_target"
-		if [[ "$codex_mode" == mixed && "${codex_source##*/}" == reuse-scout.toml ]]; then
+		if [[ "$codex_mode" == mixed && "${codex_source##*/}" == reviewer-web.toml ]]; then
 			[[ -L "$codex_target" && $(readlink "$codex_target") == "$codex_source" ]]
 		else
 			[[ ! -L "$codex_target" ]]

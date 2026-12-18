@@ -37,9 +37,8 @@ class GuardTest(unittest.TestCase):
         for command in ("git push origin main", "git push -u origin feature/x",
                         "git push origin 0123456789abcdef0123456789abcdef01234567:refs/heads/main",
                         "git status && git diff --check", "stow -t ~ shell git", "rm -rf build dist",
-                        "cat .env.op.example", "with-secrets npm run deploy", "python3 tessera.py index --repo .",
-                        "grep -rn TODO src", "echo 'see .env docs'",
-                        "python3 ai/skills/tessera/scripts/tessera.py consent-status --repo ."):
+                        "cat .env.op.example", "with-secrets npm run deploy",
+                        "grep -rn TODO src", "echo 'see .env docs'"):
             self.assertAllowed(command)
 
     def test_destructive_publication_is_blocked(self):
@@ -59,13 +58,11 @@ class GuardTest(unittest.TestCase):
             self.assertBlocked(f"rm -rf {target}", "recursive deletion")
         self.assertBlocked("sudo rm -r --no-preserve-root /", "recursive deletion")
 
-    def test_secrets_and_self_consent_are_blocked(self):
+    def test_secrets_are_blocked(self):
         for command in ("cat .env", "less app/.env.local", "grep -r KEY .env.production",
                         "source ./.env", "cp .env /tmp/x"):
             self.assertBlocked(command, "secret files")
         self.assertBlocked("op read op://vault/item/field", "with-secrets")
-        self.assertBlocked("python3 ai/skills/tessera/scripts/tessera.py consent --repo . --provider typesafe",
-                           "consent")
 
     def test_redirections_heredocs_and_templates_are_not_false_positives(self):
         for command in ("git push -u origin feat 2>&1", "git push -u origin feat 2>&1 | tail -5",
@@ -82,35 +79,6 @@ class GuardTest(unittest.TestCase):
             self.assertBlocked(command, "git push")
         self.assertBlocked("rm -rf ~/.dotfiles/", "recursive deletion")
         self.assertBlocked('sh -c "cat .env"', "secret files")
-
-    def test_consent_file_cannot_be_written_by_the_agent(self):
-        self.assertBlocked("python3 -X utf8 t/tessera.py consent --repo .", "consent")
-        self.assertBlocked("echo {} > ~/.local/share/tessera/projects/x/provider-consent.json", "consent")
-        for command in ("cp /tmp/x ~/.local/share/tessera/projects/k/provider-consent.json",
-                        "rm ~/.local/share/tessera/projects/k/provider-consent.json",
-                        "sed -i s/a/b/ provider-consent.json",
-                        "python3 -c \"open('provider-consent.json','w').write('{}')\"",
-                        "echo {} | tee provider-consent.json"):
-            self.assertBlocked(command, "consent")
-
-    def test_reading_or_searching_the_consent_file_is_allowed(self):
-        for command in ("grep -rn provider-consent docs ai",
-                        "cat ~/.local/share/tessera/projects/k/provider-consent.json",
-                        "rg -l provider-consent.json scripts",
-                        "git log -S provider-consent --oneline"):
-            self.assertAllowed(command)
-        event = {"tool_name": "Write", "tool_input": {"file_path": "/h/.local/share/tessera/projects/k/provider-consent.json"}}
-        self.assertEqual(run("ai-guard.py", event).returncode, 2)
-        patch = {"tool_name": "apply_patch", "tool_input": {"command": "*** Add File: /h/tessera/projects/k/provider-consent.json"}}
-        self.assertEqual(run("ai-guard.py", patch).returncode, 2)
-        event["tool_input"]["file_path"] = "/h/.local/share/tessera/projects/k/catalog.json"
-        self.assertEqual(run("ai-guard.py", event).returncode, 0)
-
-    def test_editing_text_that_mentions_the_consent_file_is_allowed(self):
-        for event in ({"tool_name": "Edit", "tool_input": {"file_path": "docs/ai.md", "old_string": "provider-consent.json"}},
-                      {"tool_name": "Write", "tool_input": {"file_path": "notes.md", "content": "see provider-consent.json"}},
-                      {"tool_name": "apply_patch", "tool_input": {"command": "*** Update File: docs/ai.md\n+provider-consent.json"}}):
-            self.assertEqual(run("ai-guard.py", event).returncode, 0, event)
 
     def test_workflow_needs_explicit_opt_in(self):
         event = {"tool_name": "Workflow", "tool_input": {"script": "x"}}
@@ -300,11 +268,8 @@ class PowerShellGuardTest(unittest.TestCase):
         for command in ("git push --force origin main", "& git push -f", 'pwsh -Command "git push --tags"',
                         "Remove-Item -Recurse -Force $env:USERPROFILE", "rd /s /q C:\\", "ri -rec ~",
                         "Get-Content .env", "gc .\\app\\.env.local", 'cmd /c "type .env"',
-                        "python tessera.py consent --repo . --provider typesafe",
                         "Remove-Item -Recurse -Force ${HOME}", "Remove-Item -Recurse:$true ${env:USERPROFILE}",
-                        "rd /s /q %USERPROFILE%", 'iex "git push -f"', "Invoke-Expression 'git push --tags'",
-                        "Set-Content provider-consent.json '{}'", "'{}' | Out-File provider-consent.json",
-                        "Remove-Item C:/x/tessera/projects/k/provider-consent.json"):
+                        "rd /s /q %USERPROFILE%", 'iex "git push -f"', "Invoke-Expression 'git push --tags'"):
             self.assertEqual(powershell(command).returncode, 2, command)
 
     @unittest.skipUnless(os.name == "nt", "the guard parses Bash input as PowerShell only on Windows")
@@ -320,8 +285,6 @@ class PowerShellGuardTest(unittest.TestCase):
                         "Write-Host 'it''s fine'; git status", "Get-ChildItem -Recurse src",
                         "git push origin main >push.log", "Test-Path .env", "Set-Content .env 'A=1'",
                         "git push origin feat &>/dev/null",
-                        "Select-String -Path docs/ai.md -Pattern provider-consent",
-                        "Get-Content ~/.local/share/tessera/projects/k/provider-consent.json",
                         "gp HKLM:/Software/x", "git push -u origin feat", "'x' > .env"):
             result = powershell(command)
             self.assertEqual((result.returncode, result.stderr), (0, ""), command)
@@ -519,7 +482,7 @@ class WorkflowOptInTest(unittest.TestCase):
             ("ScheduleWakeup", {"delaySeconds": 1200, "prompt": "/loop babysit", "reason": "CI"}),
             ("SendMessage", {"to": "api-worker", "message": "ultracoder and workflow-authoringx are other words"}),
             ("mcp__github__search_code", {"query": "workflow-authoring-guide", "page": 1}),
-            ("mcp__linear__get_issue", {"id": "HH-1", "nested": {"list": [1, None, True]}}),
+            ("mcp__tracker__get_issue", {"id": "HH-1", "nested": {"list": [1, None, True]}}),
             ("Bash", {"command": "git status"}),
         ]:
             result = self.pre(tool, tool_input)
@@ -561,7 +524,7 @@ class AntigravityGuardTest(unittest.TestCase):
         self.assertEqual(self.pre("run_command", {"CommandLine": "git status"}), {"decision": "allow"})
         self.assertEqual(self.pre("run_command", {"CommandLine": "git push origin main"}), {"decision": "allow"})
         for cmd in ("git push --force origin main", "cat .env", "cat ~/.config/antigravity/byok-secrets.json",
-                    "stow *", "rm -rf ~", "python3 tessera.py consent --repo . --provider typesafe"):
+                    "stow *", "rm -rf ~"):
             out = self.pre("run_command", {"CommandLine": cmd})
             self.assertEqual(out["decision"], "deny", cmd)
             self.assertNotIn(cmd, out["reason"])
@@ -574,7 +537,6 @@ class AntigravityGuardTest(unittest.TestCase):
                            ("read_file", r"C:\Users\me\AppData\Roaming\GitHub CLI\hosts.yml"),
                            ("read_file", r"C:\Users\me\AppData\Roaming\antigravity\byok-secrets.json"),
                            ("write_file", "/home/u/.ssh/id_ed25519"),
-                           ("edit_file", "/home/u/.local/share/tessera/projects/p/provider-consent.json"),
                            ("read_file", "/home/u/.local/state/dotfiles/ai/workflow-grants/s1.json")):
             self.assertEqual(self.pre(tool, {"Path": path})["decision"], "deny", (tool, path))
         for cmd in ("cat ~/AppData/Roaming/antigravity/byok-secrets.json",
@@ -596,7 +558,6 @@ class AntigravityGuardTest(unittest.TestCase):
         for tool, key, path in (
             ("view_file", "AbsolutePath", "/repo/.env"),
             ("view_file", "AbsolutePath", "/home/u/.config/antigravity/byok-secrets.json"),
-            ("write_to_file", "TargetFile", "/home/u/.local/share/tessera/projects/p/provider-consent.json"),
             ("replace_file_content", "TargetFile", "/home/u/.local/state/dotfiles/ai/workflow-grants/s1.json"),
             ("multi_replace_file_content", "TargetFile", "/home/u/.ssh/id_ed25519"),
         ):
@@ -651,9 +612,9 @@ class AntigravityGuardTest(unittest.TestCase):
         for tool, args in (("schedule", {"Prompt": "/swarm start", "DurationSeconds": 10}),
                            ("send_message", {"Recipient": "a", "Message": "/run-workflow go"}),
                            ("call_mcp_tool", {"ServerName": "s", "ToolName": "t", "Arguments": {"msg": "ultracode"}}),
-                           ("mcp_linear_comment", {"body": "/swarm run"})):
+                           ("mcp_tracker_comment", {"body": "/swarm run"})):
             self.assertEqual(self.pre(tool, args)["decision"], "deny", tool)
-        self.assertEqual(self.pre("call_mcp_tool", {"ServerName": "linear", "ToolName": "list_issues", "Arguments": {}}),
+        self.assertEqual(self.pre("call_mcp_tool", {"ServerName": "tracker", "ToolName": "list_issues", "Arguments": {}}),
                          {"decision": "allow"})
 
 
