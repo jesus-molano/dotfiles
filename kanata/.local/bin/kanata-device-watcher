@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+
+set -u
+shopt -s nullglob
+
+readonly service="${KANATA_WATCHER_SERVICE:-kanata.service}"
+readonly settle_seconds="${KANATA_WATCHER_SETTLE_SECONDS:-1.5}"
+readonly post_restart_grace="${KANATA_WATCHER_POST_RESTART_GRACE_SECONDS:-4}"
+readonly proc_root="${KANATA_WATCHER_PROC_ROOT:-/proc}"
+readonly dev_prefix="${KANATA_WATCHER_DEV_PREFIX:-/dev/input/event}"
+
+[[ "$service" =~ ^[A-Za-z0-9][A-Za-z0-9@_.-]*$ ]] || exit 2
+[[ "$settle_seconds" =~ ^[0-9]+([.][0-9]+)?$ ]] || exit 2
+[[ "$post_restart_grace" =~ ^[0-9]+$ ]] || exit 2
+[[ -n "$proc_root" && -n "$dev_prefix" ]] || exit 2
+
+last_restart=-1
+
+kanata_holds_device() {
+	local pid=$1 devname=$2 fd target
+	# Return 2 when the PID vanished or became unreadable so callers do not
+	# treat a stopping/exited Kanata instance as an ungrabbed keyboard.
+	[[ "$pid" =~ ^[1-9][0-9]*$ && -d "$proc_root/$pid/fd" ]] || return 2
+	for fd in "$proc_root/$pid/fd"/*; do
+		target=$(readlink -- "$fd" 2>/dev/null || true)
+		if [[ "$target" == "$devname" ]]; then
+			return 0
+		fi
+	done
+	return 1
+}
+
+handle_event() {
+	local action=$1 devname=$2 is_keyboard=$3 id_bus=$4 elapsed pid rc
+
+	# Work around Kanata missing Bluetooth/hotplug reconnects (jtroo/kanata#1390).
+	# Virtual keyboards (kanata, ydotoold, Wayland) omit ID_BUS, so requiring
+	# bluetooth|usb prevents Kanata's own uinput device from causing restart loops.
+	[[ "$action" == add && "$is_keyboard" == 1 ]] || return 0
+	[[ "$devname" == "${dev_prefix}"* && "${devname#"$dev_prefix"}" =~ ^[0-9]+$ ]] || return 0
+	case "$id_bus" in
+	bluetooth|usb) ;;
+	*) return 0 ;;
+	esac
+
+	# Give Kanata's own inotify watcher first chance to grab the device.
+	if [[ ! "$settle_seconds" =~ ^0+([.]0+)?$ ]]; then
+		sleep "$settle_seconds"
+	fi
+
+	# Kanata sleeps 2s on startup before scanning /dev/input, so wait after a
+	# recent restart before inspecting FDs for sibling interfaces.
+	if ((last_restart >= 0)); then
+		elapsed=$((SECONDS - last_restart))
+		if ((elapsed < post_restart_grace)); then
+			sleep "$((post_restart_grace - elapsed))"
+		fi
+	fi
+
+	[[ -e "$devname" ]] || return 0
+
+	# Respect emergency exit (LCtrl+Space+Esc) or manual stops.
+	systemctl --user is-active --quiet "$service" || return 0
+
+	pid=$(systemctl --user show -p MainPID --value "$service" 2>/dev/null || true)
+	[[ "$pid" =~ ^[1-9][0-9]*$ ]] || return 0
+
+	kanata_holds_device "$pid" "$devname"
+	rc=$?
+	if ((rc == 0 || rc == 2)); then
+		return 0
+	fi
+
+	# Re-check active state immediately before restarting to avoid overriding a
+	# concurrent emergency exit or manual stop.
+	systemctl --user is-active --quiet "$service" || return 0
+
+	printf 'kanata-device-watcher: %s not held by %s (pid %s); restarting\n' \
+		"$devname" "$service" "$pid"
+	if systemctl --user restart "$service"; then
+		last_restart=$SECONDS
+	else
+		printf 'kanata-device-watcher: failed to restart %s\n' "$service" >&2
+	fi
+}
+
+action=''
+devname=''
+is_keyboard=''
+id_bus=''
+
+while IFS= read -r line || [[ -n "$line" ]]; do
+	if [[ -z "$line" ]]; then
+		handle_event "$action" "$devname" "$is_keyboard" "$id_bus"
+		action=''
+		devname=''
+		is_keyboard=''
+		id_bus=''
+		continue
+	fi
+	case "$line" in
+	ACTION=*) action=${line#ACTION=} ;;
+	DEVNAME=*) devname=${line#DEVNAME=} ;;
+	ID_INPUT_KEYBOARD=*) is_keyboard=${line#ID_INPUT_KEYBOARD=} ;;
+	ID_BUS=*) id_bus=${line#ID_BUS=} ;;
+	esac
+done < <(udevadm monitor --udev --property --subsystem-match=input)
+
+if [[ -n "$action" || -n "$devname" || -n "$is_keyboard" || -n "$id_bus" ]]; then
+	handle_event "$action" "$devname" "$is_keyboard" "$id_bus"
+fi
