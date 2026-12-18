@@ -27,6 +27,7 @@ bar = config["bar"]["default"]
 assert config["audio"]["enable_sounds"] is True
 assert config["audio"]["sound_volume"] == 0.65
 assert "group:resources" in bar["end"]
+assert "ai_hub" in bar["end"]
 assert "codexbar" not in bar["end"]
 assert "screen_recorder" in bar["end"]
 assert "timer" in bar["end"]
@@ -35,14 +36,17 @@ assert "dev_pulse" not in bar["end"]
 assert config["widget"]["ram"]["stat"] == "ram_pct"
 assert config["widget"]["timer"]["type"] == "noctalia/timer:bar"
 assert config["widget"]["timer"]["show_idle_on_horizontal"] is False
+assert config["widget"]["ai_hub"]["type"] == "noctalia/ai-hub:bar"
 assert "codexbar" not in config["widget"]
 assert all("dev-pulse" not in plugin for plugin in config["plugins"]["enabled"])
 assert "noctalia/timer" in config["plugins"]["enabled"]
+assert "noctalia/ai-hub" in config["plugins"]["enabled"]
 assert "salemsayed/codexbar-meter" not in config["plugins"]["enabled"]
 assert "noctalia/notes" in config["plugins"]["enabled"]
 notes = config["plugin_settings"]["noctalia/notes"]
 assert notes["notes_dir"] == "~/Documents/Notes"
 assert notes["extension"] == "md"
+assert config["plugin_settings"]["noctalia/ai-hub"]["refreshIntervalSec"] == 180
 assert "salemsayed/codexbar-meter" not in config["plugin_settings"]
 assert config["plugins"]["auto_update"] == "none"
 assert config["shell"]["avatar_path"].endswith("/avatar.svg")
@@ -124,16 +128,19 @@ if command -v noctalia >/dev/null 2>&1; then
 			XDG_STATE_HOME="$test_root/state" XDG_DATA_HOME="$test_root/data" \
 			XDG_CACHE_HOME="$test_root/cache" noctalia config export merged
 	)
+	noctalia plugins lint "$repo_root/noctalia/.local/share/noctalia/plugins/ai-hub" >/dev/null
 	python3 -c '
 import sys, tomllib
 config = tomllib.loads(sys.stdin.read())
+assert "ai_hub" in config["bar"]["default"]["end"]
 assert "codexbar" in config["bar"]["default"]["end"]
 assert config["widget"]["codexbar"]["type"] == "salemsayed/codexbar-meter:bar"
+assert "noctalia/ai-hub" in config["plugins"]["enabled"]
 assert "salemsayed/codexbar-meter" in config["plugins"]["enabled"]
 settings = config["plugin_settings"]["salemsayed/codexbar-meter"]
 assert settings["codexbarPath"] == "/usr/bin/codexbar"
 assert settings["refreshIntervalSec"] == 300
-assert settings["barProviderLimit"] == 1
+assert settings["barProviderLimit"] == 2
 ' <<<"$merged"
 else
 	printf '%s\n' 'SKIP: merge Noctalia requiere el runtime; los contratos TOML estáticos continúan validados.'

@@ -156,6 +156,14 @@ done
 
 compatibility_output=$("$project_session" --dry-run chatgpt "$project")
 assert_contains $'DRY-RUN\tai' "$compatibility_output"
+antigravity_output=$("$project_session" --dry-run antigravity "$project")
+assert_contains $'DRY-RUN\tai' "$antigravity_output"
+assert_contains '--provider' "$antigravity_output"
+assert_contains 'antigravity' "$antigravity_output"
+assert_contains $'DRY-RUN\tterminal' "$antigravity_output"
+aicli_output=$("$project_session" --dry-run ai-cli "$project")
+assert_contains $'DRY-RUN\tai-cli' "$aicli_output"
+assert_contains '--cli' "$aicli_output"
 if "$project_session" --dry-run orca "$project" >/dev/null 2>&1; then
 	printf '%s\n' 'FAIL: project-session aceptó la acción retirada orca.' >&2
 	exit 1

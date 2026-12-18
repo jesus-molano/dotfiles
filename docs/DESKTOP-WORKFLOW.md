@@ -2,9 +2,10 @@
 
 Esta guía describe el uso diario keyboard-first. No sustituye la
 instalación del [README](../README.md). La composición trata desarrollo, gaming y
-multimedia como flujos principales. En desarrollo usa ChatGPT Community y Codex CLI como
-núcleo. Usa Neovim para editar, ejecutar tareas, diagnosticar y preparar
-contexto.
+multimedia como flujos principales. En desarrollo combina **Antigravity**,
+**Claude** y **Codex / ChatGPT** mediante el selector `ai-provider` (y el widget
+**AI Hub** de Noctalia), junto con Neovim para editar, ejecutar tareas,
+diagnosticar y preparar contexto.
 
 `Hyper` es la tecla modificadora que Kanata expone al mantener Caps Lock.
 
@@ -50,6 +51,8 @@ de emergencia es `Ctrl + Space + Esc`.
 | `Alt + F` | Alternar flotante. |
 | `Hyper + D` | Alternar la dirección de división. |
 | `Hyper + F` | Alternar pantalla completa. |
+| `Hyper + /` | Encajar las columnas visibles en el layout `scrolling`. |
+| `Hyper + \` | Promover la ventana activa a una nueva columna (`scrolling`). |
 | `Ctrl + G` en Zellij | Abrir el hub; `Esc` vuelve al modo transparente. |
 
 ## Proyectos y acciones avanzadas
@@ -63,8 +66,11 @@ y abre Ghostty/Zellij en el directorio del proyecto.
 
 | Opción | Uso |
 |---|---|
-| `ChatGPT session and terminal` | Repite la sesión normal de `/proj`. |
-| `Open ChatGPT` | Enfoca o abre ChatGPT; el proyecto se selecciona dentro de la app. |
+| `Selected AI session and terminal` | Repite la sesión normal de `/proj`. |
+| `Open Antigravity and terminal` | Enfoca o abre Antigravity en el directorio del repositorio. |
+| `Open Claude and terminal` | Enfoca o abre Claude y su terminal. |
+| `Open Codex and terminal` | Enfoca o abre Codex y su terminal. |
+| `Open AI CLI session` | Abre el CLI de la IA activa en Ghostty + Zellij (`ai.kdl`). |
 | `Open terminal` | Abre o recupera el terminal Zellij del repositorio. |
 | `Open in Nvim` | Abre Nvim de forma explícita. Úsalo para código, contexto o diagnóstico. |
 | `Open tasks` | Muestra tareas de `justfile`, `mise.toml` y `package.json`. |
@@ -102,9 +108,10 @@ el servidor en su terminal y muestra su salida.
 | `Hyper + T` | Abre el selector de apariencias. |
 | `Hyper + R` | Inicia o detiene el dictado local y pega el texto. |
 | `Hyper + H` | Recorre las salidas configuradas; sin esa configuración, abre los controles de audio. |
-| `Hyper + W` | Alterna ChatGPT en `special:chatgpt` o enfoca su ventana. |
+| `Hyper + W` | Alterna o enfoca la IA seleccionada (`antigravity`, `claude` o `codex`). |
+| `Hyper + Tab` | Abre `/ai` (AI Hub) para abrir clientes, Agent View, CLI o cambiar la IA predeterminada al vuelo. |
 | `Hyper + S` | Enfoca o abre Stremio. |
-| `Hyper + P` | Captura una región y prepara contexto para ChatGPT. |
+| `Hyper + P` | Captura una región y prepara contexto para la IA seleccionada. |
 | `Hyper + I` | Alterna modo foco. |
 | `Hyper + U` | Activa modo demo y grabación. |
 | `Alt + S` | Alterna el scratchpad general. |
@@ -123,7 +130,11 @@ dispositivos Bluetooth apagados.
 
 | Acción | Resultado |
 |---|---|
-| `Capture context` | Ejecuta la captura OCR y enfoca ChatGPT. |
+| `Capture context` | Ejecuta la captura OCR y enfoca la IA seleccionada. |
+| `Diagnose last capture (agy plan)` | Abre la última captura en `agy -i --mode plan --sandbox` (solo lectura). |
+| `Diagnose last crash (agy plan)` | Abre el último coredump preparado en `agy -i --mode plan --sandbox`. |
+| `Annotate screen (Noctalia)` | Abre `noctalia msg annotate` sobre la pantalla actual. |
+| `Antigravity Agent View` | Abre `agy agentview` en Ghostty. |
 | `Read QR code` | Selecciona un QR y copia su valor como dato sensible de un solo pegado. |
 | `Create bug capsule` | Agrupa captura, OCR, metadatos limitados y el replay reciente. |
 | `Convert media` | Convierte imágenes o vídeos mediante una interfaz breve. |
@@ -140,10 +151,11 @@ El launcher también ofrece estos proveedores de trabajo:
 
 | Prefijo | Resultado |
 |---|---|
+| `/ai` | Abrir Antigravity/Claude/Codex, `agy agentview`, CLI activo o cambiar la IA predeterminada. |
 | `/appearance` | Aplica una escena de color y fondo coordinados. |
 | `/keys` | Separa los atajos activos por función; cada categoría abre una lista buscable. |
 | `/ports` | Lista solo los servidores TCP del usuario y abre el puerto revalidado. |
-| `/crash` | Prepara contexto Markdown de un coredump reciente y enfoca ChatGPT. |
+| `/crash` | Prepara contexto Markdown de un coredump reciente y enfoca la IA seleccionada. |
 | `/typing` | Abre Ttyper en inglés, ejercicios de código o Keybr. |
 
 `/typing` usa el teclado inglés del desktop. La práctica rápida abre 50 palabras
@@ -210,9 +222,10 @@ Code, test y depuración DAP.
 `Hyper + P` selecciona una región, abre Satty para anotar y ejecuta OCR en
 español e inglés. Guarda la imagen en `~/Pictures/Screenshots`, genera Markdown
 en `~/.local/state/desktop-context/latest.md`, lo copia al portapapeles y enfoca
-ChatGPT. No envía la imagen ni el texto a ningún agente.
+la IA seleccionada. No envía la imagen ni el texto a ningún agente salvo que
+inicies explícitamente `Diagnose last capture (agy plan)` desde `/cmd`.
 
-Para abrir el Markdown en Nvim en vez de ChatGPT:
+Para abrir el Markdown en Nvim en vez de la IA seleccionada:
 
 ```bash
 capture-context --focus nvim
@@ -278,6 +291,9 @@ La barra incluye estas herramientas de trabajo:
 
 - **Special Workspaces** muestra los scratchpads poblados. Usa `Alt + A` para
   IA y `Alt + Z` para logs sin abandonar el workspace principal.
+- **AI Hub** (`noctalia/ai-hub`) muestra la IA predeterminada y su cuota en
+  barra; clic izquierdo abre el selector rápido de proveedor/acciones y clic
+  derecho enfoca `hypr-ai`.
 
 La base revisada fija Special Workspaces `1.4.0`. `just doctor` detecta un
 cambio de versión antes de aceptarlo como parte de la composición.

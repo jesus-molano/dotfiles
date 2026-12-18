@@ -743,8 +743,18 @@ class Sync:
                 "Stop": [{"type": "command", "command": f"{gate_cmd} check", "timeout": 300}],
             },
         }
+        owned_hooks = {tuple(item["path"]) for item in
+                       self.state.get(str(hooks_path.relative_to(self.home)), {}).get("keys", [])}
+        if self.platform == "linux":
+            hook_keys[("notify",)] = {
+                "Stop": [{"type": "command", "command": "antigravity-notify", "timeout": 5}],
+            }
+        elif ("notify",) in owned_hooks:
+            desired.pop("notify", None)
+            hook_keys[("notify",)] = MISSING
         for route, value in hook_keys.items():
-            put(desired, route, value)
+            if value is not MISSING:
+                put(desired, route, value)
         self.merged(hooks_path, original, desired, hook_keys, json_text(desired))
         mcp_path = base / "mcp_config.json"
         _, original = self.read_config(mcp_path)

@@ -1,7 +1,7 @@
 # Maintainer: jesus-molano
 
 pkgname=codexbar-cli
-pkgver=0.55.1
+pkgver=0.87.0
 pkgrel=1
 pkgdesc='AI coding provider usage tracker CLI'
 arch=('x86_64' 'aarch64')
@@ -23,8 +23,8 @@ sha256sums=(
   '3e6ed8edf2a02cc9effc1c38a58c602fcb1213366acea67c2b94ec59b8e8941d'
   '14293556b79940745123d0160c71d27ed0e9fe9b8a848093f3ed78f4853caafe'
 )
-sha256sums_x86_64=('46f63ba203211d88b27597251d6656601768f974efc83fa200970e7b4d7a6b29')
-sha256sums_aarch64=('650ac1f023a3ac0d74a18f8b0ba38976472ef47b56ecdbf67d36c1607e268888')
+sha256sums_x86_64=('5475cdc4fdc024d54d5bf530f6cb9b080d7e3a06ad9adc78614c2383fefd1558')
+sha256sums_aarch64=('6f6ec84bfac56cbe0010a5cab7b8870491fc7e0b7c107db4109c877ca0652c6b')
 
 check() {
   [[ $(./CodexBarCLI --version) == "CodexBar ${pkgver}" ]]

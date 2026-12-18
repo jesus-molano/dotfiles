@@ -9,6 +9,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 PROVIDER = ROOT / 'shell/.local/bin/ai-provider'
 APP = ROOT / 'hypr-common/.local/bin/hypr-ai'
+HUB_STATUS = ROOT / 'hypr-common/.local/bin/ai-hub-status'
 
 
 @unittest.skipIf(os.name == 'nt', 'Hyprland Linux adapter')
@@ -29,9 +30,11 @@ class AIDesktopTest(unittest.TestCase):
             HYPRCTL_BIN=str(self.bin / 'hyprctl'), UWSM_BIN=str(self.bin / 'uwsm'),
             CLAUDE_DESKTOP_BIN=str(self.bin / 'desktop'), CLAUDE_DESKTOP_RUNTIME=str(self.bin / 'desktop'),
             CHATGPT_BIN=str(self.bin / 'desktop'), CHATGPT_RUNTIME=str(self.bin / 'desktop'),
+            ANTIGRAVITY_BIN=str(self.bin / 'desktop'), ANTIGRAVITY_RUNTIME=str(self.bin / 'desktop'),
             TEST_LOG=str(self.log), TEST_CLIENTS=str(self.clients), TEST_VISIBLE='false',
             TEST_CLASS='com.anthropic.Claude', TEST_WORKSPACE='claude')
         self.script('desktop', 'exit 0')
+        self.script('agy', 'exit 0')
         self.script('claude', 'exit 0')
         self.script('codex', 'exit 0')
         self.script('desktop-notify', 'printf "notify:%s\\n" "$*" >> "$TEST_LOG"')
@@ -74,6 +77,11 @@ fi''')
         self.assertTrue((path.parent / '.ai-provider.lock').exists())
         self.provider('set', 'codex')
         self.assertEqual(self.provider(), 'codex')
+        self.assertEqual(self.provider('list').splitlines(), ['antigravity', 'claude', 'codex'])
+        self.assertEqual(self.provider('cycle'), 'antigravity')
+        self.assertEqual(self.provider('label'), 'Antigravity')
+        self.assertEqual(self.provider('cli'), 'agy')
+        self.assertEqual(self.provider('cycle'), 'claude')
 
     def test_startup_does_not_wait_for_desktop_process_exit(self):
         release = self.home / 'release'
@@ -119,6 +127,61 @@ fi''')
     def test_missing_desktop_background_does_not_launch_cli(self):
         result = self.run_app('--background', CLAUDE_DESKTOP_RUNTIME=str(self.home / 'missing'))
         self.assertEqual(result, '')
+
+    def test_antigravity_passes_directory_and_cli_mode_uses_zellij_ai_layout(self):
+        repo = self.home / 'Project'
+        repo.mkdir()
+        result = self.run_app('--provider', 'antigravity', '--directory', str(repo),
+                              TEST_CLASS='antigravity', TEST_WORKSPACE='antigravity')
+        self.assertIn(f'launch:app -- {self.bin / "desktop"} {repo}', result)
+
+        # Even when an Antigravity window already exists, --directory opens the target folder.
+        self.log.write_text('')
+        repo2 = self.home / 'ProjectTwo'
+        repo2.mkdir()
+        self.clients.write_text(json.dumps([{'class': 'antigravity', 'workspace': {'name': '3'}}]))
+        result2 = self.run_app('--provider', 'antigravity', '--directory', str(repo2),
+                               TEST_CLASS='antigravity', TEST_WORKSPACE='antigravity')
+        self.assertIn(f'launch:app -- {self.bin / "desktop"} {repo2}', result2)
+
+        self.log.write_text('')
+        layouts = self.home / '.config/zellij/layouts'
+        layouts.mkdir(parents=True)
+        (layouts / 'ai.kdl').write_text('layout {}\n')
+        self.script('zellij', 'exit 0')
+        cli_result = self.run_app('--provider', 'antigravity', '--cli', '--directory', str(repo))
+        self.assertIn('zellij attach --create ai_antigravity_', cli_result)
+        self.assertIn('--default-shell agy --default-layout ai', cli_result)
+
+    def test_ai_hub_status_emits_secret_free_json(self):
+        cfg = self.home / '.config/codexbar/config.json'
+        cfg.parent.mkdir(parents=True)
+        cfg.write_text(json.dumps({
+            'providers': [
+                {'id': 'antigravity', 'enabled': True},
+                {'id': 'codex', 'enabled': True},
+                {'id': 'claude', 'enabled': False},
+            ]
+        }))
+        self.script('codexbar', '''if [[ "$*" == *"--provider all"* ]]; then exit 99; fi
+if [[ "$*" == *"--provider antigravity"* ]]; then
+  printf '[{"provider":"antigravity","usage":{"identity":{"accountEmail":"secret@example.com"},"primary":{"usedPercent":40,"windowMinutes":10080,"resetsAt":"2099-01-01T00:00:00Z"}}}]'
+elif [[ "$*" == *"--provider codex"* ]]; then
+  printf '[{"provider":"codex","usage":{"primary":{"usedPercent":25,"windowMinutes":300,"resetDescription":"2h"}}}]'
+fi''')
+        self.provider('set', 'antigravity')
+        proc = subprocess.run([str(HUB_STATUS)], env=dict(self.env, CODEXBAR_CONFIG=str(cfg),
+                              CODEXBAR_BIN=str(self.bin / 'codexbar')), capture_output=True, text=True, check=True)
+        self.assertNotIn('secret@example.com', proc.stdout)
+        data = json.loads(proc.stdout)
+        self.assertEqual(data['active'], 'antigravity')
+        self.assertEqual(data['short'], 'AGY')
+        by_id = {row['id']: row for row in data['providers']}
+        self.assertEqual(by_id['antigravity']['remaining'], 60)
+        self.assertEqual(by_id['antigravity']['window'], '7d')
+        self.assertEqual(by_id['codex']['remaining'], 75)
+        self.assertEqual(by_id['codex']['window'], '5h')
+        self.assertFalse(by_id['claude']['enabled'])
 
 
 if __name__ == '__main__':

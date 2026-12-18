@@ -41,6 +41,10 @@ bind(hyper .. " + period", hl.dsp.layout("move +col"),
     "Move one column right in the scrolling layout")
 bind(hyper .. " + semicolon", hl.dsp.layout("colresize +conf"),
     "Toggle scrolling column width")
+bind(hyper .. " + slash", hl.dsp.layout("fit visible"),
+    "Fit visible scrolling columns")
+bind(hyper .. " + backslash", hl.dsp.layout("promote"),
+    "Promote window to new scrolling column")
 bind(hyper .. " + F", hl.dsp.window.fullscreen({ mode = "fullscreen" }),
     "Toggle fullscreen")
 
@@ -77,6 +81,8 @@ bind(hyper .. " + E", hl.dsp.exec_cmd(launch .. FILE_MANAGER), "Open Dolphin")
 bind(hyper .. " + Y", hl.dsp.exec_cmd(launch .. TERMINAL .. " -e fish -ic y"),
     "Open Yazi in Ghostty")
 bind(hyper .. " + W", hl.dsp.exec_cmd("hypr-ai"), "Focus or open selected AI")
+bind(hyper .. " + Tab", hl.dsp.exec_cmd(noctalia .. "panel-open launcher /ai"),
+    "Open AI hub launcher")
 bind(hyper .. " + M", hl.dsp.exec_cmd("hypr-youtube-music"), "Focus or open YouTube Music")
 bind(hyper .. " + S", hl.dsp.exec_cmd("hypr-stremio"), "Focus or open Stremio")
 bind(alt .. " + Space", hl.dsp.exec_cmd(noctalia .. "panel-toggle launcher"), "Open launcher")

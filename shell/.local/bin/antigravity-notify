@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -u
+# Discard stdin payload so prompts, transcripts and IDs are never logged or retained.
+cat >/dev/null 2>&1 || true
+if [[ -x "${HOME}/.local/bin/desktop-notify" ]]; then
+	"${HOME}/.local/bin/desktop-notify" 'Antigravity' 'Turno completado' >/dev/null 2>&1 || true
+elif command -v desktop-notify >/dev/null 2>&1; then
+	desktop-notify 'Antigravity' 'Turno completado' >/dev/null 2>&1 || true
+fi
+printf '%s\n' '{"decision":"stop"}'
+exit 0

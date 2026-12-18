@@ -93,7 +93,7 @@ legacy_project_token_for_selection() {
 	local selection=$1 token
 	[[ "$selection" == *$'\t'* ]] || return 1
 	token=${selection%%$'\t'*}
-	[[ "$token" =~ ^(session|ai|claude|codex|chatgpt|term|nvim|tasks|preview)_[[:alnum:]_-]+_[0-9a-f]{12}$ ]] || return 1
+	[[ "$token" =~ ^(session|ai|antigravity|claude|codex|chatgpt|aicli|term|nvim|tasks|preview)_[[:alnum:]_-]+_[0-9a-f]{12}$ ]] || return 1
 	printf '%s' "$token"
 }
 
@@ -109,8 +109,10 @@ project_records() {
 		fi
 		action_context=$context
 		emit_record "$(project_token session "$path")" 'Selected AI session and terminal' "$action_context"
+		emit_record "$(project_token antigravity "$path")" 'Open Antigravity and terminal' "$action_context"
 		emit_record "$(project_token claude "$path")" 'Open Claude and terminal' "$action_context"
 		emit_record "$(project_token codex "$path")" 'Open Codex and terminal' "$action_context"
+		emit_record "$(project_token aicli "$path")" 'Open AI CLI session' "$action_context"
 		emit_record "$(project_token term "$path")" 'Open terminal' "$action_context"
 		emit_record "$(project_token nvim "$path")" 'Open in Nvim' "$action_context"
 		local script_dir
@@ -133,7 +135,7 @@ find_project() {
 	local selection=$1 action path
 	action=${selection%%_*}
 	case "$action" in
-	session | ai | claude | codex | chatgpt | term | nvim | tasks | preview) ;;
+	session | ai | antigravity | claude | codex | chatgpt | aicli | term | nvim | tasks | preview) ;;
 	*) return 1 ;;
 	esac
 	while IFS= read -r -d '' path; do
@@ -246,6 +248,9 @@ format_keybinding_key() {
 	comma) printf '%s' ',' ;;
 	period) printf '%s' '.' ;;
 	semicolon) printf '%s' ';' ;;
+	Tab) printf '%s' 'Tab' ;;
+	slash) printf '%s' '/' ;;
+	backslash) printf '%s' 'Backslash' ;;
 	'mouse:272') printf '%s' 'Mouse 1' ;;
 	'mouse:273') printf '%s' 'Mouse 2' ;;
 	*) printf '%s' "$1" ;;
@@ -281,11 +286,13 @@ keybinding_category() {
 	*workspace* | *scratchpad*) printf '%s' workspaces ;;
 	'Move focus '* | 'Move window '* | 'Resize window '* | 'Close active window' | \
 		'Maximize active window' | 'Toggle floating window' | 'Toggle split direction' | \
-		'Move one column '* | 'Toggle scrolling column width' | 'Toggle fullscreen' | \
+		'Move one column '* | 'Toggle scrolling column width' | 'Fit visible scrolling columns' | \
+		'Promote window to new scrolling column' | 'Toggle fullscreen' | \
 		'Toggle window group' | 'Focus next window in group' | 'Focus previous window in group' | \
 		'Open Noctalia window switcher' | 'Drag window' | 'Resize window') printf '%s' windows ;;
 	'Open Ghostty' | 'Open Brave' | 'Open Dolphin' | 'Open Yazi in Ghostty' | \
-		'Focus or open ChatGPT' | 'Focus or open selected AI' | 'Focus or open YouTube Music' | 'Focus or open Stremio' | \
+		'Focus or open ChatGPT' | 'Focus or open selected AI' | 'Open AI hub launcher' | \
+		'Focus or open YouTube Music' | 'Focus or open Spotify' | 'Focus or open Stremio' | \
 		'Focus or open Steam' | 'Open launcher' | 'Open launcher commands' | \
 		'Open launcher projects' | 'Open launcher media' | 'Open 1Password') printf '%s' apps ;;
 	*volume* | 'Mute audio' | 'Mute microphone' | 'Play or pause' | 'Next track' | \
@@ -364,15 +371,45 @@ share_records() {
 }
 list_share() { share_records | render_records; }
 
+ai_records() {
+	local active provider label suffix
+	active=$(ai-provider get 2>/dev/null || printf '%s' claude)
+	emit_record open_antigravity 'Open Antigravity' 'Focus or open Antigravity IDE'
+	emit_record open_claude 'Open Claude' 'Focus or open Claude Desktop or CLI'
+	emit_record open_codex 'Open Codex' 'Focus or open Codex Desktop or CLI'
+	emit_record open_agentview 'Antigravity Agent View' 'Inspect all Antigravity agent conversations'
+	emit_record open_ai_cli 'Open active AI CLI' 'Launch active AI CLI in Ghostty + Zellij'
+	emit_record open_ai_hub 'Open AI Hub panel' 'Show quotas and switcher in Noctalia'
+	for provider in antigravity claude codex; do
+		suffix=''
+		case "$provider" in
+		antigravity) label='Antigravity' ;;
+		claude) label='Claude' ;;
+		codex) label='Codex' ;;
+		esac
+		[[ "$provider" == "$active" ]] && suffix=' (active)'
+		emit_record "set_$provider" "Default AI — $label" "Set Hyper+W and capture target$suffix"
+	done
+	emit_record web_gemini 'Gemini (Brave app)' 'Open Gemini web app in Brave'
+	emit_record web_chatgpt 'ChatGPT (Brave app)' 'Open ChatGPT web app in Brave'
+}
+list_ai() { ai_records | render_records; }
+
 command_records() {
+	emit_record ai_antigravity_default 'IA predeterminada — Antigravity' 'Cambiar preferencia; conservar sesiones'
 	emit_record ai_claude_default 'IA predeterminada — Claude' 'Cambiar preferencia; conservar sesiones'
 	emit_record ai_codex_default 'IA predeterminada — Codex' 'Cambiar preferencia; conservar sesiones'
+	emit_record ai_antigravity_open 'Abrir Antigravity' 'Antigravity Desktop o agy CLI'
 	emit_record ai_claude_open 'Abrir Claude' 'Claude Desktop o su CLI'
 	emit_record ai_codex_open 'Abrir Codex' 'Codex Desktop o su CLI'
+	emit_record ai_agentview 'Antigravity Agent View' 'Open agy agentview in Ghostty'
 	emit_record doctor_host 'Audit this computer' 'Check configuration and current host state'
 	emit_record system_monitor 'System monitor' 'Open btop in Ghostty'
 	emit_record noctalia_settings 'Noctalia settings' 'Open shell configuration'
+	emit_record noctalia_annotate 'Annotate screen (Noctalia)' 'Draw directly over running apps'
 	emit_record capture_context 'Capture context' 'Capture, annotate, and prepare context for selected AI'
+	emit_record ai_diagnose_context 'Diagnose last capture (agy plan)' 'Inspect latest capture in read-only sandbox plan mode'
+	emit_record ai_diagnose_crash 'Diagnose last crash (agy plan)' 'Inspect latest coredump summary in read-only sandbox plan mode'
 	emit_record capture_qr 'Read QR code' 'Scan a QR code from the screen'
 	emit_record bug_capsule 'Create bug capsule' 'Collect a screenshot, OCR, and replay locally'
 	emit_record media_convert 'Convert media' 'Convert an image or video'
@@ -417,6 +454,7 @@ run_project() {
 	case "$action" in
 	session) session_action=resume ;;
 	term) session_action=terminal ;;
+	aicli) session_action=ai-cli ;;
 	*) session_action=$action ;;
 	esac
 	script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -549,14 +587,51 @@ open_noctalia_timer() {
 	return 1
 }
 
+open_agentview() {
+	command -v agy >/dev/null 2>&1 || {
+		notify_error 'Antigravity CLI (agy) is not installed.'
+		return 127
+	}
+	exec uwsm app -- ghostty -e agy agentview
+}
+
+set_default_ai() {
+	local target=$1 label
+	ai-provider set "$target" >/dev/null
+	label=$(ai-provider label "$target" 2>/dev/null || printf '%s' "$target")
+	if command -v desktop-notify >/dev/null 2>&1; then
+		desktop-notify IA "Proveedor predeterminado: $label" || true
+	fi
+}
+
+run_ai() {
+	local id
+	id=$(record_id_for_selection "$1" ai_records) || return 2
+	case "$id" in
+	open_antigravity) exec hypr-ai --provider antigravity --focus ;;
+	open_claude) exec hypr-ai --provider claude --focus ;;
+	open_codex) exec hypr-ai --provider codex --focus ;;
+	open_agentview) open_agentview ;;
+	open_ai_cli) exec hypr-ai --cli ;;
+	open_ai_hub) exec noctalia msg panel-toggle noctalia/ai-hub:panel ;;
+	set_antigravity | set_claude | set_codex) set_default_ai "${id#set_}" ;;
+	web_gemini) exec uwsm app -- /usr/bin/brave --app='https://gemini.google.com/' ;;
+	web_chatgpt) exec uwsm app -- /usr/bin/brave --app='https://chatgpt.com/' ;;
+	*) return 2 ;;
+	esac
+}
+
 run_command() {
 	local dotfiles_root id
 	id=$(record_id_for_selection "$1" command_records) || return 2
 	case "$id" in
-	ai_claude_default) exec ai-provider set claude ;;
-	ai_codex_default) exec ai-provider set codex ;;
+	ai_antigravity_default) set_default_ai antigravity ;;
+	ai_claude_default) set_default_ai claude ;;
+	ai_codex_default) set_default_ai codex ;;
+	ai_antigravity_open) exec hypr-ai --provider antigravity --focus ;;
 	ai_claude_open) exec hypr-ai --provider claude --focus ;;
 	ai_codex_open) exec hypr-ai --provider codex --focus ;;
+	ai_agentview) open_agentview ;;
 	doctor_host)
 		dotfiles_root="$(readlink -f -- "$HOME/.dotfiles" 2>/dev/null || true)"
 		[[ -d "$dotfiles_root" ]] || return 1
@@ -568,7 +643,28 @@ run_command() {
 		;;
 	system_monitor) exec uwsm app -- ghostty -e btop ;;
 	noctalia_settings) exec noctalia msg settings-open ;;
+	noctalia_annotate) exec noctalia msg annotate ;;
 	capture_context) exec capture-context --focus ai ;;
+	ai_diagnose_context | ai_diagnose_crash)
+		local state_root=${XDG_STATE_HOME:-$HOME/.local/state} target label
+		if [[ "$id" == ai_diagnose_context ]]; then
+			target="$state_root/desktop-context/latest.md"
+			label='capture'
+		else
+			target="$state_root/crash-context/latest.md"
+			label='crash'
+		fi
+		[[ -s "$target" ]] || {
+			notify_error "No saved $label context found yet."
+			return 1
+		}
+		command -v agy >/dev/null 2>&1 || {
+			notify_error 'Antigravity CLI (agy) is not installed.'
+			return 127
+		}
+		exec uwsm app -- ghostty -e agy -i --mode plan --sandbox \
+			"Analiza este archivo local de contexto y propone diagnostico sin editar archivos: $target"
+		;;
 	capture_qr) exec capture-qr ;;
 	bug_capsule) exec bug-capsule ;;
 	media_convert) exec media-convert ;;
@@ -633,8 +729,10 @@ list:keybindings-all) list_keybindings all ;;
 list:ports) list_ports ;;
 list:crashes) list_crashes ;;
 list:share) list_share ;;
+list:ai) list_ai ;;
 list:commands) list_commands ;;
 run:projects | run:project-actions) [[ -n "$selection" ]] && run_project "$selection" "$category" ;;
+run:ai) [[ -n "$selection" ]] && run_ai "$selection" ;;
 run:ssh) [[ -n "$selection" ]] && run_ssh "$selection" ;;
 run:media) [[ -n "$selection" ]] && run_media "$selection" ;;
 run:typing) [[ -n "$selection" ]] && run_typing "$selection" ;;

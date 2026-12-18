@@ -588,7 +588,10 @@ class AISyncTest(unittest.TestCase):
         (self.home / ".gemini/config/mcp_config.json").write_text("", encoding="utf-8")
         app_config = {"plugins": {"swarm": {"enabled": True}}, "userSettings": {"remoteControlHostname": "pc-1"}}
         self.json_write(".gemini/config/config.json", app_config)
-        self.json_write(".gemini/config/hooks.json", {"custom-plugin": {"Stop": [{"command": "echo ok"}]}})
+        self.json_write(".gemini/config/hooks.json", {
+            "custom-plugin": {"Stop": [{"command": "echo ok"}]},
+            "notify": {"Stop": [{"type": "command", "command": "custom-notify"}]},
+        })
         self.json_write(".gemini/antigravity-cli/settings.json", {
             "model": "Orchestrator (Neon)",
             "trustedWorkspaces": ["/repo"],
@@ -609,6 +612,7 @@ class AISyncTest(unittest.TestCase):
         self.assertEqual(sync.read_json(self.home / ".gemini/config/config.json"), app_config)
         hooks = sync.read_json(self.home / ".gemini/config/hooks.json")
         self.assertIn("custom-plugin", hooks)
+        self.assertEqual(hooks["notify"], {"Stop": [{"type": "command", "command": "custom-notify"}]})
         self.assertTrue(hooks["project-gate"]["SessionStart"][0]["command"].endswith(" session-start"))
         matcher = re.compile(hooks["ai-guard"]["PreToolUse"][0]["matcher"])
         for tool in ("run_command", "read_file", "view_file", "write_file", "edit_file",
@@ -641,7 +645,8 @@ class AISyncTest(unittest.TestCase):
         self.assertFalse((self.home / ".gemini/config/AGENTS.md").exists())
         self.assertEqual((self.home / ".gemini/config/mcp_config.json").read_text(encoding="utf-8"), "")
         self.assertEqual(sync.read_json(self.home / ".gemini/config/hooks.json"),
-                         {"custom-plugin": {"Stop": [{"command": "echo ok"}]}})
+                         {"custom-plugin": {"Stop": [{"command": "echo ok"}]},
+                          "notify": {"Stop": [{"type": "command", "command": "custom-notify"}]}})
 
     def test_antigravity_retires_managed_verify_and_keeps_user_defaults(self):
         # Simulate a prior Windows deployment that still owned `.gemini/config/skills/verify`.
@@ -724,6 +729,7 @@ class AISyncTest(unittest.TestCase):
         self.assertTrue((self.home / ".gemini/config/skills/cachyos-host-audit").is_symlink())
         hooks = sync.read_json(self.home / ".gemini/config/hooks.json")
         self.assertTrue(hooks["ai-guard"]["PreToolUse"][0]["hooks"][0]["command"].startswith("python3 "))
+        self.assertEqual(hooks["notify"]["Stop"][0]["command"], "antigravity-notify")
         cli = sync.read_json(self.home / ".gemini/antigravity-cli/settings.json")
         self.assertFalse(any("AppData/Roaming/GitHub CLI" in r for r in cli["permissions"]["deny"]))
         self.assertEqual(self.build("linux", "antigravity").operations, [])

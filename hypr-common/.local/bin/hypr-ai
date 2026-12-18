@@ -7,18 +7,22 @@ uwsm_bin=${UWSM_BIN:-uwsm}
 provider="$("$resolver" get)"
 focus_only=false
 background=false
+cli_only=false
 directory=$PWD
+directory_set=false
 while (($#)); do
 	case "$1" in
 	--provider) provider=${2:?}; shift 2 ;;
 	--focus) focus_only=true; shift ;;
 	--background) background=true; shift ;;
-	--directory) directory=${2:?}; shift 2 ;;
+	--cli) cli_only=true; shift ;;
+	--directory) directory=${2:?}; directory_set=true; shift 2 ;;
 	--) shift; break ;;
 	*) break ;;
 	esac
 done
 case "$provider" in
+antigravity) desktop=${ANTIGRAVITY_BIN:-antigravity}; runtime=${ANTIGRAVITY_RUNTIME:-/usr/bin/antigravity} ;;
 claude) desktop=${CLAUDE_DESKTOP_BIN:-claude-desktop}; runtime=${CLAUDE_DESKTOP_RUNTIME:-$desktop} ;;
 codex) desktop=${CHATGPT_BIN:-$script_dir/codex-desktop}; runtime=${CHATGPT_RUNTIME:-/usr/bin/codex-desktop} ;;
 *) printf 'Proveedor inválido: %s\n' "$provider" >&2; exit 2 ;;
@@ -26,11 +30,31 @@ esac
 class="$("$resolver" class "$provider")"
 workspace_name="$("$resolver" workspace "$provider")"
 # Only the fixed resolver supplies these strings; never interpolate user input in Lua.
-[[ "$class" == com.anthropic.Claude || "$class" == codex-desktop ]] || exit 2
-[[ "$workspace_name" == claude || "$workspace_name" == chatgpt ]] || exit 2
+[[ "$class" == antigravity || "$class" == com.anthropic.Claude || "$class" == codex-desktop ]] || exit 2
+[[ "$workspace_name" == antigravity || "$workspace_name" == claude || "$workspace_name" == chatgpt ]] || exit 2
 focus_expression="hl.dispatch(hl.dsp.focus({ window = \"class:^${class//./\\.}$\" }))"
 # Lua needs a second escape for the literal dots in its regex string.
 focus_expression=${focus_expression//\\./\\\\.}
+
+launch_cli() {
+	local cli digest layout_path
+	local -a zellij_opts=()
+	cli="$("$resolver" cli "$provider")"
+	command -v "$cli" >/dev/null 2>&1 || {
+		desktop-notify IA "$provider no está instalado (Desktop ni CLI)." || true
+		exit 127
+	}
+	if command -v zellij >/dev/null 2>&1; then
+		digest="$(printf '%s' "$directory" | sha256sum | cut -c1-12)"
+		layout_path="${XDG_CONFIG_HOME:-$HOME/.config}/zellij/layouts/ai.kdl"
+		zellij_opts=(--default-cwd "$directory" --default-shell "$cli")
+		[[ -f "$layout_path" ]] && zellij_opts+=(--default-layout ai)
+		exec "$uwsm_bin" app -- ghostty --working-directory="$directory" -e \
+			zellij attach --create "ai_${provider}_$digest" options "${zellij_opts[@]}" 9>&-
+	fi
+	exec "$uwsm_bin" app -- ghostty --working-directory="$directory" -e "$cli" 9>&-
+}
+
 show_window() {
 	local workspace
 	workspace=$("$hyprctl_bin" clients -j | jq -r --arg class "$class" \
@@ -48,31 +72,45 @@ show_window() {
 		"$hyprctl_bin" eval "$focus_expression"
 	fi
 }
-if show_window; then exit 0; else status=$?; fi
-[[ $status == 1 ]] || exit "$status"
+
+if "$cli_only"; then
+	"$background" && exit 0
+	launch_cli
+fi
+if [[ "$provider" == antigravity ]] && "$directory_set" && ! "$background" &&
+	command -v "$desktop" >/dev/null 2>&1 && command -v "$runtime" >/dev/null 2>&1; then
+	# Antigravity opens new project folders via CLI argument even when already running.
+	:
+elif show_window; then
+	exit 0
+else
+	status=$?
+	[[ $status == 1 ]] || exit "$status"
+fi
 # Serialize startup requests; a second request can focus after the first finishes.
 lock_root=${XDG_RUNTIME_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles}
 mkdir -p -- "$lock_root"
 exec 9>"$lock_root/dotfiles-ai-$provider.lock"
 flock -w 20 9 || exit 1
-if show_window; then exit 0; else status=$?; fi
-[[ $status == 1 ]] || exit "$status"
+if [[ "$provider" == antigravity ]] && "$directory_set" && ! "$background" &&
+	command -v "$desktop" >/dev/null 2>&1 && command -v "$runtime" >/dev/null 2>&1; then
+	:
+elif show_window; then
+	exit 0
+else
+	status=$?
+	[[ $status == 1 ]] || exit "$status"
+fi
 if ! command -v "$desktop" >/dev/null 2>&1 || ! command -v "$runtime" >/dev/null 2>&1; then
 	"$background" && exit 0
-	cli="$("$resolver" cli "$provider")"
-	command -v "$cli" >/dev/null 2>&1 || {
-		desktop-notify IA "$provider no está instalado (Desktop ni CLI)." || true
-		exit 127
-	}
 	desktop-notify IA "Desktop no disponible. Abriendo $provider CLI." || true
-	if command -v zellij >/dev/null 2>&1; then
-		digest="$(printf '%s' "$directory" | sha256sum | cut -c1-12)"
-		exec "$uwsm_bin" app -- ghostty --working-directory="$directory" -e \
-			zellij attach --create "ai_${provider}_$digest" options --default-cwd "$directory" --default-shell "$cli" 9>&-
-	fi
-	exec "$uwsm_bin" app -- ghostty --working-directory="$directory" -e "$cli" 9>&-
+	launch_cli
 fi
-"$uwsm_bin" app -- "$desktop" "$@" 9>&- >/dev/null 2>&1 &
+if [[ "$provider" == antigravity ]] && "$directory_set"; then
+	"$uwsm_bin" app -- "$desktop" "$directory" "$@" 9>&- >/dev/null 2>&1 &
+else
+	"$uwsm_bin" app -- "$desktop" "$@" 9>&- >/dev/null 2>&1 &
+fi
 for _ in {1..100}; do
 	if show_window; then exit 0; else status=$?; fi
 	[[ $status == 1 ]] || exit "$status"

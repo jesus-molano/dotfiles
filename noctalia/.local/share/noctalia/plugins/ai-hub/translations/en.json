@@ -1,0 +1,8 @@
+{
+  "settings": {
+    "refresh_interval": {
+      "label": "Refresh interval (seconds)",
+      "description": "How often AI Hub refreshes provider state and quotas"
+    }
+  }
+}

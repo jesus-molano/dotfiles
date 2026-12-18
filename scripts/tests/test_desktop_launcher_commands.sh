@@ -9,7 +9,7 @@ trap 'rm -rf -- "$test_root"' EXIT
 mkdir -p "$test_root/bin"
 
 for command in capture-context capture-qr bug-capsule media-convert local-dictation \
-	desktop-focus-mode direct-scanout-toggle hypr-window-width; do
+	desktop-focus-mode direct-scanout-toggle hypr-window-width hypr-ai ai-provider desktop-notify uwsm; do
 	cat >"$test_root/bin/$command" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -76,6 +76,9 @@ cat <<'JSON'
   {"has_description":true,"modmask":64,"key":"Space","description":"Toggle English and Spanish keyboard"},
   {"has_description":true,"modmask":0,"key":"Print","description":"Capture a region"},
   {"has_description":true,"modmask":77,"key":"W","description":"Focus or open selected AI"},
+  {"has_description":true,"modmask":77,"key":"Tab","description":"Open AI hub launcher"},
+  {"has_description":true,"modmask":77,"key":"slash","description":"Fit visible scrolling columns"},
+  {"has_description":true,"modmask":77,"key":"backslash","description":"Promote window to new scrolling column"},
   {"has_description":true,"modmask":77,"key":"P","description":"Capture a region and prepare context for selected AI"},
   {"has_description":false,"modmask":4,"key":"X","description":"Do not show"}
 ]
@@ -191,11 +194,11 @@ grep -Fxq $'Alt + H\tMove focus left' <<<"$keybindings"
 grep -Fxq $'Super + Space\tToggle English and Spanish keyboard' <<<"$keybindings"
 grep -Fxq $'Print\tCapture a region' <<<"$keybindings"
 [[ $keybindings != *'Do not show'* ]]
-[[ $(PATH="$test_root/bin:$PATH" "$launcher" list keybindings-windows) == $'Alt + H\tMove focus left' ]]
+[[ $(PATH="$test_root/bin:$PATH" "$launcher" list keybindings-windows) == $'Alt + H\tMove focus left\nHyper + /\tFit visible scrolling columns\nHyper + Backslash\tPromote window to new scrolling column' ]]
 media_keys=$(PATH="$test_root/bin:$PATH" "$launcher" list keybindings-media)
 grep -Fxq $'Print\tCapture a region' <<<"$media_keys"
 grep -Fxq $'Hyper + P\tCapture a region and prepare context for selected AI' <<<"$media_keys"
-[[ $(PATH="$test_root/bin:$PATH" "$launcher" list keybindings-apps) == $'Hyper + W\tFocus or open selected AI' ]]
+[[ $(PATH="$test_root/bin:$PATH" "$launcher" list keybindings-apps) == $'Hyper + W\tFocus or open selected AI\nHyper + Tab\tOpen AI hub launcher' ]]
 system_keys=$(PATH="$test_root/bin:$PATH" "$launcher" list keybindings-system)
 grep -Fxq $'Hyper + 7\tToggle keybindings panel' <<<"$system_keys"
 grep -Fxq $'Super + Space\tToggle English and Spanish keyboard' <<<"$system_keys"
@@ -211,6 +214,20 @@ PATH="$test_root/bin:$PATH" TEST_LOG="$log" "$launcher" run appearance "$appeara
 PATH="$test_root/bin:$PATH" TEST_LOG="$log" "$launcher" run ports "$(tail -n 1 <<<"$ports")"
 PATH="$test_root/bin:$PATH" TEST_LOG="$log" "$launcher" run crashes "$crashes"
 [[ $(<"$log") == $'appearance-switch\tapply atlas\ndev-ports\topen port_5174_pid_42_addr_::1\ncrash-context\tselect 4242-12-34' ]]
+
+ai_entries=$(PATH="$test_root/bin:$PATH" "$launcher" list ai)
+grep -q '^Open Antigravity'$'\t' <<<"$ai_entries"
+grep -q '^Antigravity Agent View'$'\t' <<<"$ai_entries"
+grep -q '^Default AI — Antigravity'$'\t' <<<"$ai_entries"
+: >"$log"
+PATH="$test_root/bin:$PATH" TEST_LOG="$log" "$launcher" run ai "$(grep '^Open Antigravity'$'\t' <<<"$ai_entries")"
+PATH="$test_root/bin:$PATH" TEST_LOG="$log" "$launcher" run ai "$(grep '^Default AI — Antigravity'$'\t' <<<"$ai_entries")"
+grep -Fxq $'hypr-ai\t--provider antigravity --focus' "$log"
+grep -Fxq $'ai-provider\tset antigravity' "$log"
+
+: >"$log"
+PATH="$test_root/bin:$PATH" TEST_LOG="$log" "$launcher" run commands "$(grep '^Annotate screen (Noctalia)'$'\t' <<<"$commands")"
+grep -Fxq $'noctalia\tmsg annotate' "$log"
 
 python3 - "$repo_root" <<'PY'
 from pathlib import Path
@@ -233,6 +250,7 @@ expected = {
     "crashes": ("Recent crashes", "bug", 'desktop-launcher run crashes "{selection}"'),
     "share": ("Share", "share-2", 'desktop-launcher run share "{selection}"'),
     "commands": ("Commands", "terminal-2", 'desktop-launcher run commands "{selection}"'),
+    "ai": ("AI Hub", "sparkles", 'desktop-launcher run ai "{selection}"'),
 }
 for name, (label, glyph, command) in expected.items():
     assert entries[name]["label"] == label

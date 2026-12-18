@@ -76,7 +76,7 @@ local `model` choice and `trustedWorkspaces` are never modified.
 | `~/.gemini/config/AGENTS.md` | `common.md` + `antigravity.md` + `<platform>.md` | Always-on rules (~150 lines, well under Antigravity's 24 KB file cap and 20k-token rules budget). No parallel `GEMINI.md`, because Antigravity loads both cumulatively. |
 | `~/.gemini/config/skills/` | Links (Linux) or copies (Windows) of `ai/skills/`, excluding `verify` (Claude Code pre-commit skill) and `cachyos-host-audit` on Windows | Shared by App, CLI and IDE. Antigravity natively honors `disable-model-invocation: true` on user skills. |
 | `~/.gemini/config/agents/` | None *(deliberately empty)* | Avoids the subagent cold-start token multiplier and shared 20k customization-budget tax. Antigravity uses a single thread or **Orchestrator** plus skills, and falls back to the tuned built-in `research` and `browser` subagents only when isolation genuinely helps. |
-| `~/.gemini/config/hooks.json` | Named blocks `ai-guard` (`PreToolUse`, `PreInvocation`) and `project-gate` (`SessionStart`, `PostToolUse`, `PreToolUse`, `Stop`) | Foreign and plugin hooks stay untouched. Both scripts auto-detect Antigravity's camelCase protojson protocol and return `exit 0` with `{"decision": "deny"|"allow"|"continue"|"stop"}` because non-zero exits fail open in Antigravity user hooks. `ai-guard.py` fast-paths non-initial `PreInvocation` calls before importing heavy modules, and `project-gate.py session-start` advertises active `ai.*` repo config once per session. |
+| `~/.gemini/config/hooks.json` | Named blocks `ai-guard` (`PreToolUse`, `PreInvocation`), `project-gate` (`SessionStart`, `PostToolUse`, `PreToolUse`, `Stop`), and on Linux `notify` (`Stop` via `antigravity-notify`) | Foreign and plugin hooks stay untouched. Both Python scripts auto-detect Antigravity's camelCase protojson protocol and return `exit 0` with `{"decision": "deny"|"allow"|"continue"|"stop"}` because non-zero exits fail open in Antigravity user hooks. `ai-guard.py` fast-paths non-initial `PreInvocation` calls before importing heavy modules, and `project-gate.py session-start` advertises active `ai.*` repo config once per session. |
 | `~/.gemini/config/mcp_config.json` | `linear` (`https://mcp.linear.app/mcp/readonly`) | Read-only Linear endpoint; refuses a persistent `linear-write` or a conflicting `linear` URL. Install optional partner docs plugins (such as Context7 or Google Developer Knowledge) from the Antigravity Marketplace instead of hardcoding tokens. |
 | `~/.gemini/antigravity-cli/settings.json` | `$schema`, `agentMode: "auto"`, `enableTerminalSandbox: true`, `artifactReviewPolicy: "asks-for-review"`, `usageIndicators: ["context", "quota", "reset"]`, `pickerGrouping: "grouped"`, `notifications: true`, a non-owned first-deployment default (`colorScheme: "adaptive"`), and normalized absolute-path `permissions.deny` rules for credential stores and `workflow-grants` | Enables OS-level terminal sandboxing (Linux namespaces, Windows 11 24H2+ AppContainer) and live context/quota indicators while keeping local `model`, `trustedWorkspaces`, and `/config` overrides such as `colorScheme`. CLI 1.6.0 removes keys that equal its schema defaults when it saves, so an absent `agentMode` or `artifactReviewPolicy` counts as the managed value and is not written back (a different value is still a conflict), and `colorScheme` is set only on the first deployment. Governs **Antigravity CLI and ACP IDE extensions**; the **Antigravity App** uses its Global Permissions UI, native terminal sandbox, and `ai-guard.py`. Tessera `provider-consent.json` is guarded by `ai-guard.py` rather than a directory-prefix `write_file()` deny rule because Tessera writes `catalog.json` inside `~/.local/share/tessera/projects/<slug>/`. |
 
@@ -497,14 +497,18 @@ instead of being replaced. Accounts, tokens and company connections are never mi
 
 ```bash
 ai-provider get
+ai-provider set antigravity
 ai-provider set claude
 ai-provider set codex
+ai-provider cycle
 ```
 
 The preference lives in `~/.config/dotfiles/host.toml` as `[ai] provider`.
-Hyper+W, startup, Hyper+P captures and `/proj` use the same resolver. Switching
-never closes or starts sessions. If Desktop is missing, the CLI of the same
-provider opens in Ghostty/Zellij. End-of-turn notifications are generic.
+Hyper+W, Hyper+Tab (`/ai`), Noctalia `ai-hub`, Hyper+P captures and `/proj` use
+the same resolver. Switching never closes or starts sessions. If Desktop is
+missing (or `--cli` is passed), the CLI of the same provider opens in
+Ghostty/Zellij (`ai.kdl`). End-of-turn notifications (`claude-notify`,
+`codex-notify`, `antigravity-notify` on Linux) are generic.
 
 ## Updating without drift
 

@@ -22,4 +22,11 @@ expected=$'--app-name=dotfiles\n--urgency=normal\n--hint=boolean:transient:false
 # Delivery errors must not change the result of the task being reported.
 PATH="$test_root/bin:$PATH" TEST_NOTIFY_STATUS=1 "$helper" Backup Error
 grep -Fxq 'noctalia:msg notification-show Backup -- Error' "$TEST_LOG"
+# Antigravity Stop hook notifies via desktop-notify and emits {"decision":"stop"}.
+mkdir -p "$test_root/home/.local/bin"
+ln -s "$helper" "$test_root/home/.local/bin/desktop-notify"
+stop_out=$(HOME="$test_root/home" PATH="$test_root/bin:$PATH" "$repo_root/shell/.local/bin/antigravity-notify" <<<'{"prompt":"secret"}')
+[[ "$stop_out" == '{"decision":"stop"}' ]]
+grep -Fxq 'Antigravity' "$TEST_LOG"
+grep -Fxq 'Turno completado' "$TEST_LOG"
 printf '%s\n' 'PASS: avisos normales conservables en historial; fallback sin propagar errores'

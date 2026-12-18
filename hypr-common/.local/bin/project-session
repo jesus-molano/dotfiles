@@ -12,7 +12,7 @@ dry_run=false
 
 usage() {
 	printf '%s\n' \
-		'Uso: project-session [--dry-run] {resume|ai|claude|codex|chatgpt|terminal|nvim|tasks|preview|has-tasks|has-preview} RUTA' \
+		'Uso: project-session [--dry-run] {resume|ai|antigravity|claude|codex|chatgpt|ai-cli|terminal|nvim|tasks|preview|has-tasks|has-preview} RUTA' \
 		'' \
 		'Acciones:' \
 		'  resume    abre la IA seleccionada y un terminal Zellij reutilizable' \
@@ -119,8 +119,13 @@ launch_ai() {
 	local path=$1 provider=${2:-}
 	local -a arguments=(--focus --directory "$path")
 	[[ -z "$provider" ]] || arguments+=(--provider "$provider")
-	# Neither desktop has a documented local folder argument. Keep cwd in terminal.
+	# Neither desktop has a documented local folder argument except Antigravity. Keep cwd in terminal.
 	launch_detached ai "$script_dir/hypr-ai" "${arguments[@]}"
+}
+
+launch_ai_cli() {
+	local path=$1
+	launch_detached ai-cli "$script_dir/hypr-ai" --cli --directory "$path"
 }
 
 launch_nvim() {
@@ -188,8 +193,9 @@ resume)
 	launch_terminal "$path"
 	;;
 ai) launch_ai "$path"; launch_terminal "$path" ;;
-claude|codex) launch_ai "$path" "$action"; launch_terminal "$path" ;;
+antigravity | claude | codex) launch_ai "$path" "$action"; launch_terminal "$path" ;;
 chatgpt) launch_ai "$path" codex; launch_terminal "$path" ;;
+ai-cli) launch_ai_cli "$path" ;;
 terminal) launch_terminal "$path" ;;
 nvim) launch_nvim "$path" ;;
 tasks) launch_tasks "$path" ;;

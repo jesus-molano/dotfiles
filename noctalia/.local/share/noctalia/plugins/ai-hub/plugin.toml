@@ -1,0 +1,33 @@
+id = "noctalia/ai-hub"
+name = "AI Hub"
+version = "1.0.0"
+plugin_api = 20
+author = "jesus-molano"
+license = "MIT"
+dependencies = []
+tags = ["bar", "panel", "ai", "utility"]
+icon = "sparkles"
+description = "Active AI provider switcher, launcher shortcuts, and quota overview."
+
+[[setting]]
+key = "refreshIntervalSec"
+type = "int"
+label_key = "settings.refresh_interval.label"
+description_key = "settings.refresh_interval.description"
+default = 180
+min = 30
+max = 3600
+
+[[widget]]
+id = "bar"
+entry = "bar.luau"
+
+[[panel]]
+id = "panel"
+entry = "panel.luau"
+width = 380
+height = 430
+placement = "attached"
+position = "auto"
+open_near_click = true
+dismiss_on_outside_click = true

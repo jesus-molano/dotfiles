@@ -27,7 +27,7 @@ padding = 8
 widget_spacing = 4
 start = [ "workspaces", "special_workspaces", "active_window" ]
 center = [ "media" ]
-end = [ "group:resources", "screen_recorder", "privacy", "tray", "notifications", "network", "bluetooth", "volume", "brightness", "power_profile", "battery", "timer", "clock" ]
+end = [ "group:resources", "ai_hub", "screen_recorder", "privacy", "tray", "notifications", "network", "bluetooth", "volume", "brightness", "power_profile", "battery", "timer", "clock" ]
 
 [[bar.default.capsule_group]]
 id = "resources"
@@ -57,6 +57,9 @@ type = "noctalia/screen_recorder:recorder"
 [widget.timer]
 type = "noctalia/timer:bar"
 show_idle_on_horizontal = false
+
+[widget.ai_hub]
+type = "noctalia/ai-hub:bar"
 
 [shell]
 font_family = "Inter"
@@ -210,6 +213,14 @@ glyph = "terminal-2"
 global = false
 exec = "desktop-launcher run commands \"{selection}\""
 
+[shell.launcher.dmenu.entry.ai]
+command = "desktop-launcher list ai"
+label = "AI Hub"
+prefix = "ai"
+glyph = "sparkles"
+global = false
+exec = "desktop-launcher run ai \"{selection}\""
+
 [shell.panel]
 open_near_click_control_center = true
 session_placement = "floating"
@@ -344,7 +355,10 @@ enabled = true
 
 [plugins]
 auto_update = "none"
-enabled = [ "noctalia/screen_recorder", "jamesfeeder/special-workspaces", "noctalia/timer", "noctalia/notes" ]
+enabled = [ "noctalia/screen_recorder", "jamesfeeder/special-workspaces", "noctalia/timer", "noctalia/ai-hub", "noctalia/notes" ]
+
+[plugin_settings."noctalia/ai-hub"]
+refreshIntervalSec = 180
 
 [plugin_settings."noctalia/notes"]
 extension = "md"

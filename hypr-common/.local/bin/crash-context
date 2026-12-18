@@ -8,7 +8,7 @@ Uso: crash-context list [--limit N]
      crash-context select TOKEN [--limit N]
 
 Lista coredumps recientes o crea un contexto Markdown local del token elegido.
-La selección se revalida antes de copiar el resultado y enfocar ChatGPT.
+La selección se revalida antes de copiar el resultado y enfocar la IA seleccionada.
 EOF
 }
 
@@ -38,7 +38,14 @@ done
 [[ "$limit" =~ ^[1-9][0-9]*$ ]] || fail 'El límite debe ser un entero positivo.' 2
 
 coredumpctl_cmd=${CRASH_CONTEXT_COREDUMPCTL:-coredumpctl}
-chatgpt_cmd=${CRASH_CONTEXT_CHATGPT_CMD:-hypr-chatgpt}
+chatgpt_cmd=${CRASH_CONTEXT_CHATGPT_CMD:-}
+if [[ -z "$chatgpt_cmd" ]]; then
+	if command -v hypr-ai >/dev/null 2>&1; then
+		chatgpt_cmd=hypr-ai
+	else
+		chatgpt_cmd=hypr-chatgpt
+	fi
+fi
 state_dir=${CRASH_CONTEXT_STATE_DIR:-"${XDG_STATE_HOME:-$HOME/.local/state}/crash-context"}
 command -v "$coredumpctl_cmd" >/dev/null 2>&1 || fail "Falta $coredumpctl_cmd." 127
 command -v jq >/dev/null 2>&1 || fail 'Falta jq.' 127

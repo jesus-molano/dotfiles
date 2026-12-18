@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Emit compact, secret-free JSON status for the Noctalia AI Hub widget."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+PROVIDERS = (
+    ("antigravity", "Antigravity", "AGY"),
+    ("claude", "Claude", "CLD"),
+    ("codex", "Codex", "CDX"),
+)
+LABEL_BY_ID = {pid: (label, short) for pid, label, short in PROVIDERS}
+WINDOW_LABELS = {300: "5h", 1440: "24h", 10080: "7d", 43200: "30d"}
+
+
+def active_provider() -> str:
+    resolver = os.environ.get("AI_PROVIDER_BIN", "ai-provider")
+    try:
+        out = subprocess.check_output(
+            [resolver, "get"], text=True, stderr=subprocess.DEVNULL, timeout=3
+        ).strip()
+        if out in LABEL_BY_ID:
+            return out
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return "claude"
+
+
+def enabled_providers() -> dict[str, bool]:
+    cfg_env = os.environ.get("CODEXBAR_CONFIG")
+    if cfg_env:
+        cfg_path = Path(cfg_env)
+    else:
+        xdg = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+        cfg_path = xdg / "codexbar/config.json"
+    try:
+        data = json.loads(cfg_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    result: dict[str, bool] = {}
+    for item in data.get("providers", []) if isinstance(data, dict) else []:
+        if isinstance(item, dict) and isinstance(item.get("id"), str):
+            result[item["id"]] = bool(item.get("enabled"))
+    return result
+
+
+def window_label(window: dict) -> str:
+    minutes = window.get("windowMinutes")
+    if isinstance(minutes, (int, float)):
+        m = int(minutes)
+        if m in WINDOW_LABELS:
+            return WINDOW_LABELS[m]
+        if m >= 1440:
+            return f"{m // 1440}d"
+        if m >= 60:
+            return f"{m // 60}h"
+        if m > 0:
+            return f"{m}m"
+    title = window.get("title") or window.get("name") or window.get("label")
+    return str(title) if title else ""
+
+
+def relative_reset(window: dict) -> str:
+    resets_at = window.get("resetsAt")
+    if isinstance(resets_at, str) and resets_at:
+        try:
+            iso = resets_at[:-1] + "+00:00" if resets_at.endswith("Z") else resets_at
+            target = datetime.fromisoformat(iso)
+            if target.tzinfo is None:
+                target = target.replace(tzinfo=timezone.utc)
+            seconds = int((target - datetime.now(timezone.utc)).total_seconds())
+            if seconds <= 0:
+                return "now"
+            days, rem = divmod(seconds, 86400)
+            hours, rem = divmod(rem, 3600)
+            minutes = rem // 60
+            if days > 0:
+                return f"in {days}d {hours}h"
+            if hours > 0:
+                return f"in {hours}h {minutes}m" if minutes > 0 else f"in {hours}h"
+            return f"in {max(1, minutes)}m"
+        except ValueError:
+            pass
+    desc = window.get("resetDescription")
+    return str(desc) if isinstance(desc, str) else ""
+
+
+def pick_window(usage: dict) -> dict | None:
+    for key in ("primary", "secondary", "tertiary"):
+        win = usage.get(key)
+        if isinstance(win, dict) and isinstance(win.get("usedPercent"), (int, float)):
+            return win
+    extra = usage.get("extraRateWindows")
+    if isinstance(extra, list):
+        for item in extra:
+            if not isinstance(item, dict):
+                continue
+            win = item.get("window") if isinstance(item.get("window"), dict) else item
+            if isinstance(win, dict) and isinstance(win.get("usedPercent"), (int, float)):
+                return win
+    return None
+
+
+def fetch_codexbar(provider_id: str) -> dict:
+    codexbar_bin = os.environ.get("CODEXBAR_BIN", "codexbar")
+    try:
+        proc = subprocess.run(
+            [codexbar_bin, "usage", "--provider", provider_id, "--format", "json", "--json-only"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {"error": str(exc)}
+    raw = proc.stdout.strip()
+    if not raw:
+        return {"error": f"exit {proc.returncode}" if proc.returncode else "no data"}
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        return {"error": "invalid json"}
+    entry = parsed[0] if isinstance(parsed, list) and parsed else parsed
+    if not isinstance(entry, dict):
+        return {"error": "unexpected payload"}
+    err = entry.get("error")
+    if isinstance(err, dict):
+        return {"error": str(err.get("message") or err.get("kind") or "unavailable")}
+    if isinstance(err, str) and err:
+        return {"error": err}
+    usage = entry.get("usage")
+    win = pick_window(usage) if isinstance(usage, dict) else None
+    if not win:
+        return {"remaining": None, "window": "", "reset": "", "error": ""}
+    used = float(win["usedPercent"])
+    remaining = max(0, min(100, round(100.0 - used)))
+    return {
+        "remaining": remaining,
+        "window": window_label(win),
+        "reset": relative_reset(win),
+        "error": "",
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--no-quota", action="store_true", help="Skip CodexBar queries")
+    args = parser.parse_args()
+
+    active = active_provider()
+    label, short = LABEL_BY_ID[active]
+    enabled_map = enabled_providers()
+
+    rows = []
+    enabled_ids = [pid for pid, _, _ in PROVIDERS if enabled_map.get(pid, False)]
+    fetched: dict[str, dict] = {}
+    if enabled_ids and not args.no_quota:
+        with ThreadPoolExecutor(max_workers=len(enabled_ids)) as pool:
+            fetched = dict(zip(enabled_ids, pool.map(fetch_codexbar, enabled_ids)))
+
+    for pid, p_label, p_short in PROVIDERS:
+        is_enabled = enabled_map.get(pid, False)
+        row = {
+            "id": pid,
+            "label": p_label,
+            "short": p_short,
+            "enabled": is_enabled,
+            "remaining": None,
+            "window": "",
+            "reset": "",
+            "error": "",
+        }
+        if pid in fetched:
+            row.update(fetched[pid])
+        rows.append(row)
+
+    payload = {
+        "active": active,
+        "label": label,
+        "short": short,
+        "providers": rows,
+        "updatedAt": int(time.time()),
+    }
+    print(json.dumps(payload, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
