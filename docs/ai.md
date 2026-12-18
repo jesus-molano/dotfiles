@@ -23,7 +23,7 @@ Design goals, in order:
 |---|---|---|---|---|
 | Global rules | `ai/rules/common.md` + `ai/adapters/<client>.md` + `ai/adapters/<platform>.md` | `~/.claude/CLAUDE.md` (generated) | `~/.codex/AGENTS.md` (generated, versioned) | `~/.gemini/config/AGENTS.md` (generated; no parallel `GEMINI.md`) |
 | Project rules | Each repository | `CLAUDE.md` and `AGENTS.md` (`claude-md-and-agents-md`) | `AGENTS.md` | `AGENTS.md` |
-| Skills | `ai/skills/` (17 own + vendored `playwright-cli`) | `~/.claude/skills/` | `~/.agents/skills/` | `~/.gemini/config/skills/` *(excludes Claude-only `verify`, and Linux-only `cachyos-host-audit` on Windows)* |
+| Skills | `ai/skills/` (19 own + vendored `playwright-cli`) | `~/.claude/skills/` | `~/.agents/skills/` | `~/.gemini/config/skills/` *(excludes Claude-only `verify`, and Linux-only `cachyos-host-audit` on Windows)* |
 | Roles | `ai/roles/*.json` | `~/.claude/agents/*.md` | `~/.codex/agents/*.toml` | — *(uses Orchestrator + skills + built-in `research` and `browser` to avoid subagent token overhead)* |
 | Hooks | `ai/hooks/*.py` | `~/.claude/hooks/` + `settings.json` | `~/.codex/hooks/` + `hooks.json` | `~/.gemini/config/hooks/` + `hooks.json` |
 | Settings | `scripts/sync-ai.py` | managed keys in `~/.claude/settings.json` | managed keys in `~/.codex/config.toml` | managed keys in `~/.gemini/antigravity-cli/settings.json` *(App GUI `config.json` stays untouched)* |
@@ -257,13 +257,13 @@ To close the messaging path completely, deny the tool
   lines and about 910 words (measured 2026-10-01 on the Linux render, header
   included; 98 lines and about 840 words on 2026-09-29), plus about 530 words of
   descriptions for the skills the model picks on its own.
-  `scripts/check-skills.py` fails CI above 20 skills or 700 description words.
+  `scripts/check-skills.py` fails CI above 24 skills or 700 description words across model-visible skills.
 - The global rules speak to the model only. Habits for you stay here: use plan
   mode for large or ambiguous changes, `/clear` between unrelated tasks (the
   model suggests it) and `/compact <focus>` in long ones. Keep the main model
   on Opus; delegate reading instead of switching models to save tokens. Roles
   and their models are listed in [Roles](#roles), not in the rules.
-- User skills (`codebase-design`, `domain-modeling`, `to-tickets`) are hidden
+- User skills (`codebase-design`, `domain-modeling`, `to-tickets`, `ui-craft`) are hidden
   from the model until you type `/name`. Named skills
   (`test-driven-development`, `verify`, `verify-web-change`) show only their
   name, so `engineering-flow` and Claude Code can still route to them at almost
@@ -287,8 +287,8 @@ To close the messaging path completely, deny the tool
   reviewer for medium ones, specialists only when the domain justifies them,
   at most two passes.
 - Tessera lookups read a compact index and a few cards, never a whole catalog.
-- The status line shows context and plan use. `/skill-doctor` shows the cost
-  and use of each skill.
+- The status line shows context and plan use. `/usage`, `/skill-doctor` and
+  `/context` show the token cost and use of each skill, subagent and rule.
 
 ## Skills
 
@@ -309,10 +309,11 @@ To close the messaging path completely, deny the tool
 | `tessera` | automatic | Project reuse catalog lookup and maintenance. |
 | `test-driven-development` | named | RED-GREEN for isolatable behavior. |
 | `verify` | named | Claude Code runs a skill with this name before each commit, except docs-only and tests-only commits ([changelog 2.1.286](https://code.claude.com/docs/en/changelog)). It loads `verification-before-completion`. |
-| `verify-web-change` | named | Focused web verification checklist. |
+| `verify-web-change` | named | Focused web verification, high-on-sight blockers and `dom-probe.js`. |
 | `codebase-design` | `/name` | Module boundaries and contracts. |
 | `domain-modeling` | `/name` | Business concepts and invariants. |
 | `to-tickets` | `/name` | Split an approved spec into tickets. |
+| `ui-craft` | `/name` | Distinctive UI design and UX/visual polish (web and mobile). |
 
 The invocation policy lives in `scripts/ai_sources.py` and drives the Codex
 `agents/openai.yaml` check, the Claude `skillOverrides` and the
@@ -517,8 +518,8 @@ Ghostty/Zellij (`ai.kdl`). End-of-turn notifications (`claude-notify`,
 3. Edit `ai/`, run `python3 scripts/render-ai.py`, the tests, `just lint`,
    `just check`, `just plan` and `just ai-plan`.
 4. Apply, run `just ai-check` and open a new session of each client.
-5. Once a month run `/skill-doctor` and `/context` in Claude to spot skills or
-   rules that cost context without being used.
+5. Once a month run `/usage`, `/skill-doctor` and `/context` in Claude to spot
+   skills or rules that cost context without being used.
 
 Never edit generated copies. A later edit of a managed key, entry, role, hook or
 copied skill blocks the apply; reconcile it with the source. There is no `--force`.

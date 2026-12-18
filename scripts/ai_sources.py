@@ -23,7 +23,7 @@ IMPLICIT_SKILLS = frozenset({
     "verification-before-completion",
 })
 NAMED_SKILLS = frozenset({"test-driven-development", "verify", "verify-web-change"})
-USER_SKILLS = frozenset({"codebase-design", "domain-modeling", "to-tickets"})
+USER_SKILLS = frozenset({"codebase-design", "domain-modeling", "to-tickets", "ui-craft"})
 EXPLICIT_SKILLS = NAMED_SKILLS | USER_SKILLS
 
 

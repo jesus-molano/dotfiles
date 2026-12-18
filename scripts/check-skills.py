@@ -32,7 +32,8 @@ CLAUDE_FIELDS = {
     "agent": {"Explore"},
     "background": {"false"},
 }
-MAX_CATALOG_SKILLS = 20
+# Room for explicit user-invoked skills without relaxing model-visible context.
+MAX_CATALOG_SKILLS = 24
 MAX_DESCRIPTION_WORDS = 700
 # Las instalaciones normales enlazan una carpeta de skill por entrada. El límite
 # evita que una raíz indicada por error convierta esta comprobación en un paseo
@@ -388,7 +389,10 @@ def main() -> int:
             if frontmatter["name"] in names:
                 raise ValueError(f"name duplicado con {names[frontmatter['name']]}")
             names[frontmatter["name"]] = skill
-            description_words += len(frontmatter["description"].split())
+            # User skills carry `disable-model-invocation: true`, so only
+            # model-visible skills (implicit and named) spend startup budget.
+            if skill.name not in USER_SKILLS:
+                description_words += len(frontmatter["description"].split())
             implicit = check_openai_yaml(skill / "agents/openai.yaml")
             if skill.name not in ROUTED_SKILLS:
                 raise ValueError("la skill no figura en el inventario de routing")

@@ -200,9 +200,42 @@ class CheckCodexSkillsTest(unittest.TestCase):
 
     def test_catalog_budget_rejects_skill_or_description_growth(self) -> None:
         with self.assertRaisesRegex(ValueError, "skills"):
-            CHECKS["check_catalog_budget"](21, 10)
+            CHECKS["check_catalog_budget"](CHECKS["MAX_CATALOG_SKILLS"] + 1, 10)
         with self.assertRaisesRegex(ValueError, "descripciones"):
-            CHECKS["check_catalog_budget"](19, 701)
+            CHECKS["check_catalog_budget"](19, CHECKS["MAX_DESCRIPTION_WORDS"] + 1)
+
+    def test_user_skills_do_not_consume_model_description_budget(self) -> None:
+        # Keep each description under the 1024-char per-skill cap while exceeding
+        # the 700-word catalog budget across two skills.
+        half_over = " ".join(["w"] * (CHECKS["MAX_DESCRIPTION_WORDS"] // 2 + 1))
+        with tempfile.TemporaryDirectory() as temporary:
+            skills, agents, first_user = roots(Path(temporary), "ui-craft")
+            write_metadata(first_user, implicit=False)
+            (first_user / "SKILL.md").write_text(
+                f"---\nname: ui-craft\ndescription: {half_over}\ndisable-model-invocation: true\n---\n\n# UI Craft\n",
+                encoding="utf-8",
+            )
+            second_user = skills / "codebase-design"
+            second_user.mkdir()
+            (second_user / "SKILL.md").write_text(
+                f"---\nname: codebase-design\ndescription: {half_over}\n---\n\n# Codebase Design\n",
+                encoding="utf-8",
+            )
+            write_metadata(second_user, implicit=False)
+            checked = run_checker(skills, agents)
+            self.assertEqual(checked.returncode, 0, checked.stderr)
+
+            for name in ("engineering-flow", "handoff"):
+                implicit_skill = skills / name
+                implicit_skill.mkdir()
+                (implicit_skill / "SKILL.md").write_text(
+                    f"---\nname: {name}\ndescription: {half_over}\n---\n\n# Implicit\n",
+                    encoding="utf-8",
+                )
+                write_metadata(implicit_skill, implicit=True)
+            rejected = run_checker(skills, agents)
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertIn("presupuesto", rejected.stderr)
 
     def test_valid_minimal_skill(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

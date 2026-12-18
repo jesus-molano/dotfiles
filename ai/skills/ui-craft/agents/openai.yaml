@@ -1,0 +1,6 @@
+interface:
+  display_name: "UI Craft"
+  short_description: "Design distinctive UI and audit or polish web and mobile UX"
+  default_prompt: "Use $ui-craft to design, audit, or polish this interface."
+policy:
+  allow_implicit_invocation: false
