@@ -1,5 +1,5 @@
 {
-  "reviewed_at": "2026-10-03",
+  "reviewed_at": "2026-12-18",
   "claude_desktop": {
     "registry": "cachyos",
     "version_verified": "2.9939.4-1",
@@ -10,6 +10,19 @@
     "registry": "cachyos",
     "version_verified": "2.1.283-1",
     "validation": "Pacman SHA-256 and repository signature"
+  },
+  "antigravity": {
+    "registry": "cachyos",
+    "version_verified": "2.41.3-1",
+    "validation": "Pacman SHA-256 and repository signature",
+    "reviewed_at": "2026-12-18"
+  },
+  "antigravity_cli": {
+    "registry": "cachyos",
+    "version_verified": "1.6.0-1",
+    "validation": "Pacman SHA-256 and repository signature",
+    "note": "Provides agy and conflicts with any other agy package.",
+    "reviewed_at": "2026-12-18"
   },
   "playwright_cli": {
     "package": "@playwright/cli",

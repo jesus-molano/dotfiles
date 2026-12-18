@@ -555,7 +555,11 @@ printf '%s\n' "$migration" >"$fixture_state/dotfiles/last-migration"
 restored_runner="$test_root/restored-active.sh"
 cat >"$restored_runner" <<'EOF'
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
+# errexit stops this runner without a message; name the failing command so a
+# CI-only failure can be diagnosed from the log. errtrace (-E) also reports a
+# failure inside the sourced install.sh functions.
+trap 'printf "FAIL: restored-active.sh %s:%s: %s\n" "${FUNCNAME[0]:-main}" "$LINENO" "$BASH_COMMAND" >&2' ERR
 export DOTFILES_INSTALL_SOURCE_ONLY=1
 source "$FIXTURE_REPO/install.sh"
 PLAN_JSON=$TEST_PLAN
@@ -584,6 +588,24 @@ EOF
 chmod +x "$restored_runner"
 PATH="$test_root/bin:$PATH" HOME="$fixture_home" XDG_CONFIG_HOME="$fixture_config" XDG_STATE_HOME="$fixture_state" \
 	FIXTURE_REPO="$fixture_repo" TEST_PLAN="$plan" "$restored_runner"
+
+# find(1) returns package files in filesystem order. A module with a single
+# file makes that file the last one visited on every filesystem, so an existing
+# personal target there must still pass the safety check under errexit.
+last_unmanaged_repo="$test_root/last-unmanaged-repo"
+last_unmanaged_home="$test_root/last-unmanaged-home"
+mkdir -p "$last_unmanaged_repo/solo/.config" "$last_unmanaged_repo/scripts/lib" "$last_unmanaged_home/.config"
+printf '%s\n' managed >"$last_unmanaged_repo/solo/.config/solo.conf"
+printf '%s\n' personal >"$last_unmanaged_home/.config/solo.conf"
+cp -- "$repo_root/install.sh" "$last_unmanaged_repo/install.sh"
+cp -- "$repo_root/scripts/lib/install_package_ops.sh" "$last_unmanaged_repo/scripts/lib/install_package_ops.sh"
+HOME="$last_unmanaged_home" REPO="$last_unmanaged_repo" bash -Eeuo pipefail -c '
+	trap '\''printf "FAIL: validate_target_safety rechaza un destino personal visitado al final (%s)\n" "$BASH_COMMAND" >&2'\'' ERR
+	export DOTFILES_INSTALL_SOURCE_ONLY=1
+	source "$REPO/install.sh"
+	PLAN_MODULES=(solo)
+	validate_target_safety
+'
 
 # --check consumes the exact previous live manifest even for a deselected
 # target. It must validate the private snapshot and leave HOME byte-for-byte

@@ -365,8 +365,11 @@ then run `python3 scripts/render-ai.py`.
 
 ## Linux: install and deploy
 
-Packages: `claude-code` and `claude-desktop` (both from the signed CachyOS
-repository) and Codex. Provenance is in `ai/runtime-sources.json`. The official
+Packages: `claude-code`, `claude-desktop`, `antigravity` (App) and
+`antigravity-cli` (`agy`), all from the signed CachyOS repository, and Codex.
+Provenance is in `ai/runtime-sources.json`. Run `agy models` once after the
+first sign-in to see the exact Gemini 4 Neon labels for your plan (Neon needs
+Google AI Pro, Ultra or Enterprise); the sync never pins a model. The official
 `claude-desktop` package depends on the Cowork VM stack (`qemu-system-x86`,
 `edk2-ovmf`, `virtiofsd`); Cowork also needs the user in the `kvm` group. No
 third-party repository is configured.

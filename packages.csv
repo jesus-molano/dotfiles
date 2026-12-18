@@ -64,6 +64,8 @@ base,development,pnpm,native
 base,development,openai-codex,native
 base,development,claude-code,native
 base,development,claude-desktop,native
+base,development,antigravity,native
+base,development,antigravity-cli,native
 base,development,shellcheck,native
 base,development,shfmt,native
 base,development,python,native

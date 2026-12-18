@@ -456,6 +456,10 @@ validate_target_safety() {
 			target_is_managed_dotfile "$target" && continue
 		done < <(module_sources "$module")
 	done
+	# The loop status is the last body command's status. When find(1) visits an
+	# existing personal target last, that is a false `&& continue`, and callers
+	# under errexit would stop silently. Every unsafe case above already dies.
+	return 0
 }
 
 manifest_has_exact_link() {
