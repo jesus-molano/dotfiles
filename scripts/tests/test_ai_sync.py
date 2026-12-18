@@ -626,7 +626,7 @@ class AISyncTest(unittest.TestCase):
         self.assertEqual(cli["artifactReviewPolicy"], "asks-for-review")
         self.assertEqual(cli["usageIndicators"], ["context", "quota", "reset"])
         self.assertEqual(cli["colorScheme"], "adaptive")
-        self.assertEqual(cli["queuedMessages"], "queue")
+        self.assertNotIn("queuedMessages", cli)
         self.assertEqual(cli["model"], "Orchestrator (Neon)")
         self.assertEqual(cli["trustedWorkspaces"], ["/repo"])
         self.assertEqual(cli["permissions"]["allow"], ["command(git status)"])
@@ -667,7 +667,7 @@ class AISyncTest(unittest.TestCase):
         self.assertTrue((verify_dir / "SKILL.md").is_file())
         self.assertEqual((verify_dir / "SKILL.md").read_bytes(), skill_bytes)
         self.assertEqual((verify_dir / "agents/openai.yaml").read_bytes(), yaml_bytes)
-        # Local changes to non-owned defaults (colorScheme, queuedMessages) must not conflict.
+        # Local changes to a non-owned default (colorScheme) or a foreign key must not conflict.
         self.build("windows", "antigravity").apply()
         cli_path = self.home / ".gemini/antigravity-cli/settings.json"
         cli = sync.read_json(cli_path)
@@ -689,6 +689,28 @@ class AISyncTest(unittest.TestCase):
                                                    "serverUrl": "https://other.example/mcp"}}})
         with self.assertRaisesRegex(ValueError, "Different local connection: linear"):
             self.build("windows", "antigravity")
+
+    def test_antigravity_cli_may_drop_keys_equal_to_its_defaults(self):
+        self.build("windows", "antigravity").apply()
+        cli_path = self.home / ".gemini/antigravity-cli/settings.json"
+        cli = sync.read_json(cli_path)
+        # The CLI rewrites settings.json without keys that equal its schema defaults.
+        for name in ("agentMode", "artifactReviewPolicy", "colorScheme"):
+            del cli[name]
+        self.json_write(".gemini/antigravity-cli/settings.json", cli)
+        # colorScheme is a first-deployment default only, so its absence is kept too.
+        self.assertEqual(self.build("windows", "antigravity").operations, [])
+        # A real local change to an omitted key is still a conflict.
+        for name, value in (("agentMode", "accept-edits"), ("artifactReviewPolicy", "always-proceed")):
+            changed = dict(cli, **{name: value})
+            self.json_write(".gemini/antigravity-cli/settings.json", changed)
+            with self.assertRaisesRegex(ValueError, f"managed key modified.*{name}"):
+                self.build("windows", "antigravity")
+        # A source value that is no longer the CLI default is written back where the CLI dropped it.
+        self.json_write(".gemini/antigravity-cli/settings.json", cli)
+        with patch.dict(sync.ANTIGRAVITY_CLI_KEYS, {("agentMode",): "plan"}):
+            written = self.build("windows", "antigravity")
+        self.assertIn(str(cli_path), [op["path"] for op in written.operations])
 
     def test_antigravity_adopt_never_overrides_security_keys(self):
         self.json_write(".gemini/antigravity-cli/settings.json", {"agentMode": "default"})
