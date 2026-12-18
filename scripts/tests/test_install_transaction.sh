@@ -556,6 +556,9 @@ restored_runner="$test_root/restored-active.sh"
 cat >"$restored_runner" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
+# errexit stops this runner without a message; name the failing command so a
+# CI-only failure can be diagnosed from the log.
+trap 'printf "FAIL: restored-active.sh:%s: %s\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
 export DOTFILES_INSTALL_SOURCE_ONLY=1
 source "$FIXTURE_REPO/install.sh"
 PLAN_JSON=$TEST_PLAN
