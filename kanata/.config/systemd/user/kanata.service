@@ -2,6 +2,8 @@
 Description=Kanata Keyboard Remapper
 Documentation=https://github.com/jtroo/kanata
 After=graphical-session-pre.target
+# Use Wants= (not PartOf=) so restarting kanata.service does not kill the watcher.
+Wants=kanata-device-watcher.service
 
 [Service]
 Type=simple

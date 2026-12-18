@@ -3,6 +3,9 @@ set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 kanata="$repo_root/kanata/.config/kanata/config.kbd"
+kanata_service="$repo_root/kanata/.config/systemd/user/kanata.service"
+kanata_watcher_service="$repo_root/kanata/.config/systemd/user/kanata-device-watcher.service"
+kanata_watcher="$repo_root/kanata/.local/bin/kanata-device-watcher"
 user_binds="$repo_root/hypr-common/.config/hypr/config/user-binds.lua"
 host_binds="$repo_root/hypr-host/.config/hypr/config/hardware-binds.lua"
 host_inputs="$repo_root/hypr-host/.config/hypr/config/inputs.lua"
@@ -27,6 +30,14 @@ require_text "$kanata" '(defsrc'
 require_text "$kanata" 'caps a s d f h j k l'
 require_text "$kanata" '(tap-hold 150 200 esc (multi lctl lalt lmet lsft))'
 require_text "$kanata" '@cap a s d f h j k l'
+require_text "$kanata_service" 'Wants=kanata-device-watcher.service'
+require_text "$kanata_watcher_service" 'ExecStart=%h/.local/bin/kanata-device-watcher'
+require_text "$kanata_watcher_service" 'Restart=always'
+if grep -Eq '^(PartOf|BindsTo)=kanata\.service$' "$kanata_watcher_service"; then
+    printf '%s\n' 'FAIL: kanata-device-watcher.service no debe detenerse al reiniciar kanata.service.' >&2
+    exit 1
+fi
+test -x "$kanata_watcher"
 
 # The Hyper modifier must continue to be exactly the held Caps modifier.
 require_text "$user_binds" 'local hyper = "CONTROL + ALT + SUPER + SHIFT"'

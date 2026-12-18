@@ -57,6 +57,7 @@ for test in \
 	test_dotf_function.sh \
 	test_runtime_compatibility.sh \
 	test_keyboard_contract.sh \
+	test_kanata_device_watcher.sh \
 	test_brave_browser_contract.sh \
 	test_appearance_switch.sh \
 	test_setup_brave_theme_policy.sh \
