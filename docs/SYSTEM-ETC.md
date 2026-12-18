@@ -9,7 +9,7 @@ simulan y aplican por módulo, con Polkit, confirmación y copia previa.
 |---|---|
 | `udev` | `/etc/udev/` |
 | `sddm` | `/etc/sddm.conf.d/` y `/etc/sddm/themes/` |
-| `snapper` | `/etc/snapper/` |
+| `snapper` | `/etc/snapper/` y `/etc/snap-pac.ini` |
 | `systemd` | `/etc/systemd/system/` |
 | `sysctl` | `/etc/sysctl.d/` |
 
@@ -162,4 +162,20 @@ just apply-maintenance
 
 `apply-maintenance` exige `ACTIVAR` y afecta solo a
 `btrfs-scrub@-.timer` y `smartd.service`. Aplica la configuración de Snapper por
-separado y solo después de inspeccionar Btrfs en el host real.
+separado y solo después de inspeccionar Btrfs en el host real:
+
+~~~bash
+just check-system snapper
+just apply-system snapper
+pkexec /usr/bin/systemctl enable --now snapper-timeline.timer snapper-cleanup.timer
+~~~
+
+Rollback de la activación de timeline (mantén `snapper-cleanup.timer` activo
+para no acumular snapshots sin límite):
+
+~~~bash
+pkexec /usr/bin/systemctl disable --now snapper-timeline.timer
+~~~
+
+Para revertir `/etc/snapper/configs/root` o `/etc/snap-pac.ini`, restaura sus
+preimágenes según el `journal.tsv` del snapshot creado por `apply-system`.

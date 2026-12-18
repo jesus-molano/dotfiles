@@ -91,18 +91,37 @@ def relative_reset(window: dict) -> str:
     return str(desc) if isinstance(desc, str) else ""
 
 
+def format_diagnostic(entry: dict) -> str:
+    raw = entry.get("diagnostic")
+    if not isinstance(raw, str):
+        return ""
+    text = raw.strip()
+    marker = "showing offline data. "
+    if marker in text:
+        text = text.split(marker, 1)[1].strip()
+    return text
+
+
 def pick_window(usage: dict) -> dict | None:
     for key in ("primary", "secondary", "tertiary"):
         win = usage.get(key)
-        if isinstance(win, dict) and isinstance(win.get("usedPercent"), (int, float)):
+        if (
+            isinstance(win, dict)
+            and win.get("usageKnown") is not False
+            and isinstance(win.get("usedPercent"), (int, float))
+        ):
             return win
     extra = usage.get("extraRateWindows")
     if isinstance(extra, list):
         for item in extra:
-            if not isinstance(item, dict):
+            if not isinstance(item, dict) or item.get("usageKnown") is False:
                 continue
             win = item.get("window") if isinstance(item.get("window"), dict) else item
-            if isinstance(win, dict) and isinstance(win.get("usedPercent"), (int, float)):
+            if (
+                isinstance(win, dict)
+                and win.get("usageKnown") is not False
+                and isinstance(win.get("usedPercent"), (int, float))
+            ):
                 return win
     return None
 
@@ -134,10 +153,24 @@ def fetch_codexbar(provider_id: str) -> dict:
         return {"error": str(err.get("message") or err.get("kind") or "unavailable")}
     if isinstance(err, str) and err:
         return {"error": err}
+    # CodexBar emits source="offline" with usageKnown=false (usedPercent=0) when
+    # a CLI session is signed out; never turn that fallback into a fake 100%.
+    if entry.get("source") == "offline":
+        return {
+            "remaining": None,
+            "window": "",
+            "reset": "",
+            "error": format_diagnostic(entry) or "offline",
+        }
     usage = entry.get("usage")
     win = pick_window(usage) if isinstance(usage, dict) else None
     if not win:
-        return {"remaining": None, "window": "", "reset": "", "error": ""}
+        return {
+            "remaining": None,
+            "window": "",
+            "reset": "",
+            "error": format_diagnostic(entry),
+        }
     used = float(win["usedPercent"])
     remaining = max(0, min(100, round(100.0 - used)))
     return {

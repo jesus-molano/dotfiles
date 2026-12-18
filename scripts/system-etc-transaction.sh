@@ -71,6 +71,9 @@ target_for() {
 	local relative=$1
 	if [[ "$module" == sddm && "$relative" == conf.d/* ]]; then
 		printf '%s/sddm.conf.d/%s\n' "$target_root" "${relative#conf.d/}"
+	elif [[ "$module" == snapper && "$relative" == snap-pac.ini ]]; then
+		# snap-pac lee /etc/snap-pac.ini en la raíz de /etc, fuera de /etc/snapper.
+		printf '%s/snap-pac.ini\n' "$target_root"
 	elif [[ "$module" == sysctl ]]; then
 		# systemd-sysctl solo lee archivos *.conf en la raíz de /etc/sysctl.d e
 		# ignora sin avisar cualquier otro nombre o subdirectorio.

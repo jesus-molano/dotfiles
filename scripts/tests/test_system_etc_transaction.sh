@@ -180,4 +180,29 @@ grep -Fqx '    pkexec /usr/bin/systemctl daemon-reload' "$repo_root/justfile"
 grep -Fqx '    pkexec /usr/bin/systemctl enable --now mnt-backups.automount' "$repo_root/justfile"
 grep -Fq 'Rollback exacto: pkexec systemctl disable --now mnt-backups.automount; pkexec systemctl daemon-reload' "$repo_root/justfile"
 
+# snapper despliega /etc/snapper/configs/root y mapea snap-pac.ini a /etc/snap-pac.ini.
+check_output=$(DOTFILES_SYSTEM_ETC_TARGET_ROOT="$test_root/etc" XDG_CONFIG_HOME="$test_root/config" \
+	bash "$helper" --check snapper)
+grep -Fqx "+ $test_root/etc/snapper/configs/root" <<<"$check_output"
+grep -Fqx "+ $test_root/etc/snap-pac.ini" <<<"$check_output"
+mkdir -p "$test_root/etc/snapper/configs"
+cp -- "$repo_root/system-etc/snapper/configs/root" "$test_root/etc/snapper/configs/root"
+cp -- "$repo_root/system-etc/snapper/snap-pac.ini" "$test_root/etc/snap-pac.ini"
+check_output=$(DOTFILES_SYSTEM_ETC_TARGET_ROOT="$test_root/etc" XDG_CONFIG_HOME="$test_root/config" \
+	bash "$helper" --check snapper)
+grep -Fqx "= $test_root/etc/snapper/configs/root" <<<"$check_output"
+grep -Fqx "= $test_root/etc/snap-pac.ini" <<<"$check_output"
+grep -Fq 'Destinos exactos: /etc/snapper y /etc/snap-pac.ini' "$repo_root/justfile"
+snapper_apply_root="$test_root/snapper-apply"
+mkdir -p "$snapper_apply_root/etc" "$snapper_apply_root/state"
+PATH="$test_root/bin:$PATH" \
+	DOTFILES_SYSTEM_ETC_TARGET_ROOT="$snapper_apply_root/etc" \
+	DOTFILES_SYSTEM_ETC_PKEXEC=pkexec \
+	XDG_STATE_HOME="$snapper_apply_root/state" XDG_CONFIG_HOME="$test_root/config" \
+	bash "$helper" --apply snapper >/dev/null
+cmp -s "$repo_root/system-etc/snapper/configs/root" "$snapper_apply_root/etc/snapper/configs/root"
+cmp -s "$repo_root/system-etc/snapper/snap-pac.ini" "$snapper_apply_root/etc/snap-pac.ini"
+snapper_backup=$(find "$snapper_apply_root/state/dotfiles/system-backups" -mindepth 1 -maxdepth 1 -type d -print -quit)
+grep -Fq $'absent\t'"$snapper_apply_root/etc/snap-pac.ini"$'\t' "$snapper_backup/journal.tsv"
+
 printf '%s\n' 'PASS: system-etc revierte, registra preimágenes y protege systemd por host'
