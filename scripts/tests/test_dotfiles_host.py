@@ -1105,6 +1105,12 @@ frame_rate = 75
                 with self.assertRaisesRegex(ValueError, "fuera de HOME"):
                     HOST_MODULE.link_path(home, relative)
 
+    def test_serialize_host_accepts_antigravity_provider_and_rejects_unknown(self) -> None:
+        text = HOST_MODULE.serialize_host({"schema": 1, "bundles": [], "ai": {"provider": "antigravity"}})
+        self.assertIn('[ai]\nprovider = "antigravity"', text)
+        with self.assertRaisesRegex(ValueError, "antigravity, claude o codex"):
+            HOST_MODULE.serialize_host({"schema": 1, "bundles": [], "ai": {"provider": "invalid"}})
+
 
 if __name__ == "__main__":
     unittest.main()

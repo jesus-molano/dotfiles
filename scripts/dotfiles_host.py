@@ -294,8 +294,8 @@ def serialize_host(host: dict[str, Any]) -> str:
     if not isinstance(ai, dict):
         raise ValueError("ai debe ser una tabla")
     reject_unknown(ai, {"provider"}, "ai")
-    if ai.get("provider", "claude") not in {"claude", "codex"}:
-        raise ValueError("ai.provider debe ser claude o codex")
+    if ai.get("provider", "claude") not in {"antigravity", "claude", "codex"}:
+        raise ValueError("ai.provider debe ser antigravity, claude o codex")
     if ai:
         lines.extend(["", "[ai]", "provider = " + toml_value(ai["provider"], "ai.provider")])
 
