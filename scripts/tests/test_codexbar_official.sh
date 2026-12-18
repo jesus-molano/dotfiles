@@ -12,7 +12,7 @@ set -euo pipefail
 if [[ ${1:-} == --version ]]; then
 	printf '%s\n' 'CodexBar 0.87.0'
 else
-	printf '%s\n' '[{"provider":"codex","error":null,"usage":{"secondary":{}}}]'
+	printf '%s\n' '[{"provider":"antigravity","error":null,"usage":{"secondary":{}}}]'
 fi
 EOF
 chmod +x "$test_root/release/CodexBarCLI"

@@ -133,14 +133,9 @@ if command -v noctalia >/dev/null 2>&1; then
 import sys, tomllib
 config = tomllib.loads(sys.stdin.read())
 assert "ai_hub" in config["bar"]["default"]["end"]
-assert "codexbar" in config["bar"]["default"]["end"]
-assert config["widget"]["codexbar"]["type"] == "salemsayed/codexbar-meter:bar"
+assert "codexbar" not in config["bar"]["default"]["end"]
 assert "noctalia/ai-hub" in config["plugins"]["enabled"]
-assert "salemsayed/codexbar-meter" in config["plugins"]["enabled"]
-settings = config["plugin_settings"]["salemsayed/codexbar-meter"]
-assert settings["codexbarPath"] == "/usr/bin/codexbar"
-assert settings["refreshIntervalSec"] == 300
-assert settings["barProviderLimit"] == 2
+assert "salemsayed/codexbar-meter" not in config["plugins"]["enabled"]
 ' <<<"$merged"
 else
 	printf '%s\n' 'SKIP: merge Noctalia requiere el runtime; los contratos TOML estáticos continúan validados.'

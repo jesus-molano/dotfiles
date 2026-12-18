@@ -1,15 +1,3 @@
-# Noctalia merges fragments lexicographically and replaces arrays. Keep these
-# lists in sync with config.toml while adding the optional CodexBar surface.
-[bar.default]
-end = [ "group:resources", "ai_hub", "codexbar", "screen_recorder", "privacy", "tray", "notifications", "network", "bluetooth", "volume", "brightness", "power_profile", "battery", "timer", "clock" ]
-
-[widget.codexbar]
-type = "salemsayed/codexbar-meter:bar"
-
-[plugins]
-enabled = [ "noctalia/screen_recorder", "jamesfeeder/special-workspaces", "noctalia/timer", "noctalia/ai-hub", "salemsayed/codexbar-meter", "noctalia/notes" ]
-
-[plugin_settings."salemsayed/codexbar-meter"]
-codexbarPath = "/usr/bin/codexbar"
-refreshIntervalSec = 300
-barProviderLimit = 2
+# Optional Noctalia overrides for productivity-extra.
+# The standalone salemsayed/codexbar-meter widget is intentionally omitted here
+# because noctalia/ai-hub in config.toml already surfaces CodexBar quotas.

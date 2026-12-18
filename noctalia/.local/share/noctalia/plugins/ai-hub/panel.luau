@@ -71,8 +71,8 @@ local function render()
 		})
 	else
 		for _, row in ipairs(providers) do
-			if type(row) == "table" then
-				local pid = tostring(row.id or "")
+			local pid = type(row) == "table" and tostring(row.id or "") or ""
+			if type(row) == "table" and (row.enabled == true or pid == activeId) then
 				local meta = PROVIDER_META[pid] or { glyph = "sparkles", color = "secondary", label = tostring(row.label or pid) }
 				local statusText = "Disabled in CodexBar"
 				local cardChildren = {}

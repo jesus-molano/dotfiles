@@ -186,11 +186,22 @@ check_nvidia_stack() {
 }
 check_gaming_scheduler() {
   has bundles gaming-core || { info 'Scheduler gaming no seleccionado'; return; }
-  if systemctl is-active --quiet ananicy-cpp.service; then ok 'ananicy-cpp activo'; else fail 'ananicy-cpp no está activo'; fi
-  if pacman -Qq gamemode >/dev/null 2>&1 || command -v gamemoderun >/dev/null 2>&1 || pgrep -x gamemoded >/dev/null 2>&1; then
-    warn 'GameMode coexiste con ananicy-cpp; no los envuelvas juntos'
+  local sched_ext_active=0 ananicy_active=0
+  [[ "$(cat /sys/kernel/sched_ext/state 2>/dev/null || true)" == enabled ]] && sched_ext_active=1
+  systemctl is-active --quiet ananicy-cpp.service && ananicy_active=1
+  if ((sched_ext_active && ananicy_active)); then
+    warn 'sched-ext y ananicy-cpp activos a la vez; desactiva ananicy-cpp'
+  elif ((sched_ext_active)); then
+    ok 'sched-ext activo (sin ananicy-cpp)'
+  elif ((ananicy_active)); then
+    ok 'ananicy-cpp activo'
   else
-    ok 'Sin coexistencia activa de GameMode y ananicy-cpp'
+    fail 'Ni sched-ext ni ananicy-cpp están activos'
+  fi
+  if pacman -Qq gamemode >/dev/null 2>&1 || command -v gamemoderun >/dev/null 2>&1 || pgrep -x gamemoded >/dev/null 2>&1; then
+    warn 'GameMode coexiste con el scheduler del host; no los envuelvas juntos'
+  else
+    ok 'Sin coexistencia activa de GameMode y scheduler del host'
   fi
   command -v game-performance >/dev/null 2>&1 && ok 'game-performance disponible' || fail 'game-performance no está disponible'
   if command -v powerprofilesctl >/dev/null 2>&1; then
@@ -198,7 +209,6 @@ check_gaming_scheduler() {
   else
     info 'powerprofilesctl no disponible en este host'
   fi
-  if [[ "$(cat /sys/kernel/sched_ext/state 2>/dev/null || true)" == enabled ]]; then ok 'sched-ext activo'; else info 'sched-ext sin scheduler activo'; fi
 }
 check_gaming_firmware_state() {
   has capabilities gpu-nvidia || { info 'Firmware NVIDIA no seleccionado'; return; }
@@ -296,7 +306,6 @@ check_desktop_runtime() {
     else
       info 'Noctalia AI Hub 1.0.0 pendiente de despliegue (just apply desde main)'
     fi
-    if has bundles productivity-extra; then grep -Fxq 'salemsayed/codexbar-meter [community] 1.0.0 enabled' <<<"$plugin_list" && ok 'Noctalia CodexBar 1.0.0 habilitado' || fail 'Noctalia CodexBar 1.0.0 no está habilitado'; fi
   else warn 'No se pudo consultar plugins Noctalia activos'; fi
 }
 check_audio_runtime() {

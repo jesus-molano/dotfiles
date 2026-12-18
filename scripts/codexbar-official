@@ -101,7 +101,7 @@ test_release() (
 	set -e
 	if ((status != 0)) || ! "$jq_bin" -e '
 		type == "array"
-		and any(.[]?; .provider == "codex" and (.error // null) == null and (.usage | type) == "object")
+		and any(.[]?; (.provider | type) == "string" and (.error // null) == null and (.usage | type) == "object")
 	' "$probe_dir/usage.json" >/dev/null; then
 		printf 'codexbar-official: la prueba de uso falló con código %d.\n' "$status" >&2
 		sed -n '1,8p' "$probe_dir/usage.err" >&2
