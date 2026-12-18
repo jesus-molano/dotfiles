@@ -187,6 +187,8 @@ apply-system module:
         printf 'Destinos exactos: /etc/sddm.conf.d y /etc/sddm/themes\n'
     elif [[ "$module" == sysctl ]]; then
         printf 'Destino exacto: /etc/sysctl.d\n'
+    elif [[ "$module" == snapper ]]; then
+        printf 'Destinos exactos: /etc/snapper y /etc/snap-pac.ini\n'
     else
         printf 'Destino exacto: %s\n' "$target_root"
     fi
