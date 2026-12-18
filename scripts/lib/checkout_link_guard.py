@@ -116,17 +116,24 @@ def is_declared_codex_skill_link(
     checkout: str,
     codex_selected: bool,
 ) -> bool:
-    """Allow exact neutral catalog links and the bounded pre-migration path."""
+    """Allow exact neutral catalog links and the bounded pre-migration path.
+
+    scripts/sync-ai.py links ai/skills/<name> into the Codex, Claude and
+    Antigravity skill roots; only a link to the same-named catalog skill passes.
+    """
     if not codex_selected:
         return False
     parts = relative.split("/")
-    if len(parts) != 3 or parts[:2] not in ([".agents", "skills"], [".claude", "skills"]) or not parts[2]:
+    roots = ([".agents", "skills"], [".claude", "skills"], [".gemini", "config", "skills"])
+    root = next((candidate for candidate in roots if parts[:-1] == candidate), None)
+    if root is None or not parts[-1]:
         return False
-    source = os.path.join(checkout, "ai", "skills", parts[2])
+    name = parts[-1]
+    source = os.path.join(checkout, "ai", "skills", name)
     if not os.path.isdir(source) or os.path.islink(source):
         return False
-    legacy = os.path.join(checkout, "codex", ".agents", "skills", parts[2])
-    return destination == source or (parts[0] == ".agents" and destination == legacy)
+    legacy = os.path.join(checkout, "codex", ".agents", "skills", name)
+    return destination == source or (root[0] == ".agents" and destination == legacy)
 
 
 def walk_error(error: OSError) -> None:
