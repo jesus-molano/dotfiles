@@ -46,10 +46,17 @@ ANTIGRAVITY_CLI_KEYS = {
     ("pickerGrouping",): "grouped",
     ("notifications",): True,
 }
-# Defaults set only when absent and never owned afterwards, so a user's /config choice is kept.
+# Managed keys whose value is also the CLI schema default. The CLI (1.6.0) drops such keys when it
+# saves settings.json, so an absent key already has this effective value: it is not a local change,
+# and the sync does not write it back. A different value still conflicts.
+ANTIGRAVITY_CLI_IMPLICIT = {
+    ("agentMode",): "auto",
+    ("artifactReviewPolicy",): "asks-for-review",
+}
+# Defaults set only on the first deployment and never owned afterwards. A later absence can be a
+# /config choice of the CLI default, which the CLI then omits, so the sync must not set it again.
 ANTIGRAVITY_CLI_DEFAULTS = {
     ("colorScheme",): "adaptive",
-    ("queuedMessages",): "queue",
 }
 ANTIGRAVITY_DENY_READ_REL = (
     ".ssh", ".gnupg", ".aws", ".git-credentials", ".config/gh/hosts.yml",
@@ -413,16 +420,27 @@ class Sync:
         else:
             self.operations.append({"path": str(path), "before": current, "after": desired})
 
-    def merged(self, path: Path, original: dict, desired: dict, keys: dict, text: str):
+    def merged(self, path: Path, original: dict, desired: dict, keys: dict, text: str,
+               implicit: dict | None = None):
+        """Record managed keys and fail on a local change to one of them.
+
+        `implicit` maps keys that the client may omit to the value an absent key has.
+        """
+        implicit = implicit or {}
         current = self.observe(path)
         if current["kind"] not in {"file", "absent"}:
             raise ValueError(f"Linked configuration not supported: {path}")
         key = str(path.relative_to(self.home))
         previous = self.state.get(key, {}).get("keys", [])
+
+        def effective(data: dict, route: tuple):
+            value = get(data, route)
+            return implicit[route] if value == MISSING and route in implicit else value
+
         for item in previous:
             route = tuple(item["path"])
             # Unrelated JSON/TOML fields may change freely; managed fields may not.
-            if get(original, route) != item["value"] and get(original, route) != get(desired, route):
+            if effective(original, route) != item["value"] and get(original, route) != get(desired, route):
                 raise ValueError(f"Conflict: managed key modified: {path} ({'.'.join(route)})")
         owned = {tuple(item["path"]) for item in previous}
         for route in keys:
@@ -432,7 +450,7 @@ class Sync:
             if (route not in owned and not adopt and get(desired, route) != MISSING
                     and get(original, route) not in (MISSING, get(desired, route))):
                 raise ValueError(f"Conflict: new key already has a different local value: {path} ({'.'.join(map(str, route))})")
-        projection = [{"path": list(route), "value": get(desired, route)} for route in keys]
+        projection = [{"path": list(route), "value": effective(desired, route)} for route in keys]
         self.next_state[key] = {"keys": projection}
         if original != desired:
             after = file_value(text)
@@ -751,10 +769,17 @@ class Sync:
         _, original = self.read_config(cli_path)
         desired = copy.deepcopy(original)
         cli_keys = dict(ANTIGRAVITY_CLI_KEYS)
+        owned_cli = {tuple(item["path"]) for item in
+                     self.state.get(str(cli_path.relative_to(self.home)), {}).get("keys", [])}
         for route, value in cli_keys.items():
+            # Writing back a key the CLI omitted would only create drift on its next save.
+            # The value check makes a stricter source value reach hosts where the CLI dropped the key.
+            if (ANTIGRAVITY_CLI_IMPLICIT.get(route, MISSING) == value and route in owned_cli
+                    and get(original, route) == MISSING):
+                continue
             put(desired, route, value)
         for route, value in ANTIGRAVITY_CLI_DEFAULTS.items():
-            if get(original, route) == MISSING:
+            if not owned_cli and get(original, route) == MISSING:
                 put(desired, route, value)
         deny_read_rel = list(ANTIGRAVITY_DENY_READ_REL)
         if self.platform == "windows":
@@ -763,7 +788,7 @@ class Sync:
         deny_rules += [f"write_file({norm_antigravity_path(self.home / rel)})" for rel in ANTIGRAVITY_DENY_WRITE_REL]
         wanted = [(("permissions", "deny"), rule) for rule in deny_rules]
         entries = self.managed_entries(cli_path, original, desired, wanted)
-        self.merged(cli_path, original, desired, cli_keys, json_text(desired))
+        self.merged(cli_path, original, desired, cli_keys, json_text(desired), ANTIGRAVITY_CLI_IMPLICIT)
         self.next_state[str(cli_path.relative_to(self.home))]["entries"] = entries
         self.skills("antigravity")
 
