@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# pear-desktop keeps the window class of its former name, youtube-music.
+readonly class='com.github.th-ch.youtube-music'
+
+if hyprctl clients -j | jq -e --arg class "$class" '.[] | select(.class == $class)' >/dev/null; then
+	exec hyprctl eval 'hl.dispatch(hl.dsp.focus({ window = "class:^com\\.github\\.th-ch\\.youtube-music$" }))'
+fi
+
+exec uwsm app -- pear-desktop

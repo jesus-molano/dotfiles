@@ -160,8 +160,8 @@ Estos flujos son independientes del cockpit de desarrollo:
 | `Hyper + G` | Enfocar o abrir Steam. |
 | `/game` | Abrir launchers y los informes de benchmarks MangoHud disponibles. |
 | `Hyper + S` | Enfocar Stremio si ya existe; abrirlo si no existe. |
-| `Hyper + V` o `/media` | Elegir Stremio, Spotify, YouTube o suscripciones. |
-| `Hyper + M` | Enfocar o abrir Spotify. |
+| `Hyper + V` o `/media` | Elegir Stremio, YouTube, suscripciones, YouTube Music o Spotify. |
+| `Hyper + M` | Enfocar o abrir YouTube Music (`pear-desktop`). |
 | Teclas multimedia | Reproducir, pausar y cambiar pista en reproductores compatibles. |
 
 `/media` no cambia el modo energético, No Molestar, el audio ni el modo de

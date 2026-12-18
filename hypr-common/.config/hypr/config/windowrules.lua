@@ -42,6 +42,11 @@ hl.window_rule({
     match = { initial_class = "^[Ss]potify$" },
     workspace = tostring(MUSIC_WORKSPACE or 4) .. " silent",
 })
+hl.window_rule({
+    name = "route-youtube-music-to-music",
+    match = { initial_class = "^com\\.github\\.th-ch\\.youtube-music$" },
+    workspace = tostring(MUSIC_WORKSPACE or 4) .. " silent",
+})
 
 -- Opacity Overrides
 local terminals = "^(kitty|ghostty|[Kk]onsole|Alacritty|gnome-terminal|xfce[0-9]?-terminal)$"

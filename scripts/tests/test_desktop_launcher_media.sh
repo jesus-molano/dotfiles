@@ -4,6 +4,7 @@ set -euo pipefail
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 readonly launcher=${1:-"$repo_root/hypr-common/.local/bin/desktop-launcher"}
 readonly stremio=${2:-"$repo_root/hypr-common/.local/bin/hypr-stremio"}
+readonly youtube_music=${3:-"$repo_root/hypr-common/.local/bin/hypr-youtube-music"}
 test_root=$(mktemp -d)
 trap 'rm -rf -- "$test_root"' EXIT
 mkdir -p "$test_root/bin"
@@ -20,10 +21,15 @@ cat >"$test_root/bin/hypr-spotify" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' spotify >>"$TEST_LOG"
 EOF
-chmod +x "$test_root/bin/uwsm" "$test_root/bin/hypr-stremio" "$test_root/bin/hypr-spotify"
+cat >"$test_root/bin/hypr-youtube-music" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' youtube-music >>"$TEST_LOG"
+EOF
+chmod +x "$test_root/bin/uwsm" "$test_root/bin/hypr-stremio" "$test_root/bin/hypr-spotify" \
+	"$test_root/bin/hypr-youtube-music"
 
 media=$(PATH="$test_root/bin:$PATH" "$launcher" list media)
-expected_media=$'Stremio\tMovies and series\nYouTube\tVideos\nYouTube subscriptions\tVideos from followed channels\nSpotify\tMusic and podcasts'
+expected_media=$'Stremio\tMovies and series\nYouTube\tVideos\nYouTube subscriptions\tVideos from followed channels\nYouTube Music\tMusic\nSpotify\tMusic and podcasts'
 [[ "$media" == "$expected_media" ]]
 
 log="$test_root/media.log"
@@ -35,6 +41,7 @@ expected=$(cat <<'EOF'
 stremio
 uwsm	app -- brave https://www.youtube.com/
 uwsm	app -- brave https://www.youtube.com/feed/subscriptions
+youtube-music
 spotify
 EOF
 )
@@ -60,4 +67,13 @@ PATH="$test_root/bin:$PATH" TEST_LOG="$log" \
 PATH="$test_root/bin:$PATH" TEST_LOG="$log" TEST_STREMIO_CLIENTS='[]' "$stremio"
 [[ "$(<"$log")" == $'uwsm\tapp -- flatpak --user run com.stremio.Stremio' ]]
 
-printf '%s\n' 'PASS: /media abre Stremio, Spotify y YouTube sin duplicar Stremio'
+# YouTube Music se enfoca por la clase heredada de youtube-music; si no existe, se abre.
+: >"$log"
+PATH="$test_root/bin:$PATH" TEST_LOG="$log" \
+	TEST_STREMIO_CLIENTS='[{"class":"com.github.th-ch.youtube-music"}]' "$youtube_music"
+[[ "$(<"$log")" == $'hyprctl\teval hl.dispatch(hl.dsp.focus({ window = "class:^com\\\\.github\\\\.th-ch\\\\.youtube-music$" }))' ]]
+: >"$log"
+PATH="$test_root/bin:$PATH" TEST_LOG="$log" TEST_STREMIO_CLIENTS='[]' "$youtube_music"
+[[ "$(<"$log")" == $'uwsm\tapp -- pear-desktop' ]]
+
+printf '%s\n' 'PASS: /media abre Stremio, YouTube, YouTube Music y Spotify sin duplicar ventanas'

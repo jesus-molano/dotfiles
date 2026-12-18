@@ -32,6 +32,7 @@ base,terminal,yazi,native
 base,terminal,television,native
 base,terminal,micro,native
 base,media,spotify-launcher,native
+base,media,pear-desktop,native
 base,media,sound-theme-freedesktop,native
 bundle:gaming-core,gaming,cachyos-gaming-meta,native
 bundle:gaming-core,gaming,steam,native
