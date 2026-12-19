@@ -2,7 +2,7 @@
 
 La composición base despliega configuración portable para Node, Python,
 Android y herramientas de terminal. No descarga el SDK de Android, no acepta
-licencias y no instala automáticamente ChatGPT Community.
+licencias y no instala automáticamente el paquete externo `codex-desktop`.
 
 ## Node y JavaScript
 
@@ -60,13 +60,15 @@ just android-check
 - Zellij deja pasar los atajos de Hyprland hasta abrir su modo con `Ctrl+G`.
 - Bat usa el tema generado por Noctalia y es una dependencia directa.
 
-## ChatGPT Community, Codex y Project Atlas
+## Clientes de IA y CodexBar
 
-ChatGPT Community es la app principal. El paquete externo `codex-desktop`
-se instala con Pacman; los dotfiles no descargan ni construyen su contenido.
-El wrapper `codex-desktop`, su entrada de menú y los flags Electron se versionan
-en `hypr-common`. Ambos lanzamientos desactivan el contador comunitario.
-Se usa Wayland nativo; `--lang=es` no garantiza que toda la interfaz esté traducida.
+El flujo diario usa un proveedor activo configurable mediante `ai-provider`
+(`antigravity`, `claude` o `codex`). El paquete externo opcional `codex-desktop`
+(ChatGPT Community) cubre la app de escritorio del proveedor `codex` y se instala
+con Pacman; los dotfiles no descargan ni construyen su contenido. El wrapper
+`codex-desktop`, su entrada de menú y los flags Electron se versionan en
+`hypr-common`. Ambos lanzamientos desactivan el contador comunitario. Se usa
+Wayland nativo; `--lang=es` no garantiza que toda la interfaz esté traducida.
 
 `start-ai-background` inicia el proveedor seleccionado al entrar en Hyprland, sin
 duplicar un proceso existente. Las reglas colocan cada cliente en su escritorio
@@ -97,8 +99,8 @@ directorio de caché. El rollback usa esa ruta exacta con
 `pkexec pacman -U <paquete-anterior>` y vuelve a ejecutar
 `just codexbar-test` después de la transacción.
 
-AI configuration (rules, skills, roles, hooks and MCP for Claude Code and
-Codex) is deployed and checked with `just ai-plan`, `just ai-sync` and
+AI configuration (rules, skills, roles, hooks and MCP for Antigravity,
+Claude Code and Codex) is deployed and checked with `just ai-plan`, `just ai-sync` and
 `just ai-check`. See the [AI guide](ai.md).
 
 ## T3 Code

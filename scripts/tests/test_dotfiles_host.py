@@ -577,7 +577,9 @@ frame_rate = 75
             }
             args = argparse.Namespace(repo=str(ROOT), host_config=str(host), bundle=None, interactive=False)
             environment = {"XDG_CONFIG_HOME": str(root / "config"), "XDG_STATE_HOME": str(root / "state")}
-            with mock.patch.object(HOST_MODULE, "detect", return_value=detected), mock.patch.dict(os.environ, environment):
+            with mock.patch.object(HOST_MODULE, "detect", return_value=detected), \
+                    mock.patch.object(HOST_MODULE.sys.stdin, "isatty", return_value=False), \
+                    mock.patch.dict(os.environ, environment):
                 with contextlib.redirect_stdout(io.StringIO()):
                     self.assertEqual(HOST_MODULE.cmd_configure(args), 0)
             restored = tomllib.loads(host.read_text(encoding="utf-8"))
@@ -596,7 +598,9 @@ frame_rate = 75
             detected = {"schema": 1, "gpu_vendors": [], "monitors": [], "inputs": [], "backlights": []}
             args = argparse.Namespace(repo=str(ROOT), host_config=str(host), bundle=None, interactive=False)
             environment = {"XDG_CONFIG_HOME": str(root / "config"), "XDG_STATE_HOME": str(root / "state")}
-            with mock.patch.object(HOST_MODULE, "detect", return_value=detected), mock.patch.dict(os.environ, environment):
+            with mock.patch.object(HOST_MODULE, "detect", return_value=detected), \
+                    mock.patch.object(HOST_MODULE.sys.stdin, "isatty", return_value=False), \
+                    mock.patch.dict(os.environ, environment):
                 with contextlib.redirect_stdout(io.StringIO()):
                     self.assertEqual(HOST_MODULE.cmd_configure(args), 0)
             configured = tomllib.loads(host.read_text(encoding="utf-8"))
@@ -652,7 +656,9 @@ frame_rate = 75
             detected = {"schema": 1, "gpu_vendors": [], "monitors": [], "inputs": [], "backlights": []}
             args = argparse.Namespace(repo=str(ROOT), host_config=str(host), bundle=None, interactive=False)
             environment = {"XDG_CONFIG_HOME": str(root / "config"), "XDG_STATE_HOME": str(root / "state")}
-            with mock.patch.object(HOST_MODULE, "detect", return_value=detected), mock.patch.dict(os.environ, environment):
+            with mock.patch.object(HOST_MODULE, "detect", return_value=detected), \
+                    mock.patch.object(HOST_MODULE.sys.stdin, "isatty", return_value=False), \
+                    mock.patch.dict(os.environ, environment):
                 with self.assertRaisesRegex(ValueError, "backup.repository"):
                     HOST_MODULE.cmd_configure(args)
             self.assertEqual(host.read_text(encoding="utf-8"), original)

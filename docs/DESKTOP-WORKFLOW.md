@@ -9,29 +9,30 @@ diagnosticar y preparar contexto.
 
 `Hyper` es la tecla modificadora que Kanata expone al mantener Caps Lock.
 
-## ChatGPT Community y Codex CLI
+## Sesión de proyecto y flujo IA
 
 1. Pulsa `Hyper + J` para abrir `/proj`.
 2. Selecciona el repositorio por nombre y ruta.
-3. Trabaja con ChatGPT Community y Codex CLI desde el terminal que abre la sesión.
+3. Trabaja con el proveedor activo (`ai-provider`: Antigravity, Claude o Codex) y su CLI (`ai`) desde el terminal que abre la sesión.
 4. Abre Nvim solo cuando necesites editar, ejecutar Task Hub, investigar un
    diagnóstico o revisar contexto.
 
-La sesión predeterminada enfoca o abre ChatGPT Community y abre Ghostty en el
-directorio del proyecto. Selecciona el proyecto dentro de ChatGPT: no se usa
-un enlace no documentado para registrarlo automáticamente. Ghostty se adjunta a una sesión de
+La sesión predeterminada enfoca o abre la IA seleccionada y abre Ghostty en el
+directorio del proyecto. Si el cliente no gestiona proyectos por ruta, selecciona
+el proyecto dentro de su interfaz. Ghostty se adjunta a una sesión de
 Zellij identificada por ese repositorio. Reabrir la sesión vuelve a adjuntarse;
 no crea otro proceso de Zellij ni otro servidor de preview.
 
-Zellij permanece en modo transparente para no capturar atajos de Codex, Neovim
-o Hyprland. Pulsa `Ctrl + G` para abrir su hub de comandos y `Esc` para volver al
+Zellij permanece en modo transparente para no capturar atajos de los CLIs de IA,
+Neovim o Hyprland. Pulsa `Ctrl + G` para abrir su hub de comandos y `Esc` para volver al
 modo transparente. `Alt + Z` continúa reservado al scratchpad de logs y
 `Alt + X` al cierre de ventanas.
 
-Codex CLI no se inicia automáticamente. Ejecútalo en ese terminal cuando una
-tarea requiera un agente. ChatGPT concentra el trabajo visual y la gestión
-de sus proyectos y tareas. Este reparto evita abrir Nvim, un agente y varios terminales para
-cada proyecto aunque solo quieras hablar con Codex.
+El CLI de la IA activa (`ai`) no se inicia automáticamente. Ejecútalo en ese
+terminal cuando una tarea requiera un agente. La app de escritorio concentra el
+trabajo visual y la gestión de proyectos y tareas. Este reparto evita abrir
+Nvim, un agente y varios terminales para cada proyecto aunque solo quieras usar
+la interfaz principal.
 
 ## Ventanas, espacios y teclado
 
@@ -59,7 +60,7 @@ de emergencia es `Ctrl + Space + Esc`.
 
 `/proj` descubre repositorios dentro de `~/projects`, `~/work` y `~/.dotfiles`.
 Muestra exactamente una fila por repositorio, con su nombre
-y ruta. Al elegir una fila, enfoca o abre ChatGPT
+y ruta. Al elegir una fila, enfoca o abre la IA seleccionada
 y abre Ghostty/Zellij en el directorio del proyecto.
 
 `/proj-actions` muestra acciones específicas para un repositorio:
@@ -206,7 +207,7 @@ oculta la barra.
 
 El líder de Neovim es Espacio. Abre Nvim con la acción `Nvim` de `/proj-actions` o desde
 un terminal del proyecto. Task Hub usa Overseer y no sustituye el terminal de
-Codex.
+la IA seleccionada.
 
 | Atajo | Acción |
 |---|---|
@@ -396,8 +397,8 @@ inyecta estilos generales en las páginas web.
 
 ### Implementar una tarea
 
-1. `Hyper + J` y selecciona `ChatGPT session and terminal`.
-2. Ejecuta Codex CLI en Ghostty si la tarea necesita un agente.
+1. `Hyper + J` y selecciona `Selected AI session and terminal`.
+2. Ejecuta `ai` en Ghostty si la tarea necesita un agente.
 3. Usa `Espacio j r` en Nvim solo para una tarea, test o diagnóstico.
 4. Si aparece un fallo visual, usa `Hyper + P` y pega el contexto preparado en
    el flujo que estés revisando.
@@ -430,4 +431,4 @@ inyecta estilos generales en las páginas web.
 1. Abre Brave con `Hyper + B`.
 2. Pulsa `o` para buscar en historial, marcadores y pestañas mediante Vimium C.
 3. Pulsa `f` para seguir un enlace sin usar el ratón.
-4. Usa `Hyper + P` si necesitas capturar una salida visual antes de abrir ChatGPT.
+4. Usa `Hyper + P` si necesitas capturar una salida visual antes de abrir la IA seleccionada.

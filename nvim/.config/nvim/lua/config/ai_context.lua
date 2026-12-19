@@ -68,7 +68,7 @@ local function build_context(include_selection)
 
   local cursor = vim.api.nvim_win_get_cursor(0)
   local lines = {
-    "Contexto de Neovim para ChatGPT Community",
+    "Contexto de Neovim",
     string.format("Archivo: %s", file),
   }
 

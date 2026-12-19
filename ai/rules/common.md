@@ -75,22 +75,19 @@
 - Never implement or commit directly on an integration branch (`main`,
   `master`, `development`) unless the user explicitly asks to. Before the
   first edit or commit, check the current branch and create a dedicated
-  branch from it (`feat/HRS-<id>-<slug>` or `fix/HRS-<id>-<slug>` when a
-  Jira key is known, or `feat/<slug>` / `fix/<slug>` otherwise).
+  branch from it (`feat/<KEY>-<id>-<slug>` or `fix/<KEY>-<id>-<slug>` when a
+  tracker key is known, or `feat/<slug>` / `fix/<slug>` otherwise).
 - Write every commit subject in Conventional Commits format:
   `type(scope): summary`, with `feat`, `fix`, `docs`, `refactor`, `perf`,
   `test`, `build`, `ci`, `chore`, `style` or `revert`, and `!` for a breaking
   change. A repository commit linter wins over this list.
-- When the branch name contains a tracker key (such as `feat/HRS-707-phone` or
-  `fix/hrs-739-title`), put the key in uppercase in every commit subject. Follow
+- When the branch name contains a tracker key (such as `feat/PROJ-123-phone` or
+  `fix/proj-456-title`), put the key in uppercase in every commit subject. Follow
   the repository convention and commit linter; without one, end the subject
-  with `(HRS-707)`. Never invent a key.
+  with `(PROJ-123)`. Never invent a key.
 - Do not use Conventional Commits prefixes (`fix:`, `feat:`) in pull request
-  titles. When the task comes from Jira, start the title with the key, then a
-  short sentence: `HRS-559 Keep the low quality modal circle round`.
-- Heuristik Jira keys use the `HRS-` prefix since 2026-11-09, not `HH-`. An old
-  `HH-` key redirects to its new issue: read that issue in Jira to get the
-  `HRS-` key. Do not rewrite pushed history to change old keys.
+  titles. When the task comes from an issue tracker, start the title with the
+  key, then a short sentence: `PROJ-123 Keep the dialog circle round`.
 - Before publishing, rerun checks, revalidate the state and show repository,
   remote, branch and exact OID. Ask for human authorization for that
   destination and push that OID. Never force, delete, mirror, or push tags or
