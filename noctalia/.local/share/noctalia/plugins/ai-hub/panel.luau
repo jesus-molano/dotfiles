@@ -205,7 +205,7 @@ end
 
 function onOpenAgentView()
 	noctalia.runAsync(
-		"command -v agy >/dev/null 2>&1 && exec uwsm app -- ghostty -e agy agentview || exec notify-send 'AI Hub' 'Antigravity CLI (agy) is not installed.'",
+		"command -v agy >/dev/null 2>&1 && exec uwsm app -t service -- ghostty -e agy agentview || exec notify-send 'AI Hub' 'Antigravity CLI (agy) is not installed.'",
 		function() end,
 		5000
 	)
