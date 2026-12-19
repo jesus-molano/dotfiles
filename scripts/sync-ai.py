@@ -27,6 +27,7 @@ from ai_sources import (
 
 MISSING = {"$absent": True}
 GRANTS = ".local/state/dotfiles/ai/workflow-grants"
+LOCAL_RULES_REL = ".config/dotfiles/ai-rules.local.md"
 ALL_CLIENTS = ("claude", "codex", "antigravity")
 # Anchored regex (a plain `A|B` list is exact names, but `mcp__.*` needs the regex path).
 # The prompt senders and MCP tools are checked only for the workflow opt-in keyword.
@@ -564,9 +565,23 @@ class Sync:
                 if rel in self.state or linked_here:
                     self.asset(target, {"kind": "absent"}, legacy=linked_here)
 
+    def local_rules(self) -> str | None:
+        # Read relative to self.home (never XDG_CONFIG_HOME or AppData\Local) so tests
+        # stay hermetic and Windows MSIX apps do not redirect the private overlay.
+        path = self.home / LOCAL_RULES_REL
+        value = self.observe(path)
+        if value["kind"] == "link":
+            raise ValueError(f"Linked local AI rules not allowed: {path}")
+        if value["kind"] == "absent":
+            return None
+        if value["kind"] != "file":
+            raise ValueError(f"Expected a regular file for local AI rules: {path}")
+        return base64.b64decode(value["data"]).decode("utf-8-sig").replace("\r\n", "\n").strip() or None
+
     def claude(self):
         base = self.home / ".claude"
-        self.asset(base / "CLAUDE.md", file_value(instructions("claude", self.platform, self.root)))
+        local_rules = self.local_rules()
+        self.asset(base / "CLAUDE.md", file_value(instructions("claude", self.platform, self.root, local_rules)))
         for name, text in roles("claude", self.platform, self.root).items():
             self.asset(base / "agents" / name, file_value(text))
         for name in sorted(RETIRED_ROLES):
@@ -650,14 +665,23 @@ class Sync:
 
     def codex(self):
         base = self.home / ".codex"
+        local_rules = self.local_rules()
         source = self.root / "codex/.codex/AGENTS.md"
-        desired = file_value(instructions("codex", self.platform, self.root))
         if self.platform == "linux":
             desired = {"kind": "link", "target": str(source)}
             # Stow owns this link. Keep its lexical (normally relative) target.
             if (base / "AGENTS.md").is_symlink() and (base / "AGENTS.md").resolve() == source.resolve():
                 desired = snapshot(base / "AGENTS.md")
-        self.asset(base / "AGENTS.md", desired, self.known_legacy_file(base / "AGENTS.md", source))
+            self.asset(base / "AGENTS.md", desired, self.known_legacy_file(base / "AGENTS.md", source))
+            override = base / "AGENTS.override.md"
+            override_rel = str(override.relative_to(self.home))
+            if local_rules:
+                self.asset(override, file_value(instructions("codex", "linux", self.root, local_rules)))
+            elif self.state.get(override_rel, {}).get("value", {}).get("kind", "absent") != "absent":
+                self.asset(override, {"kind": "absent"})
+        else:
+            desired = file_value(instructions("codex", self.platform, self.root, local_rules))
+            self.asset(base / "AGENTS.md", desired, self.known_legacy_file(base / "AGENTS.md", source))
         role_files = roles("codex", self.platform, self.root)
         for name, text in role_files.items():
             source = self.root / "codex/.codex/agents" / name
@@ -776,7 +800,7 @@ class Sync:
         # and CLI settings. No persistent single-task custom agents under
         # ~/.gemini/config/agents/ (use Orchestrator + Skills + built-in research/browser).
         base = self.home / ".gemini/config"
-        self.asset(base / "AGENTS.md", file_value(instructions("antigravity", self.platform, self.root)))
+        self.asset(base / "AGENTS.md", file_value(instructions("antigravity", self.platform, self.root, self.local_rules())))
         hooks = hook_scripts(self.root)
         for name in ("ai-guard.py", "project-gate.py"):
             self.asset(base / "hooks" / name, file_value(hooks[name]))

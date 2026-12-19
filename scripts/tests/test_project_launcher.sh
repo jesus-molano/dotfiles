@@ -95,7 +95,7 @@ if HOME="$test_root" PROJECT_SESSION_DRY_RUN=1 "$launcher" run projects "$nvim_s
 	exit 1
 fi
 
-if rg -q 'session_[A-Za-z0-9_]+_[0-9a-f]{12}' <<<"$project_list$actions_list"; then
+if grep -Eq 'session_[A-Za-z0-9_]+_[0-9a-f]{12}' <<<"$project_list$actions_list"; then
 	printf '%s\n' 'FAIL: el launcher expuso un identificador interno de proyecto.' >&2
 	exit 1
 fi

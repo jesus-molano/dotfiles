@@ -53,26 +53,14 @@ run 'Pruebas Python' env PYTHONDONTWRITEBYTECODE=1 \
 run 'Generación de temas terminales y Micro' env PYTHONDONTWRITEBYTECODE=1 \
 	python3 scripts/tests/test_terminal_theme_generation.py
 
-for test in \
-	test_dotf_function.sh \
-	test_runtime_compatibility.sh \
-	test_keyboard_contract.sh \
-	test_kanata_device_watcher.sh \
-	test_brave_browser_contract.sh \
-	test_appearance_switch.sh \
-	test_setup_brave_theme_policy.sh \
-	test_desktop_surface.sh \
-	test_thunderbird_theme.sh \
-	test_stow_lint.sh \
-	test_install_transaction.sh \
-	test_backup_portable.sh \
-	test_desktop_notify.sh \
-	test_system_etc_transaction.sh \
-	test_game_run_dnd.sh \
-	test_demo_studio.sh \
-	test_chatgpt_background.sh \
-	test_auto_route_audio.sh \
-	test_android_environment.sh; do
+mapfile -t shell_tests < <(
+	find scripts/tests -maxdepth 1 -type f -name 'test_*.sh' -printf '%f\n' | LC_ALL=C sort
+)
+((${#shell_tests[@]})) || {
+	printf '%s\n' 'No se encontraron pruebas Shell en scripts/tests.' >&2
+	exit 1
+}
+for test in "${shell_tests[@]}"; do
 	run "$test" bash "scripts/tests/$test"
 done
 

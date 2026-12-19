@@ -21,7 +21,7 @@ Design goals, in order:
 
 | Piece | Source | Claude Code | Codex | Antigravity |
 |---|---|---|---|---|
-| Global rules | `ai/rules/common.md` + `ai/adapters/<client>.md` + `ai/adapters/<platform>.md` | `~/.claude/CLAUDE.md` (generated) | `~/.codex/AGENTS.md` (generated, versioned) | `~/.gemini/config/AGENTS.md` (generated; no parallel `GEMINI.md`) |
+| Global rules | `ai/rules/common.md` + `ai/adapters/<client>.md` + `ai/adapters/<platform>.md` (+ optional `~/.config/dotfiles/ai-rules.local.md`) | `~/.claude/CLAUDE.md` (generated) | `~/.codex/AGENTS.md` (generated, versioned; on Linux, local rules use `~/.codex/AGENTS.override.md`) | `~/.gemini/config/AGENTS.md` (generated; no parallel `GEMINI.md`) |
 | Project rules | Each repository | `CLAUDE.md` and `AGENTS.md` (`claude-md-and-agents-md`) | `AGENTS.md` | `AGENTS.md` |
 | Skills | `ai/skills/` (15 own + vendored `playwright-cli`) | `~/.claude/skills/` | `~/.agents/skills/` | `~/.gemini/config/skills/` *(excludes Claude-only `verify`, and Linux-only `cachyos-host-audit` on Windows)* |
 | Roles | `ai/roles/*.json` | `~/.claude/agents/*.md` | `~/.codex/agents/*.toml` | — *(uses Orchestrator + skills + built-in `research` and `browser` to avoid subagent token overhead)* |
@@ -73,7 +73,7 @@ local `model` choice and `trustedWorkspaces` are never modified.
 
 | Piece | Managed value | Why |
 |---|---|---|
-| `~/.gemini/config/AGENTS.md` | `common.md` + `antigravity.md` + `<platform>.md` | Always-on rules (~150 lines, well under Antigravity's 24 KB file cap and 20k-token rules budget). No parallel `GEMINI.md`, because Antigravity loads both cumulatively. |
+| `~/.gemini/config/AGENTS.md` | `common.md` + `antigravity.md` + `<platform>.md` (+ optional `ai-rules.local.md`) | Always-on rules (~150 lines, well under Antigravity's 24 KB file cap and 20k-token rules budget; any local overlay counts toward the cap). No parallel `GEMINI.md`, because Antigravity loads both cumulatively. |
 | `~/.gemini/config/skills/` | Links (Linux) or copies (Windows) of `ai/skills/`, excluding `verify` (Claude Code pre-commit skill) and `cachyos-host-audit` on Windows | Shared by App, CLI and IDE. Antigravity natively honors `disable-model-invocation: true` on user skills. |
 | `~/.gemini/config/agents/` | None *(deliberately empty)* | Avoids the subagent cold-start token multiplier and shared 20k customization-budget tax. Antigravity uses a single thread or **Orchestrator** plus skills, and falls back to the tuned built-in `research` and `browser` subagents only when isolation genuinely helps. |
 | `~/.gemini/config/hooks.json` | Named blocks `ai-guard` (`PreToolUse`, `PreInvocation`), `project-gate` (`SessionStart`, `PostToolUse`, `PreToolUse`, `Stop`), and on Linux `notify` (`Stop` via `antigravity-notify`) | Foreign and plugin hooks stay untouched. Both Python scripts auto-detect Antigravity's camelCase protojson protocol and return `exit 0` with `{"decision": "deny"|"allow"|"continue"|"stop"}` because non-zero exits fail open in Antigravity user hooks. `ai-guard.py` fast-paths non-initial `PreInvocation` calls before importing heavy modules, and `project-gate.py session-start` advertises active `ai.*` repo config once per session. |
@@ -445,6 +445,23 @@ Hooks and the status line run with the absolute path of the Python that ran
 `cachyos-host-audit` and the Stop notification are Linux-only. In a new session
 check `/memory`, `/skills`, `/agents`, `/hooks`, `/permissions` and `/mcp`.
 This GUI check must happen on the work PC; Linux tests do not replace it.
+
+### Machine-local rules (outside Git)
+
+Keep company-specific or private instructions (issue-tracker prefixes, internal
+PR rules) in an optional overlay file outside Git:
+
+- **Linux:** `~/.config/dotfiles/ai-rules.local.md`
+- **Windows:** `%USERPROFILE%\.config\dotfiles\ai-rules.local.md` *(outside
+  `AppData\Local`, so MSIX apps do not virtualize it)*
+
+When the file exists and is non-empty, `sync-ai.py` appends it to the generated
+`CLAUDE.md` and `AGENTS.md` files for all configured clients inside the same
+transaction. On Linux, Codex keeps `~/.codex/AGENTS.md` as the Stow link and
+receives the combined instructions in `~/.codex/AGENTS.override.md` (removed
+cleanly if the overlay file is deleted). `scripts/render-ai.py` never reads this
+file, so private rules cannot enter the versioned repository. `sync-ai.py`
+rejects symlinks, reparse points and non-regular files at that path.
 
 ## MCP and permissions
 
