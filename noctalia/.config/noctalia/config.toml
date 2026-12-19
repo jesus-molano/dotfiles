@@ -406,7 +406,8 @@ wallpaper_scheme = "m3-tonal-spot"
 # El template integrado de beta.8 fusiona la paleta en STARSHIP_CONFIG. Usamos
 # uno completo para que su salida siempre sea un archivo generado, no el enlace
 # de Stow de starship.toml.
-builtin_ids = [ "btop", "ghostty", "gtk3", "gtk4", "hyprland", "kcolorscheme", "kitty", "qt" ]
+builtin_ids = [ "btop", "ghostty", "gtk3", "gtk4", "hyprland", "kcolorscheme", "qt" ]
+community_ids = [ "yazi", "lazygit", "fzf", "hyprtoolkit" ]
 
 [theme.templates.user.starship]
 input_path = "$XDG_CONFIG_HOME/noctalia/templates/project-atlas-starship.toml"

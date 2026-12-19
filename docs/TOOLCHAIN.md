@@ -68,10 +68,11 @@ El wrapper `codex-desktop`, su entrada de menú y los flags Electron se versiona
 en `hypr-common`. Ambos lanzamientos desactivan el contador comunitario.
 Se usa Wayland nativo; `--lang=es` no garantiza que toda la interfaz esté traducida.
 
-`start-chatgpt-background` inicia la app al entrar en Hyprland, sin duplicar un
-proceso existente. La regla coloca sus ventanas en `special:chatgpt silent`.
-`Hyper + W` alterna ese escritorio; las capturas y proyectos usan `--focus` para
-revelarlo sin ocultarlo cuando ya está visible. `Hyper + O` queda libre y
+`start-ai-background` inicia el proveedor seleccionado al entrar en Hyprland, sin
+duplicar un proceso existente. Las reglas colocan cada cliente en su escritorio
+especial (`special:antigravity`, `special:claude` o `special:chatgpt` en modo
+`silent`). `Hyper + W` alterna ese escritorio; las capturas y proyectos usan
+`hypr-ai --focus` para revelarlo sin ocultarlo cuando ya está visible.
 `Hyper + C` conserva el modo cafeína.
 
 La instalación inicial de ChatGPT Community usa la base oficial Linux, sin

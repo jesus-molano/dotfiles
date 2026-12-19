@@ -104,13 +104,13 @@ local function copy_to_clipboard(context)
   vim.fn.setreg("*", context)
 end
 
-local function focus_chatgpt()
-  if vim.fn.executable("hypr-chatgpt") == 0 then
-    vim.notify("No se encontró hypr-chatgpt en PATH", vim.log.levels.ERROR)
+local function focus_ai()
+  if vim.fn.executable("hypr-ai") == 0 then
+    vim.notify("No se encontró hypr-ai en PATH", vim.log.levels.ERROR)
     return false
   end
 
-  vim.fn.jobstart({ "hypr-chatgpt", "--focus" }, { detach = true })
+  vim.fn.jobstart({ "hypr-ai", "--focus" }, { detach = true })
   return true
 end
 
@@ -125,10 +125,10 @@ function M.copy_context(opts)
 
   copy_to_clipboard(context)
   if opts.focus then
-    focus_chatgpt()
+    focus_ai()
   end
 
-  vim.notify(opts.focus and "Contexto copiado y ChatGPT Community enfocado" or "Contexto copiado", vim.log.levels.INFO)
+  vim.notify(opts.focus and "Contexto copiado y cliente de IA enfocado" or "Contexto copiado", vim.log.levels.INFO)
   return context
 end
 

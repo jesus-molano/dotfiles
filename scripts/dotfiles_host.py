@@ -172,20 +172,41 @@ def detect_hardware() -> dict[str, Any]:
                 for item in parsed
                 if isinstance(item, dict) and isinstance(item.get("name"), str)
             )
-    wpctl = command_output("wpctl", "status", "-n")
-    audio_section = ""
-    for line in wpctl.splitlines():
-        heading = re.sub(r"^[^A-Za-z]+", "", line).strip().lower()
-        if heading.startswith("sinks:"):
-            audio_section = "sinks"
-            continue
-        if heading.startswith("devices:"):
-            audio_section = "cards"
-            continue
-        entry = re.search(r"(?:\*\s*)?[0-9]+\.\s+(.+?)(?:\s+\[vol:.*)?$", line.strip())
-        if entry and audio_section in ("sinks", "cards"):
-            value = entry.group(1).strip()[:160]
-            (audio_sinks if audio_section == "sinks" else audio_cards).append(value)
+    need_sinks = not audio_sinks
+    need_cards = not audio_cards
+    if need_sinks or need_cards:
+        wpctl = command_output("wpctl", "status", "-n")
+        in_audio = False
+        audio_section = ""
+        for line in wpctl.splitlines():
+            stripped = line.strip()
+            heading = re.sub(r"^[^A-Za-z]+", "", stripped).lower()
+            if heading == "audio":
+                in_audio = True
+                audio_section = ""
+                continue
+            if heading in ("video", "settings"):
+                in_audio = False
+                audio_section = ""
+                continue
+            if not in_audio:
+                continue
+            if heading.startswith("sinks:"):
+                audio_section = "sinks" if need_sinks else ""
+                continue
+            if heading.startswith("devices:"):
+                audio_section = "cards" if need_cards else ""
+                continue
+            # Reset on any other section header so streams and sources never pollute sinks.
+            if heading.endswith(":"):
+                audio_section = ""
+                continue
+            entry = re.search(r"(?:\*\s*)?[0-9]+\.\s+(.+)$", stripped)
+            if entry and audio_section in ("sinks", "cards"):
+                value = re.sub(r"\s+\[vol:.*$", "", entry.group(1)).strip()
+                value = re.sub(r"\s+\[(?:alsa|bluez5)\]$", "", value).strip()[:160]
+                if value:
+                    (audio_sinks if audio_section == "sinks" else audio_cards).append(value)
     audio_sinks = sorted(set(audio_sinks))
     audio_cards = sorted(set(audio_cards))
     detected = {
@@ -200,7 +221,13 @@ def detect_hardware() -> dict[str, Any]:
         "audio": {"sinks": audio_sinks, "cards": audio_cards},
     }
     detected["detected_at"] = int(time.time())
-    fingerprint_input = {key: value for key, value in detected.items() if key != "detected_at"}
+    # Exclude ephemeral Bluetooth audio endpoints so connecting headphones keeps the host fingerprint stable.
+    stable_audio = {
+        "sinks": [name for name in audio_sinks if not name.startswith(("bluez_output.", "bluez_input.", "bluez_capture_"))],
+        "cards": [name for name in audio_cards if not name.startswith("bluez_card.")],
+    }
+    fingerprint_input = {key: value for key, value in detected.items() if key not in ("detected_at", "audio")}
+    fingerprint_input["audio"] = stable_audio
     detected["fingerprint"] = hashlib.sha256(json.dumps(fingerprint_input, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     return detected
 

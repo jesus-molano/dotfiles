@@ -20,7 +20,6 @@ assert_after(
     "mise activate fish",
     (
         'fish_add_path -g "$PNPM_HOME"',
-        'fish_add_path -g "$ANDROID_HOME/platform-tools"',
         'fish_add_path -g "$HOME/.local/bin"',
     ),
 )

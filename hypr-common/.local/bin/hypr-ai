@@ -30,7 +30,7 @@ esac
 class="$("$resolver" class "$provider")"
 workspace_name="$("$resolver" workspace "$provider")"
 # Only the fixed resolver supplies these strings; never interpolate user input in Lua.
-[[ "$class" == antigravity || "$class" == com.anthropic.Claude || "$class" == codex-desktop ]] || exit 2
+[[ "$class" == antigravity-app || "$class" == com.anthropic.Claude || "$class" == codex-desktop ]] || exit 2
 [[ "$workspace_name" == antigravity || "$workspace_name" == claude || "$workspace_name" == chatgpt ]] || exit 2
 focus_expression="hl.dispatch(hl.dsp.focus({ window = \"class:^${class//./\\.}$\" }))"
 # Lua needs a second escape for the literal dots in its regex string.

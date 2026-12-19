@@ -132,16 +132,16 @@ fi''')
         repo = self.home / 'Project'
         repo.mkdir()
         result = self.run_app('--provider', 'antigravity', '--directory', str(repo),
-                              TEST_CLASS='antigravity', TEST_WORKSPACE='antigravity')
+                              TEST_CLASS='antigravity-app', TEST_WORKSPACE='antigravity')
         self.assertIn(f'launch:app -- {self.bin / "desktop"} {repo}', result)
 
         # Even when an Antigravity window already exists, --directory opens the target folder.
         self.log.write_text('')
         repo2 = self.home / 'ProjectTwo'
         repo2.mkdir()
-        self.clients.write_text(json.dumps([{'class': 'antigravity', 'workspace': {'name': '3'}}]))
+        self.clients.write_text(json.dumps([{'class': 'antigravity-app', 'workspace': {'name': '3'}}]))
         result2 = self.run_app('--provider', 'antigravity', '--directory', str(repo2),
-                               TEST_CLASS='antigravity', TEST_WORKSPACE='antigravity')
+                               TEST_CLASS='antigravity-app', TEST_WORKSPACE='antigravity')
         self.assertIn(f'launch:app -- {self.bin / "desktop"} {repo2}', result2)
 
         self.log.write_text('')

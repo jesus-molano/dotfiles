@@ -8,3 +8,4 @@
 ^flatpak-remotes\.csv
 ^LICENSE
 ^system-etc
+(^|/)\.claude(/|$)

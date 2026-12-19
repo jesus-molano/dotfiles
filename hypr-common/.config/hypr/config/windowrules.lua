@@ -19,6 +19,11 @@ hl.window_rule({ match = { class = "^(org\\.kde\\.ark)$" }, size = { "max(monito
 hl.window_rule({ match = { class = "^(.*satty.*)$", title = "^(Satty)$" }, min_size = { "max(monitor_w, monitor_h)*0.35", "min(monitor_w, monitor_h)*0.35" }, float = true })
 hl.window_rule({ match = { class = "^(dev\\.)?(noctalia\\.Noctalia(\\.Settings)?)$" }, float = true, size = { "monitor_w*0.70", "monitor_h*0.70" } })
 hl.window_rule({
+    name = "route-antigravity-to-background",
+    match = { initial_class = "^antigravity-app$" },
+    workspace = "special:antigravity silent",
+})
+hl.window_rule({
     name = "route-chatgpt-to-background",
     match = { initial_class = "^codex-desktop$" },
     workspace = "special:chatgpt silent",
@@ -49,10 +54,10 @@ hl.window_rule({
 })
 
 -- Opacity Overrides
-local terminals = "^(kitty|ghostty|[Kk]onsole|Alacritty|gnome-terminal|xfce[0-9]?-terminal)$"
+local terminals = "^(kitty|ghostty|com\\.mitchellh\\.ghostty|[Kk]onsole|Alacritty|gnome-terminal|xfce[0-9]?-terminal)$"
 
 hl.window_rule({ match = { class = "^(brave-browser|chromium|firefox|zen)$" }, opacity = "1.0 override" })
-hl.window_rule({ match = { class = "^(antigravity|Antigravity|com\\.anthropic\\.Claude|codex-desktop|code|codium)$" }, opacity = "1.0 override" })
+hl.window_rule({ match = { class = "^(antigravity|antigravity-app|Antigravity|com\\.anthropic\\.Claude|codex-desktop|code|codium)$" }, opacity = "1.0 override" })
 hl.window_rule({ match = { class = terminals }, opacity = "1.0 override" }) -- Override opacity in favor of terminal settings for opacity. If your terminal doesn't support transparency, you can remove this rule.
 hl.window_rule({ match = { class = "^(org.kde.haruna|.*plex.*|org\\.kde\\.gwenview|.*vlc.*)$" }, opacity = "1.0 override" })
 

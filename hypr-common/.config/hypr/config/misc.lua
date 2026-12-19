@@ -19,7 +19,7 @@ hl.config({
         },
         middle_click_paste = false,
         enable_swallow = true,
-        swallow_regex = "(kitty|ghostty|[Kk]onsole|Alacritty|gnome-terminal|xfce[0-9]?-terminal)",
+        swallow_regex = "(kitty|ghostty|com\\.mitchellh\\.ghostty|[Kk]onsole|Alacritty|gnome-terminal|xfce[0-9]?-terminal)",
         -- Stable 75 Hz desktop; enable VRR per external output only after a
         -- physical monitor test.
         vrr = 0,
@@ -35,6 +35,7 @@ hl.config({
 })
 
 hl.permission({ binary = "/usr/bin/grim", type = "screencopy", mode = "allow" })
+hl.permission({ binary = "/usr/bin/hyprpicker", type = "screencopy", mode = "allow" })
 hl.permission({ binary = "/usr/bin/noctalia", type = "screencopy", mode = "allow" })
 hl.permission({
     binary = "/usr/(lib|libexec|lib64)/xdg-desktop-portal-hyprland",

@@ -15,7 +15,7 @@ PROVIDERS = {
     'antigravity': {
         'desktop': 'antigravity',
         'cli': 'agy',
-        'class': 'antigravity',
+        'class': 'antigravity-app',
         'workspace': 'antigravity',
         'label': 'Antigravity',
     },

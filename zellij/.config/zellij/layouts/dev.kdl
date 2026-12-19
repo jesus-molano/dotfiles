@@ -6,8 +6,8 @@ layout {
         children
     }
 
-    // ChatGPT Community is the main work app. Zellij starts with one useful
-    // shell and only creates panes or tabs when requested with Alt+Z.
+    // Zellij starts with one useful shell and only creates panes or tabs when
+    // requested with Ctrl+G.
     tab name="work" focus=true {
         pane name="shell" focus=true
     }

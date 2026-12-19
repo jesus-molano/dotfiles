@@ -310,6 +310,113 @@ preferred_sink_prefix = "bluez_output.20_06_10_13_61_73."
                 self.assertEqual(plan["capabilities"], expected_capabilities)
                 self.assertEqual(plan["modules"].count("gpu-nvidia"), len(expected_capabilities))
 
+    def test_detection_wpctl_fallback_ignores_streams_and_sources(self) -> None:
+        wpctl_output = (
+            "Audio\n"
+            " ├─ Devices:\n"
+            " │      42. alsa_card.pci-0000_07_00.1          [alsa]\n"
+            " │      43. alsa_card.pci-0000_09_00.4          [bluez5]\n"
+            " │\n"
+            " ├─ Sinks:\n"
+            " │  *   50. alsa_output.pci-0000_07_00.1.hdmi-stereo [vol: 0.40 MUTED]\n"
+            " │\n"
+            " ├─ Sources:\n"
+            " │      51. alsa_input.pci-0000_09_00.4.analog-stereo [vol: 1.00]\n"
+            " │\n"
+            " ├─ Filters:\n"
+            " │      52. filter.node\n"
+            " │\n"
+            " └─ Streams:\n"
+            "        60. Brave\n"
+            "             61. output_FL       > PHL 273V7:playback_FL\t[active]\n"
+            "Video\n"
+            " ├─ Devices:\n"
+            " │      70. Integrated Camera [v4l2]\n"
+            " ├─ Sinks:\n"
+            " │      71. video.sink\n"
+            "Settings\n"
+            " └─ Default Configured Devices:\n"
+            "        80. Audio/Sink alsa_output.default\n"
+        )
+        outputs = {
+            ("wpctl", "status", "-n"): wpctl_output,
+        }
+        with mock.patch.object(
+            HOST_MODULE,
+            "command_output",
+            side_effect=lambda *args, timeout=3.0: outputs.get(tuple(args), ""),
+        ):
+            detected = HOST_MODULE.detect()
+        self.assertEqual(detected["audio"]["sinks"], ["alsa_output.pci-0000_07_00.1.hdmi-stereo"])
+        self.assertEqual(
+            detected["audio"]["cards"],
+            ["alsa_card.pci-0000_07_00.1", "alsa_card.pci-0000_09_00.4"],
+        )
+
+    def test_detection_wpctl_fills_only_missing_pactl_list(self) -> None:
+        outputs = {
+            ("pactl", "-f", "json", "list", "sinks"): json.dumps(
+                [{"name": "alsa_output.pci-0000_07_00.1.hdmi-stereo"}]
+            ),
+            ("pactl", "-f", "json", "list", "cards"): "",
+            ("wpctl", "status", "-n"): (
+                "Audio\n"
+                " ├─ Devices:\n"
+                " │      42. alsa_card.pci-0000_07_00.1 [alsa]\n"
+                " ├─ Sinks:\n"
+                " │  *   50. wpctl-ignored-sink [vol: 0.80]\n"
+            ),
+        }
+        with mock.patch.object(
+            HOST_MODULE,
+            "command_output",
+            side_effect=lambda *args, timeout=3.0: outputs.get(tuple(args), ""),
+        ):
+            detected = HOST_MODULE.detect()
+        self.assertEqual(detected["audio"]["sinks"], ["alsa_output.pci-0000_07_00.1.hdmi-stereo"])
+        self.assertEqual(detected["audio"]["cards"], ["alsa_card.pci-0000_07_00.1"])
+
+    def test_detection_prefers_pactl_and_keeps_fingerprint_stable_across_bluetooth(self) -> None:
+        base_sinks = [{"name": "alsa_output.pci-0000_07_00.1.hdmi-stereo"}]
+        other_wired_sinks = [{"name": "alsa_output.pci-0000_07_00.1.hdmi-stereo-extra1"}]
+        base_cards = [{"name": "alsa_card.pci-0000_07_00.1"}]
+        bt_sinks = base_sinks + [
+            {"name": "bluez_output.20_06_10_13_61_73.1"},
+            {"name": "bluez_input.20:06:10:13:61:73"},
+            {"name": "bluez_capture_internal.20:06:10:13:61:73"},
+        ]
+        bt_cards = base_cards + [{"name": "bluez_card.20_06_10_13_61_73"}]
+        wpctl_noise = (
+            "Audio\n"
+            " ├─ Devices:\n"
+            " │      42. alsa_card.pci-0000_07_00.1          [alsa]\n"
+            " ├─ Sinks:\n"
+            " │  *   50. wpctl-noise-sink [vol: 0.50]\n"
+        )
+
+        def run_detect(sinks: list[dict[str, str]], cards: list[dict[str, str]]) -> dict[str, object]:
+            outputs = {
+                ("pactl", "-f", "json", "list", "sinks"): json.dumps(sinks),
+                ("pactl", "-f", "json", "list", "cards"): json.dumps(cards),
+                ("wpctl", "status", "-n"): wpctl_noise,
+            }
+            with mock.patch.object(
+                HOST_MODULE,
+                "command_output",
+                side_effect=lambda *args, timeout=3.0: outputs.get(tuple(args), ""),
+            ):
+                return HOST_MODULE.detect()
+
+        without_bt = run_detect(base_sinks, base_cards)
+        with_bt = run_detect(bt_sinks, bt_cards)
+        different_wired = run_detect(other_wired_sinks, base_cards)
+        self.assertEqual(without_bt["audio"]["sinks"], ["alsa_output.pci-0000_07_00.1.hdmi-stereo"])
+        self.assertEqual(without_bt["audio"]["cards"], ["alsa_card.pci-0000_07_00.1"])
+        self.assertIn("bluez_output.20_06_10_13_61_73.1", with_bt["audio"]["sinks"])
+        self.assertIn("bluez_card.20_06_10_13_61_73", with_bt["audio"]["cards"])
+        self.assertEqual(without_bt["fingerprint"], with_bt["fingerprint"])
+        self.assertNotEqual(without_bt["fingerprint"], different_wired["fingerprint"])
+
     def test_read_only_resolve_rejects_invalid_rendered_preferences(self) -> None:
         invalid_hosts = {
             "monitor": '''schema = 1
