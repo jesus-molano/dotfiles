@@ -149,3 +149,30 @@ Bloquea la sesión con `Win+L` sin cerrar sesión ni suspender el equipo para qu
 - **Settings → Providers → Claude**: añade `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` y deja **Compact idle threads** en **When you return**.
 - **Settings → Maintenance**: mantén activo **Continue threads after restarts**.
 - En el composer, usa `@modelo` para delegar subtareas a otro proveedor sin cambiar el hilo principal.
+
+## Puesta a punto avanzada
+
+### Skills de Theo (`t3dotgg/tstack`)
+
+- `t3dotgg/tstack` agrupa skills MIT compatibles con T3 Code (`full-send`, `full-stop`, `council`, `babysit-pr`, `file-pr`, `takeover`, `modernize`, `catch-up`).
+- Guarda preferencias personales (modelos del `council`, reglas de PR) en `AGENTS.md` o `CLAUDE.md` para no tocar las skills al actualizarlas.
+- Revisa cada skill antes de añadirla a `ai/skills/` para mantener tus reglas de commit y evitar duplicados.
+
+### Generadores de texto y cuotas
+
+- **Text generators**: añade un modelo rápido en **Settings → Providers → Text generators** y asígnalo en **Settings → Threads → Text generation model** para títulos, ramas, commits, PRs y limpieza de voz sin gastar sesiones completas de agentes.
+- **Usage y límites**: activa **Usage access** en **Settings → Providers** (`Ctrl+U`, `/usage-limits` y widget móvil **Subscription usage**).
+- **Auto-reanudación**: activa **Resume after usage limits** y **Snooze until limits reset** en **Settings → Threads**.
+- **Thread details**: muestra **Context window** y **Usage limits** junto a **Git actions**.
+- **Ahorro opcional**: **Settings → Threads → Suggest next prompt** viene activo y consume 1 petición cacheada por turno; desactívalo si prefieres ahorrar cuota.
+
+### Flujo tipo Inbox y automatización
+
+- `Ctrl+Enter`: en un hilo nuevo lo lanza en segundo plano y abre otro borrador; en un hilo inactivo envía y salta al siguiente.
+- `Shift+clic` en modelos (hilo nuevo de repo Git): lanza el mismo prompt en varios modelos y worktrees en paralelo.
+- **Follow-up behavior** (**Settings → Chat**): alterna `Queue` o `Steer`; `Ctrl+Enter` invierte la acción, `Alt+↑` edita el último encolado y `Ctrl+Shift+Enter` envía el primero en cola.
+- **Side chats** (`/btw`, `/side` o **Ask in side chat**), **Prompt stash** (`Ctrl+S`), **Edit from here → Revert files too**, **Settings → Labs → Thread pop-out windows** y **Settings → Projects → Import projects and their threads**.
+- **SnapShots** (**Settings → SnapShots**): captura ventana y texto de accesibilidad en Hyprland y Windows (doble `Shift` por defecto en Windows).
+- **Voz y lectura local** (**Settings → Voice**): dictado con `Ctrl+Shift+D`, **Read aloud** local con Kokoro o Qwen3-TTS (Vulkan) y **Raw audio** para modelos compatibles.
+- **Terminal en Windows**: si prefieres Git Bash, define `T3CODE_TERMINAL_SHELL=C:\Program Files\Git\bin\bash.exe` (no `git-bash.exe`) en las variables de usuario.
+- **Workflows y MCP externo**: activa **Settings → Labs → Workflows** para pipelines TypeScript en `~/.t3/workflows/`, expón tu entorno por MCP OAuth con **Use T3 Code in another app (MCP)** o usa `t3 thread start/send --wait` en scripts locales.
