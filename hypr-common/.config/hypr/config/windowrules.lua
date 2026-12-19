@@ -57,7 +57,7 @@ hl.window_rule({
 local terminals = "^(kitty|ghostty|com\\.mitchellh\\.ghostty|[Kk]onsole|Alacritty|gnome-terminal|xfce[0-9]?-terminal)$"
 
 hl.window_rule({ match = { class = "^(brave-browser|chromium|firefox|[Gg]oogle-chrome|zen)$" }, opacity = "1.0 override" })
-hl.window_rule({ match = { class = "^(antigravity|antigravity-app|Antigravity|com\\.anthropic\\.Claude|codex-desktop|code|codium)$" }, opacity = "1.0 override" })
+hl.window_rule({ match = { class = "^(antigravity|antigravity-app|Antigravity|com\\.anthropic\\.Claude|codex-desktop|com\\.t3tools\\.T3Code|code|codium)$" }, opacity = "1.0 override" })
 hl.window_rule({ match = { class = terminals }, opacity = "1.0 override" }) -- Override opacity in favor of terminal settings for opacity. If your terminal doesn't support transparency, you can remove this rule.
 hl.window_rule({ match = { class = "^(org.kde.haruna|.*plex.*|org\\.kde\\.gwenview|.*vlc.*)$" }, opacity = "1.0 override" })
 

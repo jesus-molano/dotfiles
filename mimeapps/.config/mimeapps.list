@@ -7,6 +7,7 @@ x-scheme-handler/about=brave-browser.desktop
 x-scheme-handler/unknown=brave-browser.desktop
 application/pdf=org.kde.okular.desktop
 x-scheme-handler/claude=com.anthropic.Claude.desktop
+x-scheme-handler/t3code=com.t3tools.T3Code.desktop
 
 [Added Associations]
 text/markdown=nvim.desktop;

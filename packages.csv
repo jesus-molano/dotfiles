@@ -98,6 +98,7 @@ base,system,gnome-keyring,native
 base,system,jq,native
 base,system,socat,native
 base,system,networkmanager-openvpn,native
+base,system,tailscale,native
 base,system,bluez,native
 base,system,bluez-utils,native
 base,system,tuned-cachy,native
@@ -143,4 +144,5 @@ bundle:productivity-extra,development,qmd,aur
 bundle:productivity-extra,utility,ttyper,native
 base,development,1password,aur
 base,development,1password-cli,aur
+base,development,t3code-bin,aur
 base,development,visual-studio-code-bin,aur
