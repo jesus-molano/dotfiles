@@ -20,6 +20,7 @@ El archivo `~/.t3/service.env` (permisos `600`) define el puerto local y desacti
 T3CODE_PORT=3773
 T3CODE_TELEMETRY_ENABLED=false
 DO_NOT_TRACK=1
+T3CODE_FEATURE_FLAGS=secret_providers
 ```
 
 No fijes `T3CODE_HOST` a una IP externa: dejarlo en `127.0.0.1:3773` permite publicar el servicio mediante T3 Connect (`cloudflared`) y `tailscale serve` sin abrir puertos en LAN.
@@ -46,11 +47,13 @@ t3 status
 
 1. Inicia sesión con `tailscale up`.
 2. Activa MagicDNS y certificados HTTPS en la consola de Tailscale.
-3. Publica el servicio solo en tu tailnet:
+3. Publica el servicio en segundo plano solo en tu tailnet (se conserva tras reiniciar):
 
 ```bash
-tailscale serve --https=443 http://127.0.0.1:3773
+tailscale serve --bg --https=443 http://127.0.0.1:3773
 ```
+
+Para retirarlo: `tailscale serve --https=443 off`.
 
 Para tráfico directo por `tailscale0`, permite solo esa interfaz en `ufw` si tu política local lo requiere. No abras el puerto `3773` en interfaces públicas o LAN sin necesitarlo.
 
@@ -62,6 +65,7 @@ Activa `loginctl enable-linger "$USER"` para que `t3code.service` arranque al en
 
 - Activa **Settings → Sharing & access → Require approval for new devices** en cada host.
 - Mantén `T3CODE_TELEMETRY_ENABLED=false` y `DO_NOT_TRACK=1` en `~/.t3/service.env`.
+- Activa `T3CODE_FEATURE_FLAGS=secret_providers` en `~/.t3/service.env` y reinicia el servicio para mostrar **Settings → Secrets**.
 - Activa **Settings → Source control & issues → Remove agent credits when merging** para respetar la política de commits sin atribución de IA.
 - Vincula 1Password CLI (`op`) en **Settings → Secrets** y usa referencias `op://vault/item/field` en lugar de pegar claves en texto plano.
 
@@ -70,6 +74,7 @@ Activa `loginctl enable-linger "$USER"` para que `t3code.service` arranque al en
 - Activa **Settings → Browser → Agent browser access** para habilitar las herramientas `preview_*`.
 - En remoto, web y móvil, el host descarga Chromium headless (~120 MB). Ejecuta `t3 browser setup` si falta soporte del sandbox o dependencias en Linux.
 - Importa sesiones autenticadas cerrando antes Chrome o Brave y usando **Settings → Browser → Browser profiles → Add profile**.
+- En `v0.1.17`, si la app usa `localEnvironmentEnabled: false`, la importación de cookies queda deshabilitada; detén temporalmente `t3code.service`, cambia `localEnvironmentEnabled` a `true` para esa copia única y luego restáuralo.
 - En la app de escritorio conectada a otro PC, el **preview tunnel** redirige `localhost` al host remoto de forma local y privada.
 
 ### Configuración por repositorio (`t3.json`)
