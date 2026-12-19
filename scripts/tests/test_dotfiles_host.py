@@ -119,12 +119,14 @@ fi
         by_scope: dict[str, set[str]] = {}
         for scope, _category, package, _source in rows:
             by_scope.setdefault(scope, set()).add(package)
-        self.assertEqual(len(by_scope["base"]), 125)
-        self.assertEqual(len({package for packages in by_scope.values() for package in packages}), 146)
+        self.assertEqual(len(by_scope["base"]), 127)
+        self.assertEqual(len({package for packages in by_scope.values() for package in packages}), 148)
         self.assertIn("bat", by_scope["base"])
         self.assertIn("google-chrome", by_scope["base"])
         self.assertIn("antigravity-cli", by_scope["base"])
         self.assertIn("npm", by_scope["base"])
+        self.assertIn("tailscale", by_scope["base"])
+        self.assertIn("t3code-bin", by_scope["base"])
         self.assertEqual(len(by_scope["bundle:gaming-core"]), 6)
         self.assertEqual(len(by_scope["bundle:gaming-launchers"]), 4)
         self.assertEqual(len(by_scope["bundle:gaming-tools"]), 2)
