@@ -1,6 +1,6 @@
-# Dotfiles de CachyOS + Hyprland
+# Dotfiles de CachyOS + Hyprland + Noctalia
 
-Configuración personal y portable de CachyOS, Hyprland y Noctalia. GNU Stow
+Configuración personal y portable de CachyOS, Hyprland (Lua) y Noctalia. GNU Stow
 despliega una composición por equipo:
 
 ~~~text
@@ -19,23 +19,48 @@ posibilidades; las preferencias son locales.
 | Rollback y migraciones | [docs/RECOVERY.md](docs/RECOVERY.md) |
 | Secretos y Restic | [docs/BACKUP-AND-SECRETS.md](docs/BACKUP-AND-SECRETS.md) |
 | Archivos en `/etc` | [docs/SYSTEM-ETC.md](docs/SYSTEM-ETC.md) |
-| Node, Python, Android, ChatGPT y Codex | [docs/TOOLCHAIN.md](docs/TOOLCHAIN.md) |
+| Node, Python, Android e IA (Antigravity, Claude, Codex) | [docs/TOOLCHAIN.md](docs/TOOLCHAIN.md) |
+| Reglas, skills, roles, hooks y sincronización de IA | [docs/ai.md](docs/ai.md) |
 | Atajos y uso del escritorio | [docs/DESKTOP-WORKFLOW.md](docs/DESKTOP-WORKFLOW.md) |
 | Gaming | [GAMING.md](GAMING.md) |
 
 [dotfiles.toml](dotfiles.toml) es la fuente declarativa. `just list` muestra la
 composición y `just packages` muestra los paquetes efectivos.
 
+## Stack actual
+
+- **Base y sesión:** CachyOS (`linux-cachyos` + LTS, Limine + Snapper, CHWD,
+  `scx_loader`), **UWSM** y **Hyprland (Lua)** con `dwindle`, layout
+  `scrolling` nativo y `ecosystem.enforce_permissions = true`.
+- **Shell y apariencia:** **Noctalia 5.8** (`config.toml`, plugins `ai-hub`,
+  `timer`, `notes`, `screen_recorder` y `special-workspaces`, paletas propias,
+  `builtin_ids` y community templates `yazi`, `lazygit`, `fzf` y `hyprtoolkit`).
+- **Entrada y terminal:** **Kanata** (`Caps` → `Escape` al pulsar, `Hyper` al
+  mantener), **Ghostty**, **Fish** (con Zsh y Bash de respaldo), **Starship**,
+  **Zellij** (modo `locked` con prefijo `Ctrl+G`), **Yazi**, **Mise**,
+  **Atuin**, **Zoxide**, **Television**, **Delta**, **Difftastic** y **Lazygit**.
+- **Apps y editores:** **Neovim (LazyVim)** sincronizado con la paleta activa de
+  Noctalia, VS Code / VSCodium, **Brave** (navegador principal con política
+  Project Atlas), **Google Chrome** (AUR, canal estable), **Dolphin** y
+  **1Password** (con agente SSH).
+- **Flujo IA multi-proveedor:** **Antigravity**, **Claude** y **Codex**
+  gestionados con `ai-provider`, `hypr-ai`, `start-ai-background` y la fuente
+  neutral `ai/` (`just ai-plan`, `just ai-sync`, `just ai-check`).
+- **Bundles opcionales:** `gaming-core`, `gaming-launchers`, `gaming-tools`,
+  `backup`, `local-ai` y `productivity-extra`.
+
 ## Límites
 
-La base cubre Hyprland, Noctalia, Kanata, terminal, navegador, editor y
-toolchain. Los bundles opcionales cubren gaming, backup, IA local y
-productividad.
+La base cubre Hyprland, Noctalia, Kanata, terminal, navegadores, editor,
+toolchain y clientes de IA. Los bundles opcionales cubren gaming, backup, IA
+local (dictado con Whisper) y productividad extra.
 
 La instalación normal no cambia CHWD, drivers NVIDIA, kernel, initramfs,
 arranque, Btrfs, ZRAM, firmware, PWM ni `/etc`. Tampoco instala el SDK de
-Android ni ChatGPT Community (app principal).
-Los ajustes de host y los temas generados permanecen fuera de Git.
+Android ni el paquete externo `codex-desktop` (`antigravity`, `antigravity-cli`,
+`claude-desktop`, `claude-code` y `openai-codex` sí están declarados en
+`packages.csv`). Los ajustes de host y los temas generados permanecen fuera de
+Git.
 
 ## Antes de empezar
 
@@ -74,7 +99,8 @@ git status --short --branch
 ~~~
 
 Para HTTPS, usa `https://github.com/jesus-molano/dotfiles.git`. El checkout
-`$HOME/.dotfiles` debe ser `main`. No apliques Stow desde otra worktree.
+`$HOME/.dotfiles` debe estar en `main`. No ejecutes `just apply` ni
+`just ai-sync` desde otra worktree o rama sin mergear.
 
 ### 3. Detecta y configura el host
 
@@ -186,25 +212,39 @@ En hardware nuevo revisa pantallas, teclado, audio y bundles.
 
 ## Opcionales
 
-No los actives durante la ruta base:
+No los actives durante la ruta base (ejecuta `just apply` y `just ai-sync`
+solo desde `$HOME/.dotfiles` en `main`):
 
 ~~~bash
 # /etc: simular y aplicar un único módulo
 just check-system MODULO
 just apply-system MODULO
 
+# Mantenimiento físico (Btrfs scrub y SMART)
+just check-maintenance
+just apply-maintenance
+
 # Timers Restic: solo tras probar backup y restore
 just check-user-timers
 just apply-user-timers
 
-# Toolchain
+# Dictado local con Whisper
+just dictation-setup
+
+# Toolchain y CodexBar
 just toolchain-check
 just android-check
+just codexbar-check
+
+# IA (Antigravity, Claude Code y Codex)
+just ai-plan
+just ai-sync
 just ai-check
 ~~~
 
 Para el automount usa [docs/SYSTEM-ETC.md](docs/SYSTEM-ETC.md). Para Restic usa
-[docs/BACKUP-AND-SECRETS.md](docs/BACKUP-AND-SECRETS.md).
+[docs/BACKUP-AND-SECRETS.md](docs/BACKUP-AND-SECRETS.md). Para la configuración
+compartida de IA usa [docs/ai.md](docs/ai.md).
 
 ## Comandos diarios
 
@@ -218,6 +258,9 @@ just doctor
 just lint
 just ci
 just doctor-live
+just skills-check
+just ai-plan
+just ai-check
 
 dotf host detect
 dotf host configure
@@ -232,12 +275,9 @@ actual sin escribir. `just doctor-live` audita solo el despliegue vivo.
 
 ## CI y licencia
 
-`just ci` valida Shell, Python, Fish, Zellij y contratos críticos sin sesión
-gráfica, secretos ni permisos administrativos. GitHub Actions repite la suite en
-Arch. CI no demuestra compatibilidad con hardware físico.
+`just ci` valida Shell, Python, Fish, Zellij, skills y contratos críticos sin
+sesión gráfica, secretos ni permisos administrativos. GitHub Actions repite la
+suite en Arch y valida el catálogo nativo en CachyOS. CI no demuestra
+compatibilidad con hardware físico.
 
 Este repositorio personal no declara una licencia de software.
-
-## AI: Claude Code and Codex
-
-Shared rules, skills, roles, guardrails, native Windows and provider switching: [AI guide](docs/ai.md).
