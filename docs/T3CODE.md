@@ -6,6 +6,7 @@ T3 Code controla agentes locales (`claude`, `codex`, `agy`) desde una única int
 
 - Ejecuta un servicio `t3` en segundo plano por cada máquina host (`CachyOS Personal` y, si la política corporativa lo permite, el PC de trabajo Windows).
 - En la app de escritorio, desactiva **Settings → Environments → Local environment**. Así cerrar ventanas no detiene agentes ni el acceso remoto.
+- Si instalas `t3code.service` antes de abrir la app de escritorio por primera vez, la app falla con `This T3 home is unavailable` porque ambos procesos intentan adueñarse de `~/.t3`. Crea `~/.t3/userdata/desktop-settings.json` con `{"localEnvironmentEnabled": false}` (permisos `600`), abre la app y conéctala al servicio local con `t3 pair` desde tu terminal (o mediante `t3 up` + T3 Connect).
 - Usa **Full access** como modo por defecto solo en hosts bajo tu control. Exige **Require approval for new devices** en cada entorno.
 - No uses `tailscale funnel`: expone el plano de control a internet. Usa `tailscale serve` dentro de tu tailnet privada.
 
