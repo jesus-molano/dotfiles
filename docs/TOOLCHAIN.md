@@ -102,9 +102,3 @@ directorio de caché. El rollback usa esa ruta exacta con
 AI configuration (rules, skills, roles, hooks and MCP for Antigravity,
 Claude Code and Codex) is deployed and checked with `just ai-plan`, `just ai-sync` and
 `just ai-check`. See the [AI guide](ai.md).
-
-## T3 Code
-
-T3 Code orquesta `claude`, `codex` y `agy` desde escritorio, web y móvil con
-servicio en segundo plano, navegador integrado y emulador Android. Consulta la
-guía operativa en [T3CODE.md](T3CODE.md).
