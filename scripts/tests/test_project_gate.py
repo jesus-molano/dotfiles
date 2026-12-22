@@ -300,9 +300,24 @@ class VerifyReminderTest(GateCase):
         self.tool("Skill", skill="verification-before-completion")
         self.tool("Write", file_path=str(self.repo / ".git" / "COMMIT_DRAFT"))
         self.tool("Write", file_path=".git/COMMIT_DRAFT")
+        self.tool("Write", file_path=str(self.repo / ".claude" / "COMMIT_DRAFT"))
         self.assertEqual(self.stop().returncode, 0)
         self.tool("Write", file_path=str(self.repo / ".github" / "ci.yml"))
         self.assertEqual(self.stop().returncode, 2)
+
+    def test_the_claude_commit_message_draft_is_not_an_edit_in_a_linked_worktree(self):
+        linked = self.repo.parent / "linked"
+        self.git("worktree", "add", "-q", "-b", "side", str(linked))
+        stop = lambda: self.gate("check", {"cwd": str(linked), "transcript_path": str(self.transcript),
+                                           "session_id": "s1", "stop_hook_active": False}, env=self.env)
+        self.tool("Edit", file_path=str(linked / "a.txt"))
+        self.tool("Skill", skill="verification-before-completion")
+        self.tool("Write", file_path=str(linked / ".claude" / "COMMIT_DRAFT"))
+        self.tool("Write", file_path=str(linked / "pkg" / ".claude" / "COMMIT_DRAFT"))
+        self.tool("Write", file_path=".claude/COMMIT_DRAFT")
+        self.assertEqual(stop().returncode, 0)
+        self.tool("Write", file_path=str(linked / ".claude" / "notes.md"))
+        self.assertEqual(stop().returncode, 2)
 
     def test_the_repository_can_opt_out_with_any_git_false(self):
         self.git("config", "ai.remind", "no")
