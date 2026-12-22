@@ -14,13 +14,16 @@ from pathlib import Path
 
 import tomllib
 
+# No model is pinned: without one, Codex uses the model it recommends for the
+# account, and subagents inherit it. A pinned ID goes stale and may not exist in
+# every plan.
 DEFAULT_TOP = {
-    "model": '"gpt-6-sol"',
     "model_reasoning_effort": '"medium"',
 }
-# Earlier defaults of this repository, replaced by the current one. Any other
-# value is a local choice and is kept.
-RETIRED_DEFAULTS = {"model": ('"gpt-5.6-sol"',)}
+# Model defaults that earlier versions of this repository wrote, removed on
+# sync. Any other value is a local choice and is kept.
+RETIRED_MODELS = ("gpt-5.6-sol", "gpt-6-sol")
+RETIRED_MODEL_KEYS = ((None, "model"), ("agents", "default_subagent_model"))
 DESIRED_TOP = {
     "approval_policy": '"never"',
     "approvals_reviewer": '"user"',
@@ -38,7 +41,6 @@ DESIRED_SECTIONS = {
     "agents": {
         "enabled": "true",
         "max_concurrent_threads_per_session": "3",
-        "default_subagent_model": '"gpt-6-sol"',
         "default_subagent_reasoning_effort": '"medium"',
     },
     "tui": {
@@ -105,13 +107,27 @@ def set_key(lines: list[str], section: str | None, key: str, value: str) -> None
     lines.insert(insertion, f"{key} = {value}\n")
 
 
+def drop_retired_models(lines: list[str]) -> None:
+    """Remove the model lines that still hold an old default of this repository."""
+    retired = "|".join(re.escape(model) for model in RETIRED_MODELS)
+    for section, key in RETIRED_MODEL_KEYS:
+        bounds = section_bounds(lines, section)
+        if bounds is None:
+            continue
+        pattern = re.compile(rf"""^\s*{re.escape(key)}\s*=\s*(["'])(?:{retired})\1\s*(?:#.*)?$""")
+        for index in reversed(range(*bounds)):
+            if pattern.match(lines[index]):
+                del lines[index]
+
+
 def render(original: str) -> str:
     lines = original.splitlines(keepends=True)
     if original and not original.endswith("\n"):
         lines[-1] += "\n"
     current = tomllib.loads(original) if original else {}
+    drop_retired_models(lines)
     for key, value in DEFAULT_TOP.items():
-        if key not in current or f'"{current[key]}"' in RETIRED_DEFAULTS.get(key, ()):
+        if key not in current:
             set_key(lines, None, key, value)
     for key, value in DESIRED_TOP.items():
         if key == "notify" and key in current and current[key] != ["codex-notify"]:
@@ -142,7 +158,6 @@ def desired_state(document: dict) -> bool:
         and document.get("memories", {}).get("disable_on_external_context") is True
         and document.get("agents", {}).get("enabled") is True
         and document.get("agents", {}).get("max_concurrent_threads_per_session") == 3
-        and document.get("agents", {}).get("default_subagent_model") == "gpt-6-sol"
         and document.get("agents", {}).get("default_subagent_reasoning_effort")
         == "medium"
         and document.get("tui", {}).get("notifications")

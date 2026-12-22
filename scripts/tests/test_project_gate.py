@@ -44,6 +44,8 @@ class GateCase(unittest.TestCase):
         self.git("init", "-q")
         self.git("config", "user.email", "t@example.com")
         self.git("config", "user.name", "t")
+        # The user's global config may sign commits through an agent that a sandbox cannot reach.
+        self.git("config", "commit.gpgsign", "false")
         (self.repo / "a.txt").write_text("one\n")
         self.git("add", "a.txt")
         self.git("commit", "-qm", "init")

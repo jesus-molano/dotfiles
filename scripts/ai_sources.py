@@ -51,7 +51,8 @@ def roles(client: str, platform: str, root: Path = ROOT) -> dict[str, str]:
         body = role["instructions"].strip() + ROLE_FOOTER
         settings = role[client]
         if client == "codex":
-            fields = dict(name=role["name"], description=role["description"], model=settings["model"],
+            # No model: the reviewer inherits the main model, so it exists in every plan and never goes stale.
+            fields = dict(name=role["name"], description=role["description"],
                           model_reasoning_effort=settings["effort"], sandbox_mode="read-only")
             result[path.stem + ".toml"] = (
                 "# Generated from ai/roles.\n" +

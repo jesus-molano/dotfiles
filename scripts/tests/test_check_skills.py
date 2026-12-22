@@ -368,7 +368,7 @@ class CheckCodexSkillsTest(unittest.TestCase):
             self.assertNotEqual(checked.returncode, 0)
             self.assertIn("debe permitir invocación implícita", checked.stderr)
 
-    def test_rejects_unapproved_reviewer_model(self) -> None:
+    def test_rejects_a_pinned_reviewer_model(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             skills, agents, _ = roots(Path(temporary))
             (agents / "reviewer-fake.toml").write_text(
@@ -382,7 +382,7 @@ class CheckCodexSkillsTest(unittest.TestCase):
             )
             checked = run_checker(skills, agents)
             self.assertNotEqual(checked.returncode, 0)
-            self.assertIn("gpt-6-sol", checked.stderr)
+            self.assertIn("heredar el modelo principal", checked.stderr)
 
     def test_reviewer_accepts_valid_configuration_and_required_agent(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -392,7 +392,6 @@ class CheckCodexSkillsTest(unittest.TestCase):
                 'name = "reviewer-web"\n'
                 'description = "Fixture"\n'
                 'developer_instructions = "Read only."\n'
-                'model = "gpt-6-sol"\n'
                 'model_reasoning_effort = "high"\n'
                 'sandbox_mode = "read-only"\n',
                 encoding="utf-8",
