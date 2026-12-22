@@ -16,10 +16,10 @@ candidate commands from package.json. Without the config, no project command
 runs and nothing is written to the repository.
 
 `check` also reads the session transcript, in every repository: when the
-session applied an edit inside the repository (outside `.git/`) after its last
-verification skill or passing run of `ai.check`, it blocks one stop and asks to
-verify the current delta. It runs no command and keeps its one-shot marker under
-`<git-dir>/ai-verify-reminder/`.
+session applied an edit inside the repository (outside `.git/` and
+`.claude/COMMIT_DRAFT`) after its last verification skill or passing run of
+`ai.check`, it blocks one stop and asks to verify the current delta. It runs no
+command and keeps its one-shot marker under `<git-dir>/ai-verify-reminder/`.
 `commit` (PreToolUse on Bash|PowerShell) applies the same rule to a `git commit`
 command, once per unverified edit, so the commit waits for the verification.
 `git config --local ai.remind false` turns both off for one repository.
@@ -245,8 +245,9 @@ def inside(path, root: Path) -> bool:
         parts = file.resolve().relative_to(root).parts
     except (OSError, ValueError):
         return False
-    # Git metadata, such as a `.git/COMMIT_DRAFT` message file, is not a project change.
-    return parts[:1] != (".git",)
+    # Git metadata and a `.claude/COMMIT_DRAFT` message file, at any depth as the global
+    # gitignore matches it, are not project changes.
+    return parts[:1] != (".git",) and parts[-2:] != (".claude", "COMMIT_DRAFT")
 
 
 def command_matches_check(command, check_cmd: str) -> bool:

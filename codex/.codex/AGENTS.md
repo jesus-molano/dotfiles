@@ -124,6 +124,8 @@
 - Commit with `git commit -F <file>` as its own command. Claude Code runs a
   plain `git commit` outside its sandbox, where the signing agent is reachable;
   a message built with `$(...)` or a here-doc keeps the command sandboxed.
-  Write the message with the Write tool to a literal path in the repository
-  (for example `.git/COMMIT_DRAFT`), never under `$TMPDIR`, and do not add
-  `git -C` or `cd`: those forms stay sandboxed.
+  Write the message with the Write tool to the absolute literal path
+  `<root>/.claude/COMMIT_DRAFT` (`<root>` is `git rev-parse --show-toplevel`;
+  in a linked worktree `.git` is a file, so do not write there). Read an
+  existing draft before you overwrite it. Never write it under `$TMPDIR`, and
+  do not add `git -C` or `cd`: those forms stay sandboxed.

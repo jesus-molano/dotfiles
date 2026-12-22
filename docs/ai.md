@@ -933,8 +933,9 @@ by Claude or typed as `/name`) or passing run of the repository's configured
 `ai.check` command (a failed run does not count), it blocks one stop and asks
 for verification of the current delta and the review size from
 `engineering-flow` step 7. An edit whose tool result is an error (denied,
-rejected or failed) does not count; neither does a write under `.git/`, such as
-the `.git/COMMIT_DRAFT` message file. A plugin name such as `dotfiles-ai:verify`
+rejected or failed) does not count; neither does a write under `.git/` or to the
+`.claude/COMMIT_DRAFT` message file. That path also works in a linked worktree,
+where `.git` is a file. A plugin name such as `dotfiles-ai:verify`
 counts as verification. It blocks once per unverified edit, so a later edit
 after a user correction blocks again. The marker lives under
 `<git-dir>/ai-verify-reminder/`, keyed by sanitized session id, so reboots that
