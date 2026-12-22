@@ -549,7 +549,7 @@ class AISyncTest(unittest.TestCase):
         # Ledgers written before the pins were retired own the subagent model.
         state_path = self.home / ".local/state/dotfiles/ai/managed.json"
         state = sync.read_json(state_path)
-        state[".codex/config.toml"]["keys"].append(
+        state[str(Path(".codex/config.toml"))]["keys"].append(
             {"path": ["agents", "default_subagent_model"], "value": "gpt-6-sol"})
         state_path.write_text(sync.json_text(state), encoding="utf-8")
         self.build().apply()
