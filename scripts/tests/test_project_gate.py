@@ -400,6 +400,54 @@ class VerifyReminderTest(GateCase):
         self.assertIn("lint broke", first.stderr)
         self.assertNotIn("verification-before-completion", first.stderr)
 
+    def passed(self, tool_id):
+        self.line({"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": tool_id, "content": "ok", "is_error": False}]}})
+
+    def test_passing_ai_check_command_in_transcript_verifies_edits(self):
+        self.git("config", "ai.check", "just check && git diff --check")
+        self.tool("Edit", file_path=str(self.repo / "a.txt"))
+        self.failed(self.tool("Bash", command="just check && git diff --check"))
+        self.assertEqual(self.commit("git commit -m x").returncode, 2)
+        self.assertEqual(self.stop().returncode, 2)
+        # A pending tool_use without a tool_result must not count as verified.
+        self.tool("Edit", file_path=str(self.repo / "a.txt"))
+        self.tool("Bash", command="just check && git diff --check")
+        self.assertEqual(self.commit("git commit -m x").returncode, 2)
+        self.assertEqual(self.stop().returncode, 2)
+        # A backgrounded command's immediate non-error launch result must not verify.
+        self.tool("Edit", file_path=str(self.repo / "a.txt"))
+        self.passed(self.tool("Bash", command="just check && git diff --check", run_in_background=True))
+        self.assertEqual(self.commit("git commit -m x").returncode, 2)
+        self.assertEqual(self.stop().returncode, 2)
+        # Non-exact command (extra internal spaces) must not match.
+        self.tool("Edit", file_path=str(self.repo / "a.txt"))
+        self.passed(self.tool("Bash", command="just  check && git diff --check"))
+        self.assertEqual(self.commit("git commit -m x").returncode, 2)
+        self.assertEqual(self.stop().returncode, 2)
+        # Exact match (outer whitespace trimmed) with non-error tool_result verifies.
+        self.tool("Edit", file_path=str(self.repo / "a.txt"))
+        self.passed(self.tool("PowerShell", command=" just check && git diff --check "))
+        self.assertEqual(self.commit("git commit -m y").returncode, 0)
+        self.assertEqual(self.stop().returncode, 0)
+
+    def test_reminder_marker_persists_in_git_dir_across_temp_cleanup(self):
+        self.tool("Edit", file_path=str(self.repo / "a.txt"))
+        self.assertEqual(self.stop().returncode, 2)
+        shutil.rmtree(self.env["TMPDIR"])
+        Path(self.env["TMPDIR"]).mkdir()
+        self.assertEqual(self.stop().returncode, 0)
+        self.assertTrue((self.repo / ".git/ai-verify-reminder/s1.stop").is_file())
+        gate = load_gate()
+        self.assertEqual(gate.reminder_marker(self.repo, "../../evil", "stop").name, "_.._evil.stop")
+        self.assertEqual(gate.reminder_marker(self.repo, "..", "commit").name, "session.commit")
+        self.assertNotEqual(gate.reminder_marker(self.repo, "s1.commit", "stop"),
+                            gate.reminder_marker(self.repo, "s1", "commit"))
+        real_git = gate.git
+        gate.git = lambda root, *args, **kw: "" if args[:2] == ("rev-parse", "--absolute-git-dir") else real_git(root, *args, **kw)
+        self.assertEqual(gate.reminder_marker(self.repo, "s1", "stop"),
+                         Path(tempfile.gettempdir()) / "ai-verify-reminder/s1.stop")
+
 
 class AntigravityProjectGateTest(GateCase):
     def setUp(self):
@@ -418,10 +466,14 @@ class AntigravityProjectGateTest(GateCase):
         with self.transcript.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(entry) + "\n")
 
-    def generic_step(self, step_index, status="DONE", error=None):
+    def generic_step(self, step_index, status="DONE", error=None, exit_code=None, content=None):
         entry = {"step_index": step_index, "type": "GENERIC", "status": status}
         if error:
             entry["error"] = error
+        if exit_code is not None:
+            entry["exit_code"] = exit_code
+        if content is not None:
+            entry["content"] = content
         with self.transcript.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(entry) + "\n")
 
@@ -520,6 +572,51 @@ class AntigravityProjectGateTest(GateCase):
         second = self.agy("check", {"hookEventName": "Stop", "terminationReason": "NO_TOOL_CALL",
                                     "continuationActive": True})
         self.assertEqual(second, {"decision": "stop"})
+
+    def test_antigravity_ai_check_run_command_verifies_only_when_exit_zero(self):
+        self.git("config", "ai.check", "just check && git diff --check")
+        self.planner_call(1, "edit_file", Path=str(self.repo / "a.txt"))
+        self.generic_step(2, status="DONE")
+        # Non-zero exit_code even with nested "exit_code":0 in content must not verify.
+        self.planner_call(3, "run_command", CommandLine="just check && git diff --check")
+        self.generic_step(4, status="DONE", exit_code=1, content='log: "exit_code":0')
+        # Backgrounded / running command without exit_code must not verify.
+        self.planner_call(5, "run_command", CommandLine="just check && git diff --check")
+        self.generic_step(6, status="DONE")
+        # Boolean exit_code=False must not verify.
+        self.planner_call(7, "run_command", CommandLine="just check && git diff --check")
+        self.generic_step(8, status="DONE", exit_code=False)
+        self.assertEqual(self.agy("commit", {"hookEventName": "PreToolUse",
+                                             "toolCall": {"name": "run_command", "args": {"CommandLine": "git commit -m x"}}})["decision"],
+                         "deny")
+        self.assertEqual(self.agy("check", {"hookEventName": "Stop", "terminationReason": "NO_TOOL_CALL",
+                                            "continuationActive": False})["decision"],
+                         "continue")
+
+        self.planner_call(9, "edit_file", Path=str(self.repo / "a.txt"))
+        self.generic_step(10, status="DONE")
+        self.planner_call(11, "run_command", CommandLine="just check && git diff --check")
+        self.generic_step(12, status="DONE", exit_code=0)
+        self.assertEqual(self.agy("commit", {"hookEventName": "PreToolUse",
+                                             "toolCall": {"name": "run_command", "args": {"CommandLine": "git commit -m y"}}}),
+                         {"decision": "allow"})
+        self.assertEqual(self.agy("check", {"hookEventName": "Stop", "terminationReason": "NO_TOOL_CALL",
+                                            "continuationActive": False}),
+                         {"decision": "stop"})
+
+    def test_antigravity_reminder_marker_survives_tmp_wipe(self):
+        self.planner_call(1, "edit_file", Path=str(self.repo / "a.txt"))
+        self.generic_step(2, status="DONE")
+        self.assertEqual(self.agy("check", {"hookEventName": "Stop", "terminationReason": "NO_TOOL_CALL",
+                                            "continuationActive": False})["decision"],
+                         "continue")
+        temp_marker_dir = Path(self.env["TMPDIR"]) / "ai-verify-reminder"
+        if temp_marker_dir.exists():
+            shutil.rmtree(temp_marker_dir)
+        self.assertEqual(self.agy("check", {"hookEventName": "Stop", "terminationReason": "NO_TOOL_CALL",
+                                            "continuationActive": False}),
+                         {"decision": "stop"})
+        self.assertTrue((self.repo / ".git/ai-verify-reminder/conv-ag.stop").is_file())
 
 
 if __name__ == "__main__":

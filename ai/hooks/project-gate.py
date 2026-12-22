@@ -16,9 +16,10 @@ candidate commands from package.json. Without the config, no project command
 runs and nothing is written to the repository.
 
 `check` also reads the session transcript, in every repository: when the
-session applied an edit inside the repository (outside `.git/`) after its last verification
-skill, it blocks one stop and asks Claude to verify the current delta. It runs
-no command and keeps its one-shot marker in the system temp directory.
+session applied an edit inside the repository (outside `.git/`) after its last
+verification skill or passing run of `ai.check`, it blocks one stop and asks to
+verify the current delta. It runs no command and keeps its one-shot marker under
+`<git-dir>/ai-verify-reminder/`.
 `commit` (PreToolUse on Bash|PowerShell) applies the same rule to a `git commit`
 command, once per unverified edit, so the commit waits for the verification.
 `git config --local ai.remind false` turns both off for one repository.
@@ -248,18 +249,36 @@ def inside(path, root: Path) -> bool:
     return parts[:1] != (".git",)
 
 
-def last_edit_unverified(transcript: Path, root: Path) -> str:
+def command_matches_check(command, check_cmd: str) -> bool:
+    if not check_cmd or not isinstance(command, str):
+        return False
+    return command.strip() == check_cmd.strip()
+
+
+def reminder_marker(root: Path, session: str, moment: str) -> Path:
+    git_dir = git(root, "rev-parse", "--absolute-git-dir")
+    base = Path(git_dir) / "ai-verify-reminder" if git_dir else Path(tempfile.gettempdir()) / "ai-verify-reminder"
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "_", str(session)).strip(".") or "session"
+    return base / f"{safe}.{moment}"
+
+
+def last_edit_unverified(transcript: Path, root: Path, check_cmd: str = "") -> str:
     """The id of the last applied edit inside root that no verification followed, or ""."""
     root = root.resolve()
     events, failed = [], set()  # ("edit", id) or ("verify", id), in transcript order
     ag_step_to_id: dict[int, str] = {}
+    pending_ag_checks: dict[int, str] = {}
+    pending_cc_checks: set[str] = set()
     with transcript.open(encoding="utf-8", errors="replace") as lines:
         for line_no, line in enumerate(lines, 1):
-            is_ag_error = '"GENERIC"' in line and ('"ERROR"' in line or '"error"' in line)
+            is_ag_generic = '"GENERIC"' in line and (
+                '"ERROR"' in line or '"error"' in line or bool(pending_ag_checks)
+            )
+            is_cc_result = bool(pending_cc_checks and '"tool_result"' in line)
             if ('"tool_use"' not in line and "<command-name>" not in line
-                    and '"is_error":true' not in line
+                    and '"is_error":true' not in line and not is_cc_result
                     and '"PLANNER_RESPONSE"' not in line and '"USER_INPUT"' not in line
-                    and not is_ag_error):
+                    and not is_ag_generic):
                 continue
             try:
                 entry = json.loads(line)
@@ -267,15 +286,22 @@ def last_edit_unverified(transcript: Path, root: Path) -> str:
                 continue
             if not isinstance(entry, dict):
                 continue
-            # Antigravity transcript entries (USER_INPUT / PLANNER_RESPONSE / failed GENERIC).
+            # Antigravity transcript entries (USER_INPUT / PLANNER_RESPONSE / GENERIC).
             if entry.get("type") == "USER_INPUT" and isinstance(entry.get("content"), str):
                 if SLASH_VERIFY.match(entry["content"]):
                     events.append(("verify", ""))
                 continue
             if entry.get("type") == "GENERIC":
-                if entry.get("status") == "ERROR" or entry.get("error"):
-                    step = entry.get("step_index")
-                    if isinstance(step, int) and step in ag_step_to_id:
+                step = entry.get("step_index")
+                exit_code = entry.get("exit_code")
+                has_error = entry.get("status") == "ERROR" or bool(entry.get("error"))
+                if isinstance(step, int):
+                    if step in pending_ag_checks:
+                        call_id = pending_ag_checks.pop(step)
+                        if (not has_error and entry.get("status") == "DONE"
+                                and type(exit_code) is int and exit_code == 0):
+                            events.append(("verify", call_id))
+                    elif (has_error or (type(exit_code) is int and exit_code != 0)) and step in ag_step_to_id:
                         failed.add(ag_step_to_id[step])
                 continue
             if entry.get("type") == "PLANNER_RESPONSE" and isinstance(entry.get("tool_calls"), list):
@@ -292,6 +318,11 @@ def last_edit_unverified(transcript: Path, root: Path) -> str:
                         events.append(("verify", call_id))
                         if isinstance(step, int):
                             ag_step_to_id[step + 1 + idx] = call_id
+                    elif (name == "run_command" and isinstance(step, int)
+                          and command_matches_check(decode_transcript_arg(args.get("CommandLine")), check_cmd)):
+                        # Require positive confirmation (status=DONE and integer exit_code=0)
+                        # on the paired GENERIC step so backgrounded or running commands never verify.
+                        pending_ag_checks[step + 1 + idx] = call_id
                     elif name in ANTIGRAVITY_EDIT_TOOLS and inside(path, root):
                         events.append(("edit", call_id))
                         if isinstance(step, int):
@@ -314,14 +345,27 @@ def last_edit_unverified(transcript: Path, root: Path) -> str:
                     text = item.get("text") or ""
                     if any(f"<command-name>/{name}</command-name>" in text for name in VERIFY_SKILLS):
                         events.append(("verify", ""))
-                elif kind == "tool_result" and item.get("is_error") is True:
-                    # A denied or failed edit changed nothing.
-                    failed.add(item.get("tool_use_id"))
+                elif kind == "tool_result":
+                    tool_use_id = item.get("tool_use_id")
+                    if not isinstance(tool_use_id, str):
+                        continue
+                    if item.get("is_error") is True:
+                        # A denied or failed edit changed nothing.
+                        failed.add(tool_use_id)
+                        pending_cc_checks.discard(tool_use_id)
+                    elif tool_use_id in pending_cc_checks:
+                        pending_cc_checks.discard(tool_use_id)
+                        events.append(("verify", tool_use_id))
                 elif kind == "tool_use":
                     name, args = item.get("name"), item.get("input")
                     args = args if isinstance(args, dict) else {}
                     if name == "Skill" and is_verification(args.get("skill")):
                         events.append(("verify", ""))
+                    elif (name in ("Bash", "PowerShell")
+                          and isinstance(item.get("id"), str) and item["id"]
+                          and not args.get("run_in_background")
+                          and command_matches_check(args.get("command"), check_cmd)):
+                        pending_cc_checks.add(item["id"])
                     elif name in EDIT_TOOLS and inside(args.get("file_path") or args.get("notebook_path"), root):
                         events.append(("edit", item.get("id") or "edit"))
     for kind, edit in reversed(events):
@@ -371,16 +415,15 @@ def remind_message(event: dict, moment: str = "stop") -> str | None:
     if not root or not transcript.is_file() or disabled(root):
         return None
     try:
-        edit = last_edit_unverified(transcript, root)
+        edit = last_edit_unverified(transcript, root, setting(root, "ai.check"))
     except (TypeError, ValueError, AttributeError) as error:
         print(f"project-gate: verification reminder skipped: {error}", file=sys.stderr)
         return None
     if not edit:
         return None
-    # One reminder per unverified edit and moment: the state lives outside the project tree.
+    # One reminder per unverified edit and moment; persist under .git/ when available so reboots do not re-trigger.
     session = event.get("session_id") or event.get("conversationId") or transcript.stem
-    marker = Path(tempfile.gettempdir()) / "ai-verify-reminder" / (
-        session if moment == "stop" else f"{session}.{moment}")
+    marker = reminder_marker(root, session, moment)
     if read(marker) == edit:
         return None
     marker.parent.mkdir(parents=True, exist_ok=True)

@@ -889,22 +889,26 @@ with old failures does not stop a turn that changed nothing. After that, a new
 HEAD (a commit, a pull, a checkout) is checked at the next Stop.
 
 The Stop entry also reminds Claude to verify, in every repository and without
-`ai.check`. It reads the session transcript only. When the last `Edit`,
+`ai.check`. It reads the session transcript and local Git config (`ai.check`,
+`ai.remind`). When the last `Edit`,
 `Write`, `MultiEdit` or `NotebookEdit` inside the repository comes after the
 last `verification-before-completion`, `verify` or `verify-web-change` (loaded
-by Claude or typed as `/name`), it blocks one stop and asks for verification of
-the current delta and the review size from `engineering-flow` step 7. An edit
-whose tool result is an error (denied, rejected or failed) does not count;
-neither does a write under `.git/`, such as the `.git/COMMIT_DRAFT` message
-file. A plugin name such as `dotfiles-ai:verify` counts as verification. It blocks
-once per unverified edit, so a later edit after a user correction blocks again.
-The marker is in the system temp directory, keyed by session; on a multi-user
-Linux host a `/tmp/ai-verify-reminder` owned by another user disables it. A
-failing `ai.check` is reported first, and when it still fails in the same stop
-cycle the turn ends with that report and no reminder. A malformed transcript
-skips the reminder with a one-line warning. Why: on 2026-10-01 no work session
-loaded a verification skill, and most fixes after user corrections went
-straight from edit to commit.
+by Claude or typed as `/name`) or passing run of the repository's configured
+`ai.check` command (a failed run does not count), it blocks one stop and asks
+for verification of the current delta and the review size from
+`engineering-flow` step 7. An edit whose tool result is an error (denied,
+rejected or failed) does not count; neither does a write under `.git/`, such as
+the `.git/COMMIT_DRAFT` message file. A plugin name such as `dotfiles-ai:verify`
+counts as verification. It blocks once per unverified edit, so a later edit
+after a user correction blocks again. The marker lives under
+`<git-dir>/ai-verify-reminder/`, keyed by sanitized session id, so reboots that
+clear `/tmp` do not re-trigger reminders on later read-only turns (falling back
+to the system temp directory only when `.git` cannot be resolved). A failing
+`ai.check` is reported first, and when it still fails in the same stop cycle
+the turn ends with that report and no reminder. A malformed transcript skips the
+reminder with a one-line warning. Why: on 2026-10-01 no work session loaded a
+verification skill, and most fixes after user corrections went straight from
+edit to commit.
 
 The Stop reminder also asks Claude to end the report with one line,
 `Review: small|medium|large -> <reviewer> or <reason for none>`, so the review
