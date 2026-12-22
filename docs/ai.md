@@ -40,7 +40,7 @@ kept, including foreign hooks, deny rules, models and projects.
 | Setting | Value | Why |
 |---|---|---|
 | `language` | `spanish` | Replies in Spanish; config and skills are English. |
-| `model` (default) | `opus` when absent | The main agent executes and reasons on Opus (Opus 5.5 today). Set only when missing and never owned, so a later `/model` or local choice is kept. |
+| `model` (default) | `opus` when absent | The main agent executes and reasons on Opus; the alias follows the latest one. Set only when missing and never owned, so a later `/model` or local choice is kept. |
 | `permissions.defaultMode` | `auto` | A classifier approves routine actions and stops risky ones; no technical prompts. |
 | `permissions.disableBypassPermissionsMode` | `disable` | Claude Code refuses `bypassPermissions`. That mode skips the classifier and the `soft_deny` rules. |
 | `permissions.deny` (entries) | `.env*` read/edit (templates `.env.example`, `.env.sample`, `.env.template` carved out of the read and edit rules with `!` negations), `~/.ssh`, `~/.gnupg`, `~/.aws`, Git and gh credentials, `~/.claude.json`, the Claude and Codex logins (`~/.claude/.credentials.json`, `~/.codex/auth.json`), Antigravity's Linux BYOK key (`~/.config/antigravity/byok-secrets.json`), `Edit` of the [workflow opt-in](#workflow-opt-in) markers | Deny rules apply before the classifier; `Edit` rules cover every file write. `Read` and `Edit` rules also cover the shell commands Claude Code recognizes (`cat`, `head`, `tail`, `sed`, `tee`, redirections), but not indirect reads such as `grep -r` or scripts that open files. `ai-guard.py` blocks shell commands that name these files. |
@@ -49,8 +49,8 @@ kept, including foreign hooks, deny rules, models and projects.
 | `hooks.PostToolUse` (entry) | `project-gate.py format` on `Write`, `Edit`, `MultiEdit` | Formats the edited file in opted-in projects. See [Project gate](#project-gate). |
 | `hooks.PreToolUse` (entry) | `project-gate.py commit` on `^(Bash\|PowerShell)$` | Blocks one `git commit` of edits made after the last verification. See [Project gate](#project-gate). |
 | `hooks.Stop` (entry) | `project-gate.py check` | Runs the project's fast checks before the turn ends, in opted-in projects, and reminds Claude once to verify edits made after the last verification. |
-| `hooks.Stop` (entry, Linux) | `claude-notify` | Generic desktop notification at end of turn. |
-| `sandbox.enabled`, `sandbox.autoAllowBashIfSandboxed`, `sandbox.allowUnsandboxedCommands` (Linux) | `true`, `false`, `true` | OS-level containment of every shell command. See [Sandbox](#sandbox). |
+| `hooks.Stop` (entry, Linux) | `claude-notify`, only if installed | Generic desktop notification at end of turn. A machine with only the AI layer has no notifier, and the hook stays silent. |
+| `sandbox.enabled`, `sandbox.autoAllowBashIfSandboxed`, `sandbox.allowUnsandboxedCommands` (Linux) | `false`, `false`, `true` | The sandbox is off by choice; the other keys act only when it is on. See [Sandbox](#sandbox). |
 | `sandbox.filesystem.denyRead`, `sandbox.filesystem.allowRead`, `sandbox.filesystem.denyWrite`, `sandbox.excludedCommands` (entries, Linux) | secret and credential paths; `~/.ssh/allowed_signers`; `~/.local/state/dotfiles/ai` and its `workflow-grants`; eight `just` recipes, the Git network commands, `git commit` and `gh` | See [Sandbox](#sandbox). |
 | `autoMode.soft_deny` (entries) | `$defaults` + the authority rules below | Teaches the classifier the authority rules. |
 | `statusLine` | `statusline.py` | Model, project:branch, context %, 5h and 7d plan use. |
@@ -131,6 +131,11 @@ the text that the parser understood as harmless:
 - a pure PowerShell exclusion filter such as `Where-Object { $_.Name -notlike '*env*' }`
   that uses only item properties (`$_.Name`, `$_.FullName`, `$_.BaseName`, `$_.Extension`)
   and negative comparisons (`-notlike`, `-notmatch`, `-ne`) without `$()` or backtick expansions;
+- the single-quoted pattern of `grep` or `rg`, when it only looks like a path
+  glob (the regex `\*\*` reads as `/*/*`). A pattern that spells out a secret
+  name still counts, and so do file arguments, unquoted globs, option values,
+  `sed` scripts and searches with `grep -r` or `rg -u`. PowerShell and every
+  command on Windows stay strict: native programs there can expand the pattern;
 - an alias name used as an argument;
 - comments, which never run;
 - nested code (`bash -c`, `eval`, a here-doc read by a shell) that passed its
@@ -157,7 +162,7 @@ asking for authorization before publishing stays in the global rules.
 
 Known limits: the guard is a safety net against mistakes, not a sandbox, and
 code running as your user can still reach anything you can. On Linux the
-[sandbox](#sandbox) closes indirect reads of the credential stores and of dotenv files in the working directory for sandboxed commands. It does not expand
+[sandbox](#sandbox), now off, closes indirect reads of the credential stores and of dotenv files in the working directory for sandboxed commands. It does not expand
 variables, brace-expanded command words or `xargs` input, and it does not read
 files: `grep -r KEY .`, a script that opens `.env` without naming it on the
 command line, and a script written in one command and run in the next all pass.
@@ -332,32 +337,36 @@ output. Sources:
 
 | Role | Claude | Codex | Job |
 |---|---|---|---|
-| `reviewer-web` | Opus, high effort | `gpt-6-sol`, high effort | Web correctness, security, accessibility, reuse. |
-| `reviewer-standards` | Opus, high effort | `gpt-6-sol`, high effort | Requirements, contracts, security, verifiability. |
-| `reviewer-spec` | Opus, high effort | `gpt-6-sol`, high effort | Spec coverage and acceptance criteria. |
-| `reviewer-linux` | Opus, high effort | `gpt-6-sol`, high effort | CachyOS/Hyprland changes, from evidence the main agent supplies. |
+| `reviewer-web` | Opus, high effort | Main model, high effort | Web correctness, security, accessibility, reuse. |
+| `reviewer-standards` | Opus, high effort | Main model, high effort | Requirements, contracts, security, verifiability. |
+| `reviewer-spec` | Opus, high effort | Main model, high effort | Spec coverage and acceptance criteria. |
+| `reviewer-linux` | Opus, high effort | Main model, high effort | CachyOS/Hyprland changes, from evidence the main agent supplies. |
 
 Every role is read-only; the main agent runs tests and passes the results.
 Reasoning and review roles run on Opus (main agent and reviewers); bounded
 reuse searches use the client's native read-only search agent (`Explore` in
 Claude, `research` on `Model: "flash"` in Antigravity). Haiku is not used: in
-practice it stalled on multi-step reading. Models are data in each role file,
-so a model rename is a one-line change.
+practice it stalled on multi-step reading. Claude models are data in each role
+file, so a model rename is a one-line change.
 
 Claude roles use model aliases (`opus`, `sonnet`), which always resolve to
 the latest version, so a new Claude release needs no change. The built-in
 Explore agent inherits the main model (Opus) and is not overridden: a user agent
 with its name would lose Anthropic's tuned prompt and its updates.
 
-Codex needs exact model IDs. They follow the official upgrade table in
-`codex-rs/models-manager/models.json` of openai/codex: `gpt-5.6-sol` and
-`gpt-5.6-terra` became `gpt-6-sol`, and `gpt-5.6-luna` became `gpt-6-luna`.
-The `fast` profile uses `gpt-6-luna`. The sync replaces a top-level `model`
-only when it still holds an earlier default of this repository; any other value
-is your choice and is kept. To move to a new generation, change the IDs in
-`ai/roles/*.json`, `scripts/sync-codex-config.py` (and add the old default to
-`RETIRED_DEFAULTS`), `scripts/check-skills.py` and the `codex/.codex` profiles,
-then run `python3 scripts/render-ai.py`.
+Codex needs exact model IDs, and the models differ by plan, so the sync pins
+none. Without a `model`, Codex "uses a recommended model"
+([models](https://learn.chatgpt.com/docs/models)), and a subagent without one
+"inherits the parent agent's model"
+([subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents),
+both checked 2026-12-22). So a new generation needs no change here. The
+trade-off: with a large main model, the reviewers use it too. To choose a
+cheaper one, set `agents.default_subagent_model` in your `config.toml`; the
+sync keeps it. Only the `fast` profile names a model, `gpt-6-luna`, with the
+`high` effort that OpenAI advises for it. The sync removes a `model` or
+`agents.default_subagent_model` that still holds an earlier default of this
+repository (`RETIRED_MODELS` in `scripts/sync-codex-config.py`); any other
+value is your choice and is kept.
 
 ## Linux: install and deploy
 
@@ -407,6 +416,23 @@ to move a CLI session. It "has the same platform and sign-in requirements as
 with a Claude subscription", so it works on the Windows host but not on CachyOS
 ([desktop](https://code.claude.com/docs/en/desktop#coming-from-the-cli),
 checked 2026-10-01).
+
+## Other Linux machines (AI layer only)
+
+`scripts/ai-setup.sh` deploys only the AI layer. It needs Git and Python 3.11
+or later, not Stow, Pacman or administrator rights:
+
+```bash
+git clone https://github.com/jesus-molano/dotfiles.git ~/.dotfiles
+~/.dotfiles/scripts/ai-setup.sh        # plan: writes nothing
+~/.dotfiles/scripts/ai-setup.sh apply
+~/.dotfiles/scripts/ai-setup.sh check
+```
+
+Install the clients themselves with their official installers. Add
+`--clients claude` (or a comma-separated list) for fewer clients. Skills are
+links to the checkout, so keep the clone in place; `git pull` updates them, and
+`apply` updates the rest. macOS is not tested.
 
 ## Windows (work PC)
 
@@ -636,7 +662,7 @@ The default mode is `auto`: a classifier model reviews each action, approves
 routine work without prompts and stops what the `autoMode.soft_deny` rules
 describe (publishing, secrets, deletion, Stow and system changes, tracker
 writes, sending data out). `permissions.deny` and the `ai-guard` hook run first
-and stay deterministic. On Linux the [sandbox](#sandbox) then limits what an
+and stay deterministic. On Linux the [sandbox](#sandbox), when on, limits what an
 approved shell command can read, write and reach. The classifier adds a small token cost per checked
 action. If an organization policy disables auto mode, Claude falls back to
 prompting; pick another mode in `/permissions` for one session, or change
@@ -655,21 +681,31 @@ that toggle.
 
 ## Sandbox
 
+**Status: off.** `sandbox.enabled` is `false` by choice, because blocked
+commands and their retries slowed daily work. `permissions.deny`, `ai-guard`
+and the auto-mode classifier still protect secrets. The OS-level barrier is
+gone: nothing stops a script that opens `.env`, `~/.ssh` or another credential
+store without naming it in the command, and commands can write outside the
+working directory. To turn it on, set `("sandbox", "enabled")` to `True` in
+`scripts/sync-ai.py`, update its tests and run `just ai-sync`. The rest of this
+section, and every mention of sandboxed commands in this document, describes
+Claude Code with the sandbox on.
+
 Deny rules and `ai-guard` read the command text. The permissions reference
 says Read and Edit deny rules do not apply "to arbitrary subprocesses that read
 or write files indirectly, like a Python or Node script that opens files
 itself. For OS-level enforcement that blocks all processes from accessing a
 path, enable the sandbox"
-([permissions](https://code.claude.com/docs/en/permissions)). So on Linux the
-sync turns on the Claude Code sandbox (bubblewrap and socat must be
-installed). It applies to "every Bash, PowerShell, or Monitor command and its
+([permissions](https://code.claude.com/docs/en/permissions)). On Linux the
+sync deploys the settings of the Claude Code sandbox, which needs bubblewrap
+and socat. It applies to "every Bash, PowerShell, or Monitor command and its
 child processes" ([sandboxing](https://code.claude.com/docs/en/sandboxing)).
 Native Windows is not supported ("Native Windows is not supported"), so the
 work PC gets none of these keys.
 
 | Key | Value | Reason |
 |---|---|---|
-| `sandbox.enabled` | `true` | Turns the sandbox on for every project. |
+| `sandbox.enabled` | `false` | Off for every project; `true` turns it on. |
 | `sandbox.autoAllowBashIfSandboxed` | `false` | The default `true` runs sandboxed commands "without a permission prompt". With `false`, "sandboxed commands go through the regular permission flow, so your allow rules and permission mode decide": the auto-mode classifier and its `soft_deny` rules keep reviewing every command, as before. The sandbox adds containment; it does not replace the review. |
 | `sandbox.allowUnsandboxedCommands` | `true` | See below. |
 | `sandbox.filesystem.denyRead` (entries) | `~/.env`, `~/.env.op`, `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.git-credentials`, `~/.config/gh/hosts.yml`, `~/.claude.json`, `~/.claude/.credentials.json`, `~/.codex/auth.json` | The default read policy "still allows reading credential files such as `~/.aws/credentials` and `~/.ssh/`". Exact paths only, see [Dotenv files](#dotenv-files-in-the-sandbox). Claude Code also "adds the paths from your `Read(...)` deny permission rules", so the `permissions.deny` stores are in the list too. |

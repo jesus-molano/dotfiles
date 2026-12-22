@@ -334,9 +334,9 @@ def check_agent(path: Path) -> str:
         raise ValueError("todo reviewer debe declarar sandbox_mode = read-only")
     if (
         document["name"].startswith("reviewer-")
-        and document.get("model") != "gpt-6-sol"
+        and "model" in document
     ):
-        raise ValueError("todo reviewer debe usar el modelo comprobado gpt-6-sol")
+        raise ValueError("todo reviewer debe heredar el modelo principal: quita model")
     if (
         document["name"].startswith("reviewer-")
         and document.get("model_reasoning_effort") != "high"

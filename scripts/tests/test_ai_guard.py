@@ -72,6 +72,28 @@ class GuardTest(unittest.TestCase):
                         "rm -rf node_modules", "cat .envrc", "grep -rn process.env src"):
             self.assertAllowed(command)
 
+    @unittest.skipIf(os.name == "nt", "Windows also reads Bash input as PowerShell, which fails closed on these")
+    def test_a_quoted_search_pattern_is_text_and_not_a_file_glob(self):
+        for command in (r"grep -nE '\*\*`(low|high)`|default' notes.md", r"grep -e '\*\*' notes.md",
+                        r"cat notes.md | rg -n '\*\*'", r"cat notes.md | grep -oE '/.*' | sort"):
+            self.assertAllowed(command)
+
+    def test_only_the_quoted_search_pattern_is_text(self):
+        # Only the pattern is text: files, unquoted globs, option values and sed programs still count.
+        for command in ("grep '.*' .env", "grep .e* notes.md", "grep -n KEY .e*", "grep -f '.e*' notes.md",
+                        "rg -g '.e*' KEY", "rg -g '*.env' KEY", "grep -e KEY '.e*'", r"grep '\*\*' ~/.codex/*.json",
+                        "sed 's/x/cat .e* /e' notes.md", "sed -n '1e cat .e*' notes.md", "sed 's/a/b/' .e*",
+                        "grep '.env' notes.md", "bash -c \"grep x .e*\"",
+                        # These options read dotenv files that the command does not name.
+                        "grep -rn '.*' .", "rg -uu '.*'",
+                        # sed can run its script or print the replacement, so none of it is only text.
+                        "echo x | sed 's|x|cat .e*|' | sh", "cat $(echo x | sed 's|x|.e*|')",
+                        "echo x | sed 's|x|cat .e*|' > /tmp/r; sh /tmp/r", r"echo 'x\' | sed 's|x\\|cat .e*|e#|'"):
+            self.assertBlocked(command, "with-secrets")
+        # Native programs on Windows can expand a pattern after PowerShell drops its quotes.
+        event = {"tool_name": "PowerShell", "tool_input": {"command": "grep '.*' notes.md"}}
+        self.assertEqual(run("ai-guard.py", event).returncode, 2)
+
     def test_wrapped_and_nested_commands_are_still_checked(self):
         for command in ("bash -c 'git push --force origin main'", "timeout 60 git push --force",
                         "x=`git push -f`", "true# ; git push --force origin main", 'eval "git push --tags"',
@@ -159,7 +181,9 @@ class GuardTest(unittest.TestCase):
 
     def test_an_existing_local_tag_is_not_pushed(self):
         with tempfile.TemporaryDirectory() as repo:
-            git = ["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com"]
+            # No signing: the user's agent may be out of reach (sandbox).
+            git = ["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com",
+                   "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"]
             subprocess.run(["git", "init", "-q", repo], check=True)
             subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True)
             subprocess.run([*git, "tag", "stable"], check=True)

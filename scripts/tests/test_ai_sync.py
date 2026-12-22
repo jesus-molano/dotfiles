@@ -453,7 +453,7 @@ class AISyncTest(unittest.TestCase):
                                                               "network": {"allowedDomains": ["github.com"]}}})
         self.build("linux", "claude").apply()
         sandbox = sync.read_json(self.home / ".claude/settings.json")["sandbox"]
-        self.assertIs(sandbox["enabled"], True)
+        self.assertIs(sandbox["enabled"], False)
         self.assertIs(sandbox["autoAllowBashIfSandboxed"], False)
         self.assertIs(sandbox["allowUnsandboxedCommands"], True)
         self.assertEqual(sandbox["network"], {"allowedDomains": ["github.com"]}, "network stays the user's")
@@ -475,20 +475,20 @@ class AISyncTest(unittest.TestCase):
         self.assertEqual(self.build("linux", "claude").operations, [])
         path = self.home / ".claude/settings.json"
         data = sync.read_json(path)
-        data["sandbox"]["enabled"] = False
+        data["sandbox"]["enabled"] = True
         path.write_text(json.dumps(data), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "managed key modified"):
             self.build("linux", "claude")
 
     @unittest.skipIf(os.name == "nt", "Linux symlink deployment only")
     def test_linux_sandbox_never_overrides_a_local_choice(self):
-        self.json_write(".claude/settings.json", {"sandbox": {"enabled": False}})
+        self.json_write(".claude/settings.json", {"sandbox": {"enabled": True}})
         with self.assertRaisesRegex(ValueError, "different local value.*sandbox.enabled"):
             self.build("linux", "claude")
 
     @unittest.skipIf(os.name == "nt", "Linux symlink deployment only")
     def test_adopt_never_overwrites_a_local_security_key(self):
-        for local in ({"sandbox": {"enabled": False}}, {"sandbox": {"allowUnsandboxedCommands": False}},
+        for local in ({"sandbox": {"enabled": True}}, {"sandbox": {"allowUnsandboxedCommands": False}},
                       {"permissions": {"defaultMode": "default"}}):
             self.json_write(".claude/settings.json", local)
             adopted = sync.Sync(self.home, "linux", "claude", adopt=True)
@@ -539,6 +539,45 @@ class AISyncTest(unittest.TestCase):
         settings["model"] = "sonnet"
         self.json_write(".claude/settings.json", settings)
         self.assertEqual(self.build().operations, [])
+
+    def test_deployed_codex_model_pins_are_removed_without_a_conflict(self):
+        self.build().apply()
+        config = self.home / ".codex/config.toml"
+        text = config.read_text(encoding="utf-8")
+        config.write_text('model = "gpt-6-sol"\n' + text.replace(
+            "[agents]\n", '[agents]\ndefault_subagent_model = "gpt-6-sol"\n'), encoding="utf-8")
+        # Ledgers written before the pins were retired own the subagent model.
+        state_path = self.home / ".local/state/dotfiles/ai/managed.json"
+        state = sync.read_json(state_path)
+        state[".codex/config.toml"]["keys"].append(
+            {"path": ["agents", "default_subagent_model"], "value": "gpt-6-sol"})
+        state_path.write_text(sync.json_text(state), encoding="utf-8")
+        self.build().apply()
+        document = sync.tomllib.loads(config.read_text(encoding="utf-8"))
+        self.assertNotIn("model", document)
+        self.assertNotIn("default_subagent_model", document["agents"])
+        self.assertEqual(self.build().operations, [])
+
+    @unittest.skipIf(os.name == "nt", "Linux mode links skills; no symlink privilege on Windows")
+    def test_the_plain_notify_entry_of_an_earlier_sync_is_replaced(self):
+        with patch.object(sync, "NOTIFY", sync.LEGACY_NOTIFY):
+            self.build("linux").apply()
+        self.build("linux").apply()
+        stop = sync.read_json(self.home / ".claude/settings.json")["hooks"]["Stop"]
+        self.assertNotIn(sync.LEGACY_NOTIFY, stop)
+        self.assertEqual(stop.count(sync.NOTIFY), 1)
+        self.assertEqual(self.build("linux").operations, [])
+
+    @unittest.skipIf(os.name == "nt", "Linux mode links skills; no symlink privilege on Windows")
+    def test_adopt_without_a_ledger_does_not_duplicate_the_notifier(self):
+        with patch.object(sync, "NOTIFY", sync.LEGACY_NOTIFY):
+            self.build("linux").apply()
+        (self.home / ".local/state/dotfiles/ai/managed.json").unlink()
+        adopted = sync.Sync(self.home, "linux", "both", adopt=True)
+        adopted.plan()
+        adopted.apply()
+        stop = sync.read_json(self.home / ".claude/settings.json")["hooks"]["Stop"]
+        self.assertEqual([entry for entry in stop if "claude-notify" in json.dumps(entry)], [sync.NOTIFY])
 
     @unittest.skipIf(os.name == "nt", "Linux mode links skills; no symlink privilege on Windows")
     def test_entries_no_longer_wanted_are_removed_and_legacy_notify_state_migrates(self):
@@ -854,7 +893,7 @@ class AISyncTest(unittest.TestCase):
         self.assertTrue((self.home / ".gemini/config/skills/cachyos-host-audit").is_symlink())
         hooks = sync.read_json(self.home / ".gemini/config/hooks.json")
         self.assertTrue(hooks["ai-guard"]["PreToolUse"][0]["hooks"][0]["command"].startswith("python3 "))
-        self.assertEqual(hooks["notify"]["Stop"][0]["command"], "antigravity-notify")
+        self.assertEqual(hooks["notify"]["Stop"][0]["command"], sync.ANTIGRAVITY_NOTIFY)
         cli = sync.read_json(self.home / ".gemini/antigravity-cli/settings.json")
         self.assertFalse(any("AppData/Roaming/GitHub CLI" in r for r in cli["permissions"]["deny"]))
         self.assertEqual(self.build("linux", "antigravity").operations, [])

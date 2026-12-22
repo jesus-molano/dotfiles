@@ -65,7 +65,18 @@ ANTIGRAVITY_DENY_READ_REL = (
     ".config/antigravity/byok-secrets.json", ".gemini/antigravity/byok-secrets.json",
 )
 ANTIGRAVITY_DENY_WRITE_REL = (GRANTS,)
-NOTIFY = {"hooks": [{"type": "command", "command": "claude-notify", "timeout": 5}]}
+def optional_notifier(program: str, otherwise: str = "") -> str:
+    """Hook command for machines with only the AI layer, where Stow never installed the notifier:
+    there it runs `otherwise`, or nothing."""
+    fallback = f"else {otherwise}; " if otherwise else ""
+    return f"if command -v {program} >/dev/null; then {program}; {fallback}fi"
+
+
+NOTIFY = {"hooks": [{"type": "command", "command": optional_notifier("claude-notify"), "timeout": 5}]}
+# The entry of earlier syncs: owned by ledgers with the old `notify` flag, and adopted without a ledger.
+LEGACY_NOTIFY = {"hooks": [{"type": "command", "command": "claude-notify", "timeout": 5}]}
+# Antigravity reads a decision from every Stop hook, as antigravity-notify prints.
+ANTIGRAVITY_NOTIFY = optional_notifier("antigravity-notify", """echo '{"decision":"stop"}'""")
 CLAUDE_KEYS = {
     ("language",): "spanish",
     ("permissions", "defaultMode"): "auto",
@@ -82,7 +93,7 @@ CLAUDE_KEYS.update({("skillOverrides", name): "user-invocable-only" for name in 
 CLAUDE_KEYS.update({("skillOverrides", name): "name-only" for name in sorted(NAMED_SKILLS)})
 # Defaults set only when the key is absent and never owned afterwards, so a later
 # /model or local choice is kept. Main agent: Opus (the alias follows the latest
-# Opus, Opus 5.5 today); reading roles set Sonnet in their own files.
+# Opus); reading roles set Sonnet in their own files.
 CLAUDE_DEFAULTS = {("model",): "opus"}
 # Deny rules apply before the auto-mode classifier. Read and Edit rules cover Claude's
 # file tools and only the shell commands Claude Code recognizes (cat, head, sed, tee,
@@ -106,8 +117,10 @@ DENY = ["Read(**/.env)", "Read(**/.env.*)",
 
 # Claude Code sandbox, Linux only (native Windows is not supported). Deny rules stop only
 # the reads Claude Code recognizes; the sandbox stops every sandboxed process at the OS level.
+# Off by choice: its failures and retries slowed daily work. The other keys and lists only act
+# when it is on, and stay deployed so that turning it on is a one-word change.
 SANDBOX_KEYS = {
-    ("sandbox", "enabled"): True,
+    ("sandbox", "enabled"): False,
     # Sandboxed commands still go to the auto-mode classifier and its soft_deny rules.
     ("sandbox", "autoAllowBashIfSandboxed"): False,
     # A blocked command may be retried unsandboxed, through the permission flow and ai-guard.
@@ -460,8 +473,8 @@ class Sync:
         """
         previous = self.state.get(str(path.relative_to(self.home)), {})
         owned = [(tuple(route), entry) for route, entry in previous.get("entries", [])]
-        if previous.get("notify"):
-            owned.append((("hooks", "Stop"), NOTIFY))
+        if previous.get("notify") or self.adopt and not previous:
+            owned.append((("hooks", "Stop"), LEGACY_NOTIFY))
         for route, entry in owned:
             current = get(original, route)
             present = isinstance(current, list) and entry in current
@@ -730,8 +743,9 @@ class Sync:
         if lines and not lines[-1].endswith("\n"):
             lines[-1] += "\n"
         keys = {}
+        mod["drop_retired_models"](lines)
         for key, value in mod["DEFAULT_TOP"].items():
-            if key not in original or f'"{original[key]}"' in mod["RETIRED_DEFAULTS"].get(key, ()):
+            if key not in original:
                 mod["set_key"](lines, None, key, value)
         for key, value in mod["DESIRED_TOP"].items():
             # A foreign notifier is a local integration, not ours to replace.
@@ -828,7 +842,7 @@ class Sync:
                        self.state.get(str(hooks_path.relative_to(self.home)), {}).get("keys", [])}
         if self.platform == "linux":
             hook_keys[("notify",)] = {
-                "Stop": [{"type": "command", "command": "antigravity-notify", "timeout": 5}],
+                "Stop": [{"type": "command", "command": ANTIGRAVITY_NOTIFY, "timeout": 5}],
             }
         elif ("notify",) in owned_hooks:
             desired.pop("notify", None)

@@ -64,7 +64,12 @@ Git.
 
 ## Antes de empezar
 
-- Usa CachyOS o Arch con Pacman y Shelly.
+- Usa CachyOS, o Arch con los repositorios de CachyOS: Shelly, Claude Code y
+  Antigravity vienen de ellos. Sigue la
+  [guía oficial](https://wiki.cachyos.org/features/optimized_repos/) antes del
+  paso 1.
+- En otro Linux o en Windows, instala solo la IA: ver
+  [Solo la IA](#solo-la-ia-en-otra-máquina).
 - Ejecuta todo como usuario normal, nunca como `root`.
 - Conserva cualquier checkout y cambio local existente.
 - Usa `XDG_CONFIG_HOME=$HOME/.config` o deja la variable sin definir.
@@ -161,6 +166,29 @@ git diff --check
 Cierra sesión y vuelve a entrar si cambian variables, grupos o servicios de
 usuario. Si Noctalia arrancó sin red, conecta el equipo, reinícialo y repite
 `just doctor` para comprobar los plugins remotos.
+
+## Solo la IA en otra máquina
+
+Despliega las reglas, skills, roles, hooks y ajustes de Claude Code, Codex y
+Antigravity. Necesita Git y Python 3.11 o posterior, no permisos de
+administrador. Instala antes los clientes con su instalador oficial.
+
+En Linux:
+
+~~~bash
+git clone https://github.com/jesus-molano/dotfiles.git "$HOME/.dotfiles"
+"$HOME/.dotfiles/scripts/ai-setup.sh" plan
+"$HOME/.dotfiles/scripts/ai-setup.sh" apply
+~~~
+
+En Windows, desde PowerShell y en una carpeta local:
+
+~~~powershell
+.\scripts\ai-setup.ps1 -Mode plan
+.\scripts\ai-setup.ps1 -Mode apply
+~~~
+
+Los detalles están en [docs/ai.md](docs/ai.md). macOS no está probado.
 
 ## Si algo falla
 

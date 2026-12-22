@@ -168,7 +168,7 @@ check_packages() {
 	local package_metadata
 	if ! package_metadata="$(pacman -Si "${native_packages[@]}" 2>&1)"; then
 		printf '%s\n' "$package_metadata" >&2
-		die "Hay paquetes nativos no disponibles en los repositorios configurados."
+		die "Hay paquetes nativos no disponibles en los repositorios configurados. $CACHYOS_REPOS_HINT"
 	fi
 
 	printf 'Paquetes nativos: %s\n' "${native_packages[*]}"

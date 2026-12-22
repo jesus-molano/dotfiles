@@ -204,25 +204,26 @@ def glob_matches(pattern: str, sample: str, dotted: bool = True) -> bool:
         for part, name in zip(parts[-len(names):], names))
 
 
-def secret_kind(token: str) -> str | None:
-    """'credential' or 'dotenv' when a path-like token names one, directly, with braces or as a glob."""
+def secret_kind(token: str, wildcards: bool = True) -> str | None:
+    """'credential' or 'dotenv' when a path-like token names one, directly, with braces or as a glob.
+    Without wildcards, a token such as `/*/*` counts only for the names it spells out."""
     kinds = set()
     for name in expand_braces(token):
         if name.endswith(SAFE_SECRET_SUFFIXES):
             continue
         glob, last = bool(re.search(r"[*?[]", name)), name.rsplit("/", 1)[-1]
-        if CREDENTIAL.search(name) or glob and any(glob_matches(name, s) for s in CREDENTIAL_SAMPLES):
+        if CREDENTIAL.search(name) or wildcards and glob and any(glob_matches(name, s) for s in CREDENTIAL_SAMPLES):
             kinds.add("credential")
         # `find -name` and `grep --include` match a leading dot, so `*.env` counts too.
-        elif DOTENV.search(name) or glob and (last.startswith(".env") or any(
+        elif DOTENV.search(name) or glob and (last.startswith(".env") or wildcards and any(
                 glob_matches(last, s, dotted="env" not in last.lower()) for s in (".env", ".env.local"))):
             kinds.add("dotenv")
     return "credential" if "credential" in kinds else "dotenv" if kinds else None
 
 
-def secret_kinds(text: str) -> set[str]:
+def secret_kinds(text: str, wildcards: bool = True) -> set[str]:
     flat = text.replace("\\", "/")
-    kinds = {kind for match in TOKEN.finditer(flat) if (kind := secret_kind(match.group()))}
+    kinds = {kind for match in TOKEN.finditer(flat) if (kind := secret_kind(match.group(), wildcards))}
     return kinds | ({"credential"} if CREDENTIAL_TEXT.search(flat) else set())
 
 
@@ -241,7 +242,9 @@ Span = "tuple[int, int] | None"
 class Context:
     """One command line: the spans the parser accounted for, and facts about the whole line."""
 
-    def __init__(self, command: str) -> None:
+    def __init__(self, command: str, posix: bool = True) -> None:
+        self.text = command
+        self.posix = posix  # False for PowerShell, whose quotes do not reach native programs
         self.credits: dict[str, list[tuple[int, int]]] = {kind: [] for kind in KINDS}
         self.makes_tags = bool(TAG_TEXT.search(command))
         self.git_env = bool(GIT_ENV.search(command))
@@ -819,11 +822,43 @@ def gh_command(args: list[str]) -> str | None:
     return None
 
 
+# Short options that take no value, per search program. Any other option stops the lookup below,
+# because its value could be a file or a file glob (`rg -g GLOB`, `grep -f FILE`). The options that
+# reach dotenv files without naming them (`grep -r`, `rg -u`) are left out on purpose.
+_GREP_FLAGS, _RG_FLAGS = "EFGPivwxclLqosnHhaIzZT", "nNilSsFwxvcoPUHIq"
+TEXT_FLAGS = {"grep": _GREP_FLAGS, "egrep": _GREP_FLAGS, "fgrep": _GREP_FLAGS, "rg": _RG_FLAGS}
+
+
+def search_text(program: str, args: list[str]) -> int | None:
+    """Index of the grep/rg pattern, which is never opened, printed or run. A sed script does not
+    qualify: sed can run it or print its replacement."""
+    flags = TEXT_FLAGS.get(program)
+    if not flags:
+        return None
+    found = None
+    for index, arg in enumerate(args):
+        if re.fullmatch(rf"-[{flags}]+|--colou?r(=\w+)?", arg):
+            continue
+        if re.fullmatch(rf"-[{flags}]*e", arg):
+            found = index + 1
+        elif not arg.startswith("-"):
+            found = index
+        break
+    return found if found is not None and found < len(args) else None
+
+
 def secret_use(program: str, words: list[str], spans: list, context: Context, data: bool = True) -> str | None:
     """Block reading a secret file or credential store; naming it, or writing a dotenv file, is fine.
     Without data (output piped on or substituted), naming it counts as using it."""
     args, arg_spans = words[1:], spans[1:]
     kinds = [secret_kinds(word) for word in args]
+    # A regex such as `\*\*` looks like the path glob `/*/*`. Only a single-quoted pattern qualifies:
+    # the shell cannot expand it. A pattern that spells out a secret name still counts.
+    index = search_text(program, args) if context.posix else None
+    if index is not None and kinds[index] and (span := arg_spans[index]) and not secret_kinds(args[index], False):
+        if context.text[slice(*span)] == f"'{args[index]}'":
+            context.credit([span], "dotenv", "credential")
+            kinds[index] = set()
     found = [index for index, kind in enumerate(kinds) if kind]
     if not found:
         return None
@@ -884,7 +919,7 @@ def ps_word(token: str) -> str:
 def check_powershell(command: str, depth: int = 0) -> str | None:
     if depth > MAX_DEPTH:
         return "nested shells are too deep to check; run the command directly"
-    context = Context(command)
+    context = Context(command, posix=False)
     segments_ps, current, skip, comment = [], [], False, -1
     for match in PS_TOKEN.finditer(command):
         token, span = match.group(), match.span()

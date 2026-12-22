@@ -162,13 +162,17 @@ parse_args() {
 	BACKUP_DIR="$STATE_DIR/backups/host-$(date +%Y%m%d-%H%M%S)"
 }
 
+# Shelly, Claude Code, Antigravity y otros paquetes de la base solo existen en
+# los repositorios de CachyOS; un Arch sin ellos se detiene aquí.
+CACHYOS_REPOS_HINT='En Arch puro, añade antes los repositorios de CachyOS: https://wiki.cachyos.org/features/optimized_repos/'
+
 check_prerequisites() {
 	[[ $EUID -ne 0 ]] || die "Ejecuta el instalador como usuario normal, no como root."
-	command -v pacman >/dev/null || die "Esta configuración requiere Arch o CachyOS."
+	command -v pacman >/dev/null || die "Esta configuración requiere Arch o CachyOS. Para instalar solo la IA usa scripts/ai-setup.sh."
 	command -v git >/dev/null || die "Instala primero git y base-devel con Pacman o Shelly."
 	command -v stow >/dev/null || die "Instala primero GNU Stow con Pacman o Shelly."
 	command -v vercmp >/dev/null || die "Falta vercmp, incluido en el paquete pacman."
-	command -v shelly >/dev/null || die "Shelly no está instalado; usa el paquete oficial de CachyOS."
+	command -v shelly >/dev/null || die "Shelly no está instalado; usa el paquete oficial de CachyOS. $CACHYOS_REPOS_HINT"
 }
 
 # shellcheck source=scripts/lib/install_package_ops.sh

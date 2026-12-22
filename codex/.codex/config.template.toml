@@ -1,6 +1,5 @@
 # Reproducible preferences. Never replace config.toml: keep integration hooks
-# and machine-specific data.
-model = "gpt-6-sol"
+# and machine-specific data. No model is pinned: Codex uses the one it recommends.
 model_reasoning_effort = "medium"
 approval_policy = "never"
 approvals_reviewer = "user"
@@ -17,7 +16,6 @@ disable_on_external_context = true
 [agents]
 enabled = true
 max_concurrent_threads_per_session = 3
-default_subagent_model = "gpt-6-sol"
 default_subagent_reasoning_effort = "medium"
 
 [tui]

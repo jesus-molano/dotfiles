@@ -20,7 +20,7 @@ Después del primer despliegue, crea el archivo privado a partir del ejemplo y
 edítalo sin mostrarlo en terminales compartidos:
 
 ~~~bash
-install -m 600 .env.op.example "$HOME/.env.op"
+install -m 600 env.op.example "$HOME/.env.op"
 micro "$HOME/.env.op"
 ~~~
 

@@ -1538,4 +1538,14 @@ fi
 grep -Fq 'Falta host.toml en una ejecución no interactiva' "$test_root/e2e-missing-host.out"
 [[ -z "$(find "$e2e_home" -mindepth 1 -print -quit)" ]]
 
+# Un Arch sin los repositorios de CachyOS debe saber qué le falta.
+if DOTFILES_INSTALL_SOURCE_ONLY=1 bash -c '
+source "$1/install.sh"
+command() { [[ "$*" != "-v shelly" ]] || return 1; builtin command "$@"; }
+check_prerequisites' _ "$repo_root" >"$test_root/missing-shelly.out" 2>&1; then
+	printf '%s\n' 'FAIL: el instalador continuó sin Shelly.' >&2
+	exit 1
+fi
+grep -Fq 'https://wiki.cachyos.org/features/optimized_repos/' "$test_root/missing-shelly.out"
+
 printf '%s\n' 'PASS: la transacción revierte Stow, generados y archivos personales desde su snapshot'
