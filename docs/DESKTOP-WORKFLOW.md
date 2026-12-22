@@ -260,6 +260,9 @@ modelo. `setup` también activa el modelo elegido de forma persistente. Ejecuta
 `local-dictation model` para mostrar la ruta activa. `base` es el valor
 predeterminado.
 
+La transcripción usa siempre español, con un vocabulario técnico de desarrollo
+en inglés (`commit`, `push`, `TypeScript`). El texto se pega en una sola línea.
+
 ## Modo foco y demo
 
 `Hyper + I` activa modo foco. Activa cafeína, cambia a rendimiento, activa No
