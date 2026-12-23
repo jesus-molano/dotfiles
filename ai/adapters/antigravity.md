@@ -38,6 +38,12 @@
 - Suggest `/grill-me` and `/plan` before ambiguous changes, `/compact <focus>`
   after milestones, `/btw` for read-only side questions, `/rewind` or Revert
   (or `/fork` for experiments), and `/learn` to save durable lessons.
+- Engram's global MCP server starts in `$HOME`, not the workspace root: pass an
+  explicit `project` matching the active repository name to `mem_context`,
+  `mem_search` and `mem_save` (never store under the `$HOME` basename). If the
+  repo is not yet in `mem_list_projects`, seed its first observation once with
+  `engram save ... --project <repo>` via `run_command` (never create
+  `.engram/config.json` inside repos); all subsequent MCP calls work directly.
 - Keep tokens, Antigravity `byok-secrets.json` (`~/.config/antigravity/`,
   `~/.gemini/antigravity/`, `%APPDATA%\antigravity\`) and local App state
   (`config.json`, `projects/`) out of dotfiles.

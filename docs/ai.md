@@ -511,7 +511,11 @@ rejects symlinks, reparse points and non-regular files at that path.
     `engram.exe` on `PATH` (or install it with `mise`).
   - **Data and privacy:** memories live locally in `~/.engram/` (never tracked
     in dotfiles) with no telemetry. Engram's default daily GitHub release
-    update check remains enabled. Inspect or manage memories with `engram tui`,
+    update check remains enabled. Because Antigravity App starts global MCP
+    servers in `$HOME`, `ai/adapters/antigravity.md` passes an explicit
+    `project` matching the active repository name and seeds a brand-new repo
+    once with `engram save ... --project <repo>` without adding
+    `.engram/config.json` to repos. Inspect or manage memories with `engram tui`,
     `engram search` and `engram doctor`. Never store secrets, tokens, `.env`
     values or credentials in Engram.
 - GitHub: `gh` with its local authentication.
