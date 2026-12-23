@@ -1,5 +1,6 @@
 [tools]
 node = "26.5.1"
+engram = "3.9.0"
 
 [settings]
 idiomatic_version_file_enable_tools = [ "node" ]

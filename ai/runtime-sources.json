@@ -28,5 +28,15 @@
     "package": "@playwright/cli",
     "version": "0.1.22",
     "integrity": "sha512-6WMkQNM4VEzqMkdr/l60X9Cr7i+tI/arK87IWz2K7pB6j8I2ZJ8KN+1JfhJDLnK+SXnab6Op8xGt4adcGLsyfA=="
+  },
+  "engram": {
+    "registry": "mise (aqua:Gentleman-Programming/engram)",
+    "version_verified": "3.9.0",
+    "validation": "SHA-256 checksum from GitHub Releases v3.9.0",
+    "checksums": {
+      "linux_amd64": "aaea383d0c99e7c134718c79326c748891672d1387b6e42c1e429ed00aa3eb98",
+      "windows_amd64": "0501c0cb652da3db99ce29ca4064651641e1b8e58473f7aaab95bdf1bcad9765"
+    },
+    "reviewed_at": "2026-12-23"
   }
 }

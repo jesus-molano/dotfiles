@@ -27,7 +27,7 @@ Design goals, in order:
 | Roles | `ai/roles/*.json` | `~/.claude/agents/*.md` | `~/.codex/agents/*.toml` | — *(uses Orchestrator + skills + built-in `research` and `browser` to avoid subagent token overhead)* |
 | Hooks | `ai/hooks/*.py` | `~/.claude/hooks/` + `settings.json` | `~/.codex/hooks/` + `hooks.json` | `~/.gemini/config/hooks/` + `hooks.json` |
 | Settings | `scripts/sync-ai.py` | managed keys in `~/.claude/settings.json` | managed keys in `~/.codex/config.toml` | managed keys in `~/.gemini/antigravity-cli/settings.json` *(App GUI `config.json` stays untouched)* |
-| MCP | `scripts/sync-ai.py` | `~/.claude.json` (`openaiDeveloperDocs`) | `config.toml` (`openaiDeveloperDocs`) | `~/.gemini/config/mcp_config.json` *(none managed by default)* |
+| MCP | `scripts/sync-ai.py` | `~/.claude.json` (`openaiDeveloperDocs`, `engram`) | `config.toml` (`openaiDeveloperDocs`, `engram`) | `~/.gemini/config/mcp_config.json` (`engram`) |
 
 Linux links skills to the checkout; Windows copies them. Rules, roles and hooks
 are regular files. Generated files carry a header: edit the source, never the copy.
@@ -77,7 +77,7 @@ local `model` choice and `trustedWorkspaces` are never modified.
 | `~/.gemini/config/skills/` | Links (Linux) or copies (Windows) of `ai/skills/`, excluding `verify` (Claude Code pre-commit skill) and `cachyos-host-audit` on Windows | Shared by App, CLI and IDE. Antigravity natively honors `disable-model-invocation: true` on user skills. |
 | `~/.gemini/config/agents/` | None *(deliberately empty)* | Avoids the subagent cold-start token multiplier and shared 20k customization-budget tax. Antigravity uses a single thread or **Orchestrator** plus skills, and falls back to the tuned built-in `research` and `browser` subagents only when isolation genuinely helps. |
 | `~/.gemini/config/hooks.json` | Named blocks `ai-guard` (`PreToolUse`, `PreInvocation`), `project-gate` (`SessionStart`, `PostToolUse`, `PreToolUse`, `Stop`), and on Linux `notify` (`Stop` via `antigravity-notify`) | Foreign and plugin hooks stay untouched. Both Python scripts auto-detect Antigravity's camelCase protojson protocol and return `exit 0` with `{"decision": "deny"|"allow"|"continue"|"stop"}` because non-zero exits fail open in Antigravity user hooks. `ai-guard.py` fast-paths non-initial `PreInvocation` calls before importing heavy modules, and `project-gate.py session-start` advertises active `ai.*` repo config once per session. |
-| `~/.gemini/config/mcp_config.json` | — *(retires previously managed `linear`)* | No default MCP servers are managed; install optional partner docs plugins (such as Context7 or Google Developer Knowledge) from the Antigravity Marketplace instead of hardcoding tokens. |
+| `~/.gemini/config/mcp_config.json` | `engram` (`stdio`, `--tools=core,mem_list_projects`); retires previously managed `linear` | Shares local Engram memory across clients without running `engram setup` (which would write `~/.gemini/GEMINI.md`). Install optional partner docs plugins (such as Context7 or Google Developer Knowledge) from the Antigravity Marketplace instead of hardcoding tokens. |
 | `~/.gemini/antigravity-cli/settings.json` | `$schema`, `agentMode: "auto"`, `enableTerminalSandbox: true`, `artifactReviewPolicy: "asks-for-review"`, `usageIndicators: ["context", "quota", "reset"]`, `pickerGrouping: "grouped"`, `notifications: true`, a non-owned first-deployment default (`colorScheme: "adaptive"`), and normalized absolute-path `permissions.deny` rules for credential stores and `workflow-grants` | Enables OS-level terminal sandboxing (Linux namespaces, Windows 11 24H2+ AppContainer) and live context/quota indicators while keeping local `model`, `trustedWorkspaces`, and `/config` overrides such as `colorScheme`. CLI 1.6.0 removes keys that equal its schema defaults when it saves, so an absent `agentMode` or `artifactReviewPolicy` counts as the managed value and is not written back (a different value is still a conflict), and `colorScheme` is set only on the first deployment. Governs **Antigravity CLI and ACP IDE extensions**; the **Antigravity App** uses its Global Permissions UI, native terminal sandbox, and `ai-guard.py`. |
 
 **Antigravity App GUI checklist (set once per machine, not overwritten by sync):**
@@ -492,6 +492,28 @@ rejects symlinks, reparse points and non-regular files at that path.
 ## MCP and permissions
 
 - `openaiDeveloperDocs`: `https://developers.openai.com/mcp` (Claude and Codex).
+- `engram`: standalone local stdio MCP (`engram mcp --tools=core,mem_list_projects`)
+  managed across Claude Code, Codex and Antigravity. It exposes 7 tools
+  (`mem_search`, `mem_get_observation`, `mem_timeline`, `mem_context`,
+  `mem_save`, `mem_update`, `mem_list_projects`) with no plugins, no extra
+  skills, no lifecycle hooks and no HTTP daemon. Never run `engram setup`: it
+  writes `~/.gemini/GEMINI.md` (duplicating `AGENTS.md` in Antigravity) and
+  causes drift against `scripts/sync-ai.py`.
+  - **Linux:** declared as `engram = "3.9.0"` in `shell/.config/mise/config.toml`
+    and installed with `mise install engram`.
+    `shell/.config/environment.d/75-mise-shims.conf` (deployed by Stow via
+    `just apply`; takes effect after logging out and back in) appends
+    `${HOME}/.local/share/mise/shims` to the end of `PATH` so GUI apps (Claude
+    Desktop, Antigravity App) resolve `engram` without changing interactive
+    shell `mise activate` precedence.
+  - **Windows:** install `engram_3.9.0_windows_amd64.zip` from GitHub Releases
+    (verify the SHA-256 recorded in `ai/runtime-sources.json`) and place
+    `engram.exe` on `PATH` (or install it with `mise`).
+  - **Data and privacy:** memories live locally in `~/.engram/` (never tracked
+    in dotfiles) with no telemetry. Engram's default daily GitHub release
+    update check remains enabled. Inspect or manage memories with `engram tui`,
+    `engram search` and `engram doctor`. Never store secrets, tokens, `.env`
+    values or credentials in Engram.
 - GitHub: `gh` with its local authentication.
 - Retired Linear servers (`linear`, and `linear-write` in Codex) are removed
   cleanly on sync when they still match this repository's retired configuration;

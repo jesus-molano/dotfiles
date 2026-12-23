@@ -38,6 +38,12 @@ ANTIGRAVITY_GUARD_MATCHER = ("^(run_command|read_file|view_file|write_file|edit_
                              "|run_workflow|swarm|schedule|send_message|call_mcp_tool|mcp_.*)$")
 MCP = {"openaiDeveloperDocs": "https://developers.openai.com/mcp"}
 ANTIGRAVITY_MCP = {}
+STDIO_MCP = {
+    "engram": {
+        "command": "engram",
+        "args": ["mcp", "--tools=core,mem_list_projects"],
+    }
+}
 ANTIGRAVITY_CLI_KEYS = {
     ("$schema",): "https://antigravity.google/schemas/v1/settings.json",
     ("agentMode",): "auto",
@@ -658,6 +664,20 @@ class Sync:
             for field, value in {"type": "http", "url": url}.items():
                 keys[route + (field,)] = value
                 put(desired, route + (field,), value)
+        for name, spec in STDIO_MCP.items():
+            route = ("mcpServers", name)
+            old = get(original, route)
+            expected = {"type": "stdio", "command": spec["command"], "args": spec["args"]}
+            if old != MISSING and (
+                not isinstance(old, dict)
+                or old.get("type", "stdio") != "stdio"
+                or old.get("command") != expected["command"]
+                or old.get("args") != expected["args"]
+            ):
+                raise ValueError(f"Different local connection: {name}; kept, not replaced")
+            for field, value in expected.items():
+                keys[route + (field,)] = value
+                put(desired, route + (field,), value)
         # Retire only the named integrations, leaving all other connections untouched.
         desired.get("mcpServers", {}).pop("component-atlas", None)
         keys[("mcpServers", "component-atlas")] = MISSING
@@ -802,6 +822,18 @@ class Sync:
                 raise ValueError(f"Different local connection: {name}; kept")
             mod["set_key"](lines, f"mcp_servers.{name}", "url", json.dumps(url))
             keys[("mcp_servers", name, "url")] = True
+        for name, spec in STDIO_MCP.items():
+            old = current.get("mcp_servers", {}).get(name)
+            if old is not None and (
+                not isinstance(old, dict)
+                or old.get("command") != spec["command"]
+                or old.get("args") != spec["args"]
+            ):
+                raise ValueError(f"Different local connection: {name}; kept")
+            mod["set_key"](lines, f"mcp_servers.{name}", "command", json.dumps(spec["command"]))
+            mod["set_key"](lines, f"mcp_servers.{name}", "args", json.dumps(spec["args"]))
+            keys[("mcp_servers", name, "command")] = True
+            keys[("mcp_servers", name, "args")] = True
         raw = "".join(lines)
         keys[("mcp_servers", "component-atlas")] = MISSING
         for retired_name in retired_codex_mcps:
@@ -867,6 +899,18 @@ class Sync:
                     raise ValueError(f"Different local connection: {name}; kept, not replaced")
             mcp_keys[route + ("url",)] = url
             put(desired, route + ("url",), url)
+        for name, spec in STDIO_MCP.items():
+            route = ("mcpServers", name)
+            old = get(original, route)
+            if old != MISSING and (
+                not isinstance(old, dict)
+                or old.get("command") != spec["command"]
+                or old.get("args") != spec["args"]
+            ):
+                raise ValueError(f"Different local connection: {name}; kept, not replaced")
+            for field, value in spec.items():
+                mcp_keys[route + (field,)] = value
+                put(desired, route + (field,), value)
         old_linear = get(original, ("mcpServers", "linear"))
         linear_owned = any(
             item.get("path", [])[:2] == ["mcpServers", "linear"]
