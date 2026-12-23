@@ -310,7 +310,9 @@ class AISyncTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Conflict: managed key modified"):
                 sync.Sync(home2, "windows", "claude").plan()
             ag_json = home2 / ".gemini/config/mcp_config.json"
-            ag_json.write_text(sync.json_text({"mcpServers": {"linear": {"url": "https://mcp.linear.app/mcp/readonly", "headers": {"X-Test": "1"}}}}), encoding="utf-8")
+            ag_doc = sync.read_json(ag_json)
+            ag_doc["mcpServers"]["linear"] = {"url": "https://mcp.linear.app/mcp/readonly", "headers": {"X-Test": "1"}}
+            ag_json.write_text(sync.json_text(ag_doc), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "Conflict: managed key modified"):
                 sync.Sync(home2, "windows", "antigravity").plan()
 
@@ -735,7 +737,11 @@ class AISyncTest(unittest.TestCase):
             self.assertTrue(matcher.search(tool), tool)
         for tool in ("search_web", "update_focus", "xmcp_a"):
             self.assertFalse(matcher.search(tool), tool)
-        self.assertEqual((self.home / ".gemini/config/mcp_config.json").read_text(encoding="utf-8"), "")
+        ag_mcp = sync.read_json(self.home / ".gemini/config/mcp_config.json")["mcpServers"]
+        self.assertEqual(
+            ag_mcp["engram"],
+            {"command": "engram", "args": ["mcp", "--tools=core,mem_list_projects"]},
+        )
         cli = sync.read_json(self.home / ".gemini/antigravity-cli/settings.json")
         self.assertEqual(cli["$schema"], "https://antigravity.google/schemas/v1/settings.json")
         self.assertEqual(cli["agentMode"], "auto")
@@ -962,6 +968,89 @@ class AISyncTest(unittest.TestCase):
         override.write_text("personal override\n", encoding="utf-8")
         self.build("linux", "codex").apply()
         self.assertEqual(override.read_text(encoding="utf-8"), "personal override\n")
+
+    def test_engram_stdio_mcp_deploy_collision_and_rollback(self):
+        expected_args = ["mcp", "--tools=core,mem_list_projects"]
+        for platform in ("windows", "linux"):
+            if platform == "linux" and os.name == "nt":
+                continue
+            with tempfile.TemporaryDirectory(prefix=f"ai sync engram {platform} ") as extra:
+                home = Path(extra) / "home"
+                home.mkdir()
+                obj = sync.Sync(home, platform, "all")
+                obj.plan()
+                backup = obj.apply()
+
+                claude_engram = sync.read_json(home / ".claude.json")["mcpServers"]["engram"]
+                self.assertEqual(
+                    claude_engram,
+                    {"type": "stdio", "command": "engram", "args": expected_args},
+                )
+                codex_engram = sync.tomllib.loads(
+                    (home / ".codex/config.toml").read_text(encoding="utf-8")
+                )["mcp_servers"]["engram"]
+                self.assertEqual(codex_engram, {"command": "engram", "args": expected_args})
+                ag_engram = sync.read_json(home / ".gemini/config/mcp_config.json")["mcpServers"]["engram"]
+                self.assertEqual(ag_engram, {"command": "engram", "args": expected_args})
+
+                # Second plan is a no-op (idempotent).
+                self.assertEqual(sync.Sync(home, platform, "all").plan(), [])
+
+                # Modifying managed args fails closed on each client (matching HTTP MCP contract).
+                claude_path = home / ".claude.json"
+                claude_orig = claude_path.read_text(encoding="utf-8")
+                claude_doc = sync.read_json(claude_path)
+                claude_doc["mcpServers"]["engram"]["args"] = ["mcp", "--tools=all"]
+                claude_path.write_text(sync.json_text(claude_doc), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "Different local connection: engram"):
+                    sync.Sync(home, platform, "claude").plan()
+                claude_path.write_text(claude_orig, encoding="utf-8")
+
+                codex_path = home / ".codex/config.toml"
+                codex_orig = codex_path.read_text(encoding="utf-8")
+                codex_path.write_text(
+                    codex_orig.replace("--tools=core,mem_list_projects", "--tools=all"),
+                    encoding="utf-8",
+                )
+                with self.assertRaisesRegex(ValueError, "Different local connection: engram"):
+                    sync.Sync(home, platform, "codex").plan()
+                codex_path.write_text(codex_orig, encoding="utf-8")
+
+                ag_path = home / ".gemini/config/mcp_config.json"
+                ag_orig = ag_path.read_text(encoding="utf-8")
+                ag_doc = sync.read_json(ag_path)
+                ag_doc["mcpServers"]["engram"]["args"] = ["mcp", "--tools=all"]
+                ag_path.write_text(sync.json_text(ag_doc), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "Different local connection: engram"):
+                    sync.Sync(home, platform, "antigravity").plan()
+                ag_path.write_text(ag_orig, encoding="utf-8")
+
+                # Rollback restores all three configs to absent.
+                sync.Sync(home, platform, "all").rollback(backup)
+                self.assertFalse(claude_path.exists())
+                self.assertFalse(codex_path.exists())
+                self.assertFalse(ag_path.exists())
+
+        # Pre-existing foreign engram entries fail closed in all three clients.
+        with tempfile.TemporaryDirectory(prefix="ai sync engram collision ") as extra:
+            home = Path(extra) / "home"
+            (home / ".codex").mkdir(parents=True)
+            (home / ".gemini/config").mkdir(parents=True)
+            (home / ".claude.json").write_text(
+                json.dumps({"mcpServers": {"engram": {"type": "stdio", "command": "/opt/engram", "args": ["mcp"]}}}),
+                encoding="utf-8",
+            )
+            (home / ".codex/config.toml").write_text(
+                '[mcp_servers.engram]\ncommand = "/opt/engram"\nargs = ["mcp"]\n',
+                encoding="utf-8",
+            )
+            (home / ".gemini/config/mcp_config.json").write_text(
+                json.dumps({"mcpServers": {"engram": {"command": "/opt/engram", "args": ["mcp"]}}}),
+                encoding="utf-8",
+            )
+            for client in ("claude", "codex", "antigravity"):
+                with self.assertRaisesRegex(ValueError, "Different local connection: engram"):
+                    sync.Sync(home, "windows", client).plan()
 
     def test_local_rules_rejects_symlink_and_directory(self):
         overlay = self.home / ".config/dotfiles/ai-rules.local.md"
