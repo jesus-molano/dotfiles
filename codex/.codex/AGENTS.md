@@ -4,9 +4,6 @@
 
 ## Language
 - Respond in Spanish unless the project or the user asks for another language.
-- Write in controlled language: short sentences, active voice, one instruction
-  per step, consistent terms, no idioms. In English, follow ASD-STE100 where it
-  fits. Never trade precision, useful context or exact code for brevity.
 
 ## Decide, then act
 - Inspect the repository and available sources before asking. Resolve
