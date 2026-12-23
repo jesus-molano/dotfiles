@@ -998,32 +998,32 @@ class AISyncTest(unittest.TestCase):
 
                 # Modifying managed args fails closed on each client (matching HTTP MCP contract).
                 claude_path = home / ".claude.json"
-                claude_orig = claude_path.read_text(encoding="utf-8")
+                claude_orig = claude_path.read_bytes()
                 claude_doc = sync.read_json(claude_path)
                 claude_doc["mcpServers"]["engram"]["args"] = ["mcp", "--tools=all"]
                 claude_path.write_text(sync.json_text(claude_doc), encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "Different local connection: engram"):
                     sync.Sync(home, platform, "claude").plan()
-                claude_path.write_text(claude_orig, encoding="utf-8")
+                claude_path.write_bytes(claude_orig)
 
                 codex_path = home / ".codex/config.toml"
-                codex_orig = codex_path.read_text(encoding="utf-8")
+                codex_orig = codex_path.read_bytes()
                 codex_path.write_text(
-                    codex_orig.replace("--tools=core,mem_list_projects", "--tools=all"),
+                    codex_orig.decode("utf-8").replace("--tools=core,mem_list_projects", "--tools=all"),
                     encoding="utf-8",
                 )
                 with self.assertRaisesRegex(ValueError, "Different local connection: engram"):
                     sync.Sync(home, platform, "codex").plan()
-                codex_path.write_text(codex_orig, encoding="utf-8")
+                codex_path.write_bytes(codex_orig)
 
                 ag_path = home / ".gemini/config/mcp_config.json"
-                ag_orig = ag_path.read_text(encoding="utf-8")
+                ag_orig = ag_path.read_bytes()
                 ag_doc = sync.read_json(ag_path)
                 ag_doc["mcpServers"]["engram"]["args"] = ["mcp", "--tools=all"]
                 ag_path.write_text(sync.json_text(ag_doc), encoding="utf-8")
                 with self.assertRaisesRegex(ValueError, "Different local connection: engram"):
                     sync.Sync(home, platform, "antigravity").plan()
-                ag_path.write_text(ag_orig, encoding="utf-8")
+                ag_path.write_bytes(ag_orig)
 
                 # Rollback restores all three configs to absent.
                 sync.Sync(home, platform, "all").rollback(backup)
