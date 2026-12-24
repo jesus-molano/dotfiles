@@ -72,12 +72,13 @@ paleta óptica nocturna `#0d1015` con cian `#5ed3e6`, azul `#7ea4e8` y ámbar
 ## Sumi Ink
 
 Generados el 2026-12-24 con Nano Banana (16:9, sin texto ni marcas de agua) en
-tinta carbón `#141210` con acento bermellón `#df5a41`:
+tinta sumi `#0e0c0b`–`#171412` con bermellón laca `#e8523a` y oro kinpaku
+`#deb464`:
 
 | Archivo | Motivo | Transformación |
 | --- | --- | --- |
-| `sumi-ink/01-sumi-mountains.jpg` | Aguada sumi-e de montañas sobre papel carbón con pequeño sol bermellón. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
-| `sumi-ink/02-kyoto-rain.jpg` | Engawa japonés bajo la lluvia nocturna con farolillo bermellón reflejado. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
+| `sumi-ink/01-kintsugi-urushi.jpg` | Cerámica raku negra mate reparada con oro kintsugi y laca bermellón sobre pizarra carbón. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
+| `sumi-ink/02-shoji-torii-dusk.jpg` | Corredor yakisugi bajo lluvia al anochecer con celosía shoji dorada y pilar lacado bermellón. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
 | `sumi-ink/03-lacquer-bamboo.jpg` | Cedro carbonizado shou sugi ban y pizarra con rama de arce bermellón. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
 
 ## Washi Paper

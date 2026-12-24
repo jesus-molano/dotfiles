@@ -329,7 +329,7 @@ su propia arquitectura de barra, sus propios iconos/abreviaturas de workspaces
 | Vice Afterglow | `dark` | `notch` — BoringNotch Center (isla central con media, reloj y timer) | Glifos Nerd alternativos |
 | Field Instrument | `dark` | `instrument` — Braun Instrument (chasis mate `4px`, monoespaciado, telemetría fija) | `SH` `FS` `AU` `IM` `WW` `CD` `GM` `SY` con `/` |
 | Meridian Islands | `dark` | `islands` — SketchyBar Islands (3 islas flotantes sin fondo de barra) | Iconos finos (``–``) |
-| Sumi Ink | `dark` | `hairline` — Linear Hairline (franja fina `28px` sin cápsulas) | Kanji (`一`–`八`) |
+| Sumi Ink | `dark` | `hairline` — Urushi Lacquer Beam (viga superior `32px` con blur, reloj japonés y sello *hanko*) | Kanji (`一`–`八`) |
 | Washi Paper (Light) | `light` | `editorial` — Paper Editorial (barra clara flotante `8px` con fecha centrada) | `Trm` `Fil` `Mus` `Cht` `Web` `Dev` `Gam` `Sys` |
 | Jade Terrace | `dark` | `terrace` — Jade Terrace (superior flotante en cristal bosque con blur y `14px`) | Iconos sólidos (``–``) |
 | Kuroi Carbon | `dark` | `carbon` — Kuroi Carbon (inferior a ras con blur y telemetría de `6px`) | `SHL` `DIR` `AUD` `MSG` `NET` `DEV` `GAM` `SYS` |
