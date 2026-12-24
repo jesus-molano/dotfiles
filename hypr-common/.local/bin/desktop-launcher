@@ -296,7 +296,9 @@ keybinding_category() {
 	'Move focus '* | 'Move window '* | 'Resize window '* | 'Close active window' | \
 		'Maximize active window' | 'Toggle floating window' | 'Toggle split direction' | \
 		'Move one column '* | 'Toggle scrolling column width' | 'Fit visible scrolling columns' | \
-		'Promote window to new scrolling column' | 'Toggle fullscreen' | \
+		'Promote window to new scrolling column' | 'Expand scrolling column to fill visible space' | \
+		'Consume or expel window with previous scrolling column' | \
+		'Consume or expel window with next scrolling column' | 'Toggle fullscreen' | \
 		'Toggle window group' | 'Focus next window in group' | 'Focus previous window in group' | \
 		'Open Noctalia window switcher' | 'Drag window' | 'Resize window') printf '%s' windows ;;
 	'Open Ghostty' | 'Open Brave' | 'Open Dolphin' | 'Open Yazi in Ghostty' | \

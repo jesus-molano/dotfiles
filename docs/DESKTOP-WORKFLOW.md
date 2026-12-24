@@ -318,30 +318,43 @@ pantalla ni estado periódico del repositorio.
 
 ## Apariencias y estilos de barra
 
-`/appearance` ofrece siete escenas curadas sin duplicados de color, cada una con
-su propia arquitectura de barra y su colección de fondos:
+`/appearance` ofrece ocho escenas curadas sin duplicados de color, cada una con
+su propia arquitectura de barra, sus propios iconos/etiquetas de workspaces y su
+colección de fondos:
 
-| Escena | Modo | Arquitectura de barra |
-| --- | --- | --- |
-| Atlas | `dark` | `concave` — Alcove Concave (superior con esquinas cóncavas y `focus_hint`) |
-| Obsidian Amber | `dark` | `monolith` — Monolith Bottom (barra flotante inferior con fecha/hora centrada) |
-| Vice Afterglow | `dark` | `notch` — BoringNotch Center (isla central con media, reloj y timer) |
-| Field Instrument | `dark` | `instrument` — Braun Instrument (chasis mate `4px`, monoespaciado, telemetría fija) |
-| Meridian Islands | `dark` | `islands` — SketchyBar Islands (3 islas flotantes sin fondo de barra) |
-| Sumi Ink | `dark` | `hairline` — Linear Hairline (franja fina `28px` sin cápsulas) |
-| Washi Paper (Light) | `light` | `editorial` — Paper Editorial (barra clara flotante `8px` con fecha centrada) |
+| Escena | Modo | Arquitectura de barra | Workspaces |
+| --- | --- | --- | --- |
+| Atlas | `dark` | `concave` — Alcove Concave (superior con esquinas cóncavas y `focus_hint`) | Iconos Nerd Font de línea |
+| Obsidian Amber | `dark` | `monolith` — Monolith Bottom (inferior flotante con fecha/hora centrada) | Romanos (`I`–`VIII`) |
+| Vice Afterglow | `dark` | `notch` — BoringNotch Center (isla central con media, reloj y timer) | Glifos Nerd alternativos |
+| Field Instrument | `dark` | `instrument` — Braun Instrument (chasis mate `4px`, monoespaciado, telemetría fija) | `01`–`08` con `/` |
+| Meridian Islands | `dark` | `islands` — SketchyBar Islands (3 islas flotantes sin fondo de barra) | Números (`1`–`8`) |
+| Sumi Ink | `dark` | `hairline` — Linear Hairline (franja fina `28px` sin cápsulas) | Kanji (`一`–`八`) |
+| Washi Paper (Light) | `light` | `editorial` — Paper Editorial (barra clara flotante `8px` con fecha centrada) | Circulares (`①`–`⑧`) |
+| Phosphor Deck | `dark` | `cyberdeck` — Cyberdeck HUD (**barra lateral vertical izquierda**, `2px`, `Iosevka`) | Teclas (`Q`–`P`) |
 
-`Hyper + T` abre el selector sin cambiar la escena actual. Usa
-`appearance-switch next` o `previous` desde terminal para recorrerlas, o
+Todas las barras usan `layer = "auto"` (se mantienen bajo ventanas fullscreen y
+suben al abrir un panel), `widget.media.title_scroll = "while_playing"` y
+`shell.app_icon_source = "window"`. VS Code / VSCodium alterna automáticamente
+entre `Project Atlas` (`vs-dark`) y `Project Atlas Light` (`vs`) según la
+luminancia de `editor.background`.
+
+`Hyper + T` abre el selector sin cambiar la escena actual. `Hyper + K` abre el
+selector de color nativo de Noctalia (`noctalia msg color-pick`). En el layout
+`scrolling` de Hyprland se añaden `Hyper + '` (`fit expand`), `Hyper + -`
+(`consume_or_expel prev`) y `Hyper + =` (`consume_or_expel next`).
+
+Usa `appearance-switch next` o `previous` desde terminal para recorrerlas, o
 `appearance-switch --keep-bar-style apply <id>` para cambiar solo paleta y fondo
 sin tocar la arquitectura de barra.
 
 `/bar` (o `bar-style-switch {list|current|apply <id>|next|previous}`) aplica
-cualquiera de los siete archivos de
+cualquiera de los ocho archivos de
 `noctalia/.config/noctalia/bar-styles/<estilo>.toml` de forma atómica en
-`~/.config/noctalia/zz-bar-style.toml`, limpia únicamente las claves sombreadas
-de `settings.toml` y lanza **una sola** recarga (`noctalia msg config-reload`)
-para evitar parpadeos y picos de CPU.
+`~/.config/noctalia/zz-bar-style.toml`, renombra los workspaces en el mismo
+`hyprctl --batch`, limpia únicamente las claves sombreadas de `settings.toml` y
+lanza **una sola** recarga (`noctalia msg config-reload`) para evitar parpadeos
+y picos de CPU.
 El proveedor `/wall` muestra solo los fondos de la apariencia activa y cambia
 la imagen sin cambiar la paleta. Cada carpeta admite una cantidad variable de
 fondos. Al cambiar de apariencia, cierra y vuelve a

@@ -45,6 +45,12 @@ bind(hyper .. " + slash", hl.dsp.layout("fit visible"),
     "Fit visible scrolling columns")
 bind(hyper .. " + backslash", hl.dsp.layout("promote"),
     "Promote window to new scrolling column")
+bind(hyper .. " + apostrophe", hl.dsp.layout("fit expand"),
+    "Expand scrolling column to fill visible space")
+bind(hyper .. " + minus", hl.dsp.layout("consume_or_expel prev"),
+    "Consume or expel window with previous scrolling column")
+bind(hyper .. " + equal", hl.dsp.layout("consume_or_expel next"),
+    "Consume or expel window with next scrolling column")
 bind(hyper .. " + F", hl.dsp.window.fullscreen({ mode = "fullscreen" }),
     "Toggle fullscreen")
 
@@ -108,7 +114,7 @@ bind(hyper .. " + P", hl.dsp.exec_cmd("capture-context --focus ai"),
     "Capture a region and prepare context for selected AI")
 bind(hyper .. " + Q", hl.dsp.exec_cmd(noctalia .. "panel-toggle session"), "Open session menu")
 bind(hyper .. " + L", hl.dsp.exec_cmd(noctalia .. "session lock"), "Lock session")
-bind(hyper .. " + K", hl.dsp.exec_cmd("hyprpicker -a -n"), "Pick and copy a color")
+bind(hyper .. " + K", hl.dsp.exec_cmd(noctalia .. "color-pick"), "Pick and copy a color")
 bind(hyper .. " + 1", hl.dsp.exec_cmd(launch .. "1password"), "Open 1Password")
 bind(hyper .. " + 2", hl.dsp.exec_cmd(noctalia .. "panel-toggle noctalia/notes:panel"),
     "Toggle quick notes")

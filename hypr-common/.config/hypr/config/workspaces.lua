@@ -1,14 +1,14 @@
 -- IDs stay numeric for keyboard navigation; names are presentation metadata
 -- consumed by Noctalia's icon-only workspace switcher.
 local workspace_icons = {
-    "", -- 1: browser
-    "", -- 2: terminal
-    "", -- 3: code
-    "", -- 4: music
-    "", -- 5: files
-    "", -- 6: communication
-    "", -- 7: documentation
-    "", -- 8: system / miscellaneous
+    "󰖟", -- 1: browser
+    "󰆍", -- 2: terminal
+    "󰅩", -- 3: code
+    "󰎆", -- 4: music
+    "󰉋", -- 5: files
+    "󰭹", -- 6: communication
+    "󰈙", -- 7: documentation
+    "󰒓", -- 8: system / miscellaneous
 }
 local scrolling_workspace = SCROLLING_WORKSPACE or 3
 

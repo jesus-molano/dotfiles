@@ -1,5 +1,6 @@
 [bar.default]
 position = "top"
+layer = "auto"
 margin_edge = 6
 margin_ends = 16
 thickness = 32
@@ -36,12 +37,21 @@ enabled = true
 font_family = "Inter"
 corner_radius_scale = 0.75
 
+[shell.panel]
+control_center_placement = "attached"
+wallpaper_placement = "attached"
+
 [shell.screen_corners]
 enabled = false
 size = 0
 
+[widget.tray]
+capsule = false
+
 [widget.workspaces]
 style = "regular"
+font_family = "Inter"
+max_label_chars = 1
 show_labels = true
 capsule_radius = 6
 active_pill_size = 1.8

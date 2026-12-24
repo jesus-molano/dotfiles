@@ -1,5 +1,6 @@
 [bar.default]
 position = "top"
+layer = "auto"
 margin_edge = 0
 margin_ends = 0
 thickness = 28
@@ -36,12 +37,21 @@ enabled = true
 font_family = "Inter"
 corner_radius_scale = 0.55
 
+[shell.panel]
+control_center_placement = "attached"
+wallpaper_placement = "attached"
+
 [shell.screen_corners]
 enabled = false
 size = 0
 
+[widget.tray]
+capsule = false
+
 [widget.workspaces]
 style = "minimal"
+font_family = "Noto Sans CJK JP"
+max_label_chars = 1
 show_labels = true
 separator = "·"
 capsule = false

@@ -65,6 +65,11 @@ avatar_path = "/tmp/avatar.png"
 font_family = "Old Font"
 corner_radius_scale = 0.5
 
+    [shell.panel]
+    borders = true
+    control_center_placement = "attached"
+    wallpaper_placement = "attached"
+
     [shell.screen_corners]
     enabled = false
     size = 0
@@ -72,6 +77,10 @@ corner_radius_scale = 0.5
 [theme]
 source = "custom"
 custom_palette = "ProjectAtlas"
+
+[widget.tray]
+capsule = true
+drawer = true
 
 [widget.workspaces]
 style = "minimal"
@@ -86,7 +95,7 @@ TOML
 : >"$test_root/log"
 [[ $(run current) == concave ]]
 list_out=$(run list)
-for id in concave monolith notch instrument islands hairline editorial; do
+for id in concave monolith notch instrument islands hairline editorial cyberdeck; do
 	grep -q "^${id}"$'\t' <<<"$list_out"
 done
 
@@ -97,6 +106,7 @@ done
 cmp -s "$styles_dir/islands.toml" "$output_toml"
 [[ $(grep -cx 'reload' "$test_root/log") -eq 1 ]]
 grep -q 'hyprctl:--batch keyword decoration:rounding 14' "$test_root/log"
+grep -q 'dispatch renameworkspace 1 1 ; .*dispatch renameworkspace 8 8' "$test_root/log"
 
 python3 - "$settings_toml" <<'PY'
 import sys, tomllib
@@ -108,9 +118,15 @@ assert data["shell"]["avatar_path"] == "/tmp/avatar.png"
 assert "font_family" not in data["shell"]
 assert "corner_radius_scale" not in data["shell"]
 assert "screen_corners" not in data["shell"]
+assert data["shell"]["panel"]["borders"] is True
+assert "control_center_placement" not in data["shell"]["panel"]
+assert "wallpaper_placement" not in data["shell"]["panel"]
 assert data["theme"]["custom_palette"] == "ProjectAtlas"
 assert data["wallpaper"]["default"]["path"] == "/tmp/wall.jpg"
-assert "widget" not in data
+assert "workspaces" not in data["widget"]
+assert "clock" not in data["widget"]
+assert data["widget"]["tray"]["drawer"] is True
+assert "capsule" not in data["widget"]["tray"]
 PY
 
 # Re-applying the same style with clean settings.toml triggers ZERO reloads.
@@ -118,11 +134,14 @@ PY
 [[ $(run apply islands) == islands ]]
 [[ $(grep -cx 'reload' "$test_root/log") -eq 0 ]]
 
-# Cycling works cleanly across all 7 styles with 1 reload each.
+# Cycling works cleanly across all 8 styles with 1 reload each.
 [[ $(run next) == hairline ]]
+grep -q 'dispatch renameworkspace 1 一 ; .*dispatch renameworkspace 8 八' "$test_root/log"
 [[ $(run next) == editorial ]]
+[[ $(run next) == cyberdeck ]]
+grep -q 'dispatch renameworkspace 1 Q ; .*dispatch renameworkspace 8 P' "$test_root/log"
 [[ $(run next) == concave ]]
-[[ $(run previous) == editorial ]]
+[[ $(run previous) == cyberdeck ]]
 [[ $(run apply concave) == concave ]]
 
 # Dry run must not mutate state, output, or invoke noctalia.
@@ -189,9 +208,47 @@ if grep -qiE '^es_ES\.utf-?8$' < <(locale -a 2>/dev/null); then
 fi
 flock -u 8
 
-# Validate all 7 TOML fragments merged with base config.toml via noctalia config validate.
+# Validate all 8 TOML fragments merged with base config.toml via noctalia config validate.
+python3 - "$styles_dir" "$repo_root/noctalia/.local/share/noctalia/plugins" <<'PY'
+import sys
+import tomllib
+from pathlib import Path
+
+styles_dir = Path(sys.argv[1])
+plugins_dir = Path(sys.argv[2])
+styles = ["concave", "monolith", "notch", "instrument", "islands", "hairline", "editorial", "cyberdeck"]
+
+for style in styles:
+    data = tomllib.loads((styles_dir / f"{style}.toml").read_text(encoding="utf-8"))
+    bar = data["bar"]["default"]
+    panel = data["shell"]["panel"]
+    tray = data["widget"]["tray"]
+    if bar["background_opacity"] == 0.0:
+        assert panel["control_center_placement"] == "floating", style
+        assert panel["wallpaper_placement"] == "floating", style
+        grouped = {
+            member
+            for group in bar.get("capsule_group", [])
+            for member in group.get("members", [])
+        }
+        top_level = bar["start"] + bar["center"] + bar["end"]
+        for widget in ("workspaces", "active_window"):
+            assert widget not in top_level or widget in grouped, (style, widget)
+        if "tray" in top_level:
+            assert tray["capsule"] is True, (style, "tray")
+    else:
+        assert panel["control_center_placement"] == "attached", style
+        assert panel["wallpaper_placement"] == "attached", style
+        assert tray["capsule"] is False, (style, "tray")
+
+for plugin in ("ai-hub", "timer"):
+    manifest = tomllib.loads((plugins_dir / plugin / "plugin.toml").read_text(encoding="utf-8"))
+    for panel_def in manifest.get("panel", []):
+        assert panel_def["placement"] == "floating", (plugin, panel_def["id"])
+PY
+
 if command -v noctalia >/dev/null 2>&1; then
-	for style in concave monolith notch instrument islands hairline editorial; do
+	for style in concave monolith notch instrument islands hairline editorial cyberdeck; do
 		val_dir=$(mktemp -d)
 		cp -- "$base_config" "$val_dir/config.toml"
 		cp -- "$styles_dir/$style.toml" "$val_dir/zz-bar-style.toml"
@@ -202,6 +259,12 @@ if command -v noctalia >/dev/null 2>&1; then
 		fi
 		rm -rf -- "$val_dir"
 	done
+	for plugin in ai-hub timer; do
+		if ! out=$(noctalia plugins lint "$repo_root/noctalia/.local/share/noctalia/plugins/$plugin" 2>&1); then
+			printf 'FAIL: noctalia plugins lint falló para %s:\n%s\n' "$plugin" "$out" >&2
+			exit 1
+		fi
+	done
 fi
 
-printf '%s\n' 'PASS: bar-style-switch atómico, 7 estilos TOML, sanitización de settings y rollback'
+printf '%s\n' 'PASS: bar-style-switch atómico, 8 estilos TOML, sanitización de settings y rollback'

@@ -1,5 +1,6 @@
 [bar.default]
 position = "top"
+layer = "auto"
 margin_edge = 6
 margin_ends = 8
 thickness = 32
@@ -35,12 +36,21 @@ enabled = true
 font_family = "JetBrainsMono Nerd Font"
 corner_radius_scale = 0.35
 
+[shell.panel]
+control_center_placement = "attached"
+wallpaper_placement = "attached"
+
 [shell.screen_corners]
 enabled = false
 size = 0
 
+[widget.tray]
+capsule = false
+
 [widget.workspaces]
 style = "minimal"
+font_family = "JetBrainsMono Nerd Font"
+max_label_chars = 2
 show_labels = true
 separator = "/"
 capsule = false
