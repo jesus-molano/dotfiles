@@ -3,7 +3,7 @@ position = "left"
 layer = "auto"
 margin_edge = 6
 margin_ends = 10
-thickness = 46
+thickness = 50
 background_opacity = 0.96
 compositor_blur = false
 concave_edge_corners = false
@@ -19,6 +19,9 @@ capsule = true
 capsule_opacity = 0.94
 capsule_radius = 2.0
 capsule_border_width = 1.0
+capsule_thickness = 0.84
+capsule_padding = 4
+widget_spacing = 6
 start = [ "workspaces", "special_workspaces" ]
 center = [ "media" ]
 end = [ "group:resources", "ai_hub", "screen_recorder", "privacy", "tray", "volume", "notifications", "control_center", "timer", "clock" ]
@@ -44,6 +47,13 @@ wallpaper_placement = "attached"
 [shell.screen_corners]
 enabled = false
 size = 0
+
+[widget.special_workspaces]
+capsule = false
+capsule_radius = 2
+capsule_padding = 4
+capsule_min_width = 22
+max_label_chars = 1
 
 [widget.tray]
 capsule = false

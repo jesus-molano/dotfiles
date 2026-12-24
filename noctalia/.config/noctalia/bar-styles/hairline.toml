@@ -19,6 +19,9 @@ capsule = false
 capsule_opacity = 0.0
 capsule_radius = 4.0
 capsule_border_width = 0.0
+capsule_thickness = 0.72
+capsule_padding = 6
+widget_spacing = 4
 start = [ "workspaces", "special_workspaces", "media" ]
 center = [ "clock" ]
 end = [ "group:resources", "ai_hub", "screen_recorder", "privacy", "tray", "volume", "notifications", "control_center", "timer" ]
@@ -44,6 +47,13 @@ wallpaper_placement = "attached"
 [shell.screen_corners]
 enabled = false
 size = 0
+
+[widget.special_workspaces]
+capsule = false
+capsule_radius = 8
+capsule_padding = 4
+capsule_min_width = 28
+max_label_chars = 3
 
 [widget.tray]
 capsule = false

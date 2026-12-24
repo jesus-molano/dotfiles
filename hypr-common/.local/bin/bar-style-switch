@@ -104,6 +104,13 @@ SHADOWED_SECTIONS = {"shell.screen_corners", "widget.workspaces", "widget.clock"
 SHADOWED_SECTION_KEYS = {
     "shell": {"font_family", "corner_radius_scale", "screen_corners"},
     "shell.panel": {"control_center_placement", "wallpaper_placement"},
+    "widget.special_workspaces": {
+        "capsule",
+        "capsule_radius",
+        "capsule_padding",
+        "capsule_min_width",
+        "max_label_chars",
+    },
     "widget.tray": {"capsule"},
 }
 
@@ -192,32 +199,76 @@ cleanup_backups() {
 	[[ -z ${settings_backup:-} ]] || rm -f -- "$settings_backup"
 }
 
-build_hyprland_batch() {
-	local id=$1 batch ws_labels ws_idx=0 ws_label rename_cmds=''
+build_hyprland_lua() {
+	local id=$1 batch ws_labels
 	batch=${style_hypr_batches[$id]:-}
 	ws_labels=${style_workspace_labels[$id]:-}
-	if [[ -n $ws_labels ]]; then
-		local -a labels=()
-		read -r -a labels <<<"$ws_labels"
-		for ws_label in "${labels[@]}"; do
-			[[ $ws_label != *';'* ]] || fail "etiqueta de workspace inválida en $id: $ws_label"
-			ws_idx=$((ws_idx + 1))
-			rename_cmds+="${rename_cmds:+ ; }dispatch renameworkspace $ws_idx $ws_label"
-		done
-	fi
-	if [[ -n $batch && -n $rename_cmds ]]; then
-		printf '%s ; %s\n' "$batch" "$rename_cmds"
-	elif [[ -n $batch ]]; then
-		printf '%s\n' "$batch"
-	elif [[ -n $rename_cmds ]]; then
-		printf '%s\n' "$rename_cmds"
-	fi
+	[[ -n $batch || -n $ws_labels ]] || return 0
+	python3 - "$batch" "$ws_labels" <<'PY'
+import sys
+
+batch, ws_labels = sys.argv[1], sys.argv[2]
+
+def lua_str(value: str) -> str:
+    escaped = (
+        value.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+        .replace("\t", "\\t")
+        .replace("\0", "\\0")
+    )
+    return f'"{escaped}"'
+
+def parse_scalar(raw: str):
+    if raw in ("true", "false"):
+        return raw
+    try:
+        return str(int(raw))
+    except ValueError:
+        pass
+    try:
+        return str(float(raw))
+    except ValueError:
+        pass
+    return lua_str(raw)
+
+def format_table(mapping: dict) -> str:
+    parts = []
+    for key, value in mapping.items():
+        if isinstance(value, dict):
+            parts.append(f"{key} = {format_table(value)}")
+        else:
+            parts.append(f"{key} = {value}")
+    return "{ " + ", ".join(parts) + " }"
+
+config: dict = {}
+for item in batch.split(";"):
+    tokens = item.strip().split()
+    if len(tokens) == 3 and tokens[0] == "keyword":
+        node = config
+        path = tokens[1].split(":")
+        for part in path[:-1]:
+            node = node.setdefault(part, {})
+        node[path[-1]] = parse_scalar(tokens[2])
+
+lines = []
+if config:
+    lines.append(f"hl.config({format_table(config)})")
+
+for idx, label in enumerate(ws_labels.split(), start=1):
+    lines.append(
+        f"hl.dispatch(hl.dsp.workspace.rename({{ workspace = {idx}, name = {lua_str(label)} }}))"
+    )
+
+print("\n".join(lines))
+PY
 }
 
 apply_hyprland_keywords() {
-	local id=$1 batch hyprctl_bin
-	batch=$(build_hyprland_batch "$id")
-	[[ -n $batch ]] || return 0
+	local id=$1 lua_code hyprctl_bin
+	lua_code=$(build_hyprland_lua "$id")
+	[[ -n $lua_code ]] || return 0
 	if [[ -n ${BAR_STYLE_HYPRCTL:-} ]]; then
 		hyprctl_bin=$BAR_STYLE_HYPRCTL
 	elif [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] && command -v hyprctl >/dev/null 2>&1; then
@@ -225,7 +276,10 @@ apply_hyprland_keywords() {
 	else
 		return 0
 	fi
-	"$hyprctl_bin" --batch "$batch" >/dev/null 2>&1 || true
+	# Hyprland 0.57 Lua mode rejects legacy `dispatch renameworkspace`; use `eval`.
+	if ! "$hyprctl_bin" eval "$lua_code" >/dev/null; then
+		printf 'bar-style-switch: aviso: hyprctl eval falló para %s\n' "$id" >&2
+	fi
 }
 
 apply_style() {
@@ -238,12 +292,12 @@ apply_style() {
 	[[ -r $src ]] || fail "falta el archivo de estilo: $src"
 
 	if ((dry_run)); then
-		local full_batch
-		full_batch=$(build_hyprland_batch "$id")
+		local lua_code
+		lua_code=$(build_hyprland_lua "$id")
 		printf 'install %q -> %q\n' "$src" "$output_path"
 		printf 'sanitize %q\n' "$settings_path"
 		printf '%s\n' 'noctalia msg config-reload'
-		[[ -z $full_batch ]] || printf 'hyprctl --batch %q\n' "$full_batch"
+		[[ -z $lua_code ]] || printf 'hyprctl eval %q\n' "$lua_code"
 		printf 'state %q\n' "$id"
 		return
 	fi
