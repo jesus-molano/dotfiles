@@ -22,9 +22,9 @@ capsule_border_width = 0.0
 capsule_thickness = 0.72
 capsule_padding = 6
 widget_spacing = 4
-start = [ "workspaces", "special_workspaces", "media" ]
+start = [ "workspaces", "special_workspaces", "active_window" ]
 center = [ "clock" ]
-end = [ "group:resources", "ai_hub", "screen_recorder", "privacy", "tray", "volume", "notifications", "control_center", "timer" ]
+end = [ "media", "group:resources", "ai_hub", "screen_recorder", "privacy", "tray", "volume", "notifications", "control_center", "timer" ]
 
 [[bar.default.capsule_group]]
 id = "resources"
@@ -59,14 +59,13 @@ max_label_chars = 3
 capsule = false
 
 [widget.workspaces]
-style = "regular"
+style = "minimal"
 font_family = "Noto Sans CJK JP"
 max_label_chars = 1
 show_labels = true
 show_icons = false
 labels_only_when_occupied = false
-capsule_radius = 3
-active_pill_size = 1.4
+separator = "·"
 capsule = false
 
 [widget.clock]
