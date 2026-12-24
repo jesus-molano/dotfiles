@@ -62,6 +62,8 @@ style = "minimal"
 font_family = "JetBrainsMono Nerd Font"
 max_label_chars = 2
 show_labels = true
+show_icons = false
+labels_only_when_occupied = false
 separator = "/"
 capsule = false
 

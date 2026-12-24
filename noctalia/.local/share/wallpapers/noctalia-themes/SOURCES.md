@@ -1,6 +1,6 @@
 # Fondos de las apariencias
 
-Selección visual curada en ocho colecciones sin duplicados de color. Las
+Selección visual curada en nueve colecciones sin duplicados de color. Las
 carpetas son editables y no tienen un conteo fijo. La apariencia recuerda el
 último archivo usado; si ya no existe, toma el primero por nombre.
 
@@ -72,12 +72,13 @@ paleta óptica nocturna `#0d1015` con cian `#5ed3e6`, azul `#7ea4e8` y ámbar
 ## Sumi Ink
 
 Generados el 2026-12-24 con Nano Banana (16:9, sin texto ni marcas de agua) en
-tinta carbón `#141210` con acento bermellón `#df5a41`:
+tinta sumi `#0e0c0b`–`#171412` con bermellón laca `#e8523a` y oro kinpaku
+`#deb464`:
 
 | Archivo | Motivo | Transformación |
 | --- | --- | --- |
-| `sumi-ink/01-sumi-mountains.jpg` | Aguada sumi-e de montañas sobre papel carbón con pequeño sol bermellón. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
-| `sumi-ink/02-kyoto-rain.jpg` | Engawa japonés bajo la lluvia nocturna con farolillo bermellón reflejado. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
+| `sumi-ink/01-kintsugi-urushi.jpg` | Cerámica raku negra mate reparada con oro kintsugi y laca bermellón sobre pizarra carbón. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
+| `sumi-ink/02-shoji-torii-dusk.jpg` | Corredor yakisugi bajo lluvia al anochecer con celosía shoji dorada y pilar lacado bermellón. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
 | `sumi-ink/03-lacquer-bamboo.jpg` | Cedro carbonizado shou sugi ban y pizarra con rama de arce bermellón. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
 
 ## Washi Paper
@@ -92,14 +93,26 @@ bermellón `#b93d25`:
 | `washi-paper/02-paper-architecture.jpg` | Sombras solares sobre estuco crema y shoji con vasija índigo y rama bermellón. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
 | `washi-paper/03-zen-garden-day.jpg` | Jardín zen karesansui cenital en grava crema con dos piedras de basalto y hoja de arce. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
 
-## Spatial Glass
+## Jade Terrace
 
 Generados el 2026-12-24 con Nano Banana (16:9, sin texto ni marcas de agua) en
-paleta obsidiana esmerilada `#0a0d14`–`#131926` con azul hielo `#8ecbff`,
-plata líquida `#b8c7ff` y brillo perla `#e4edf8`:
+paleta hormigón húmedo y bosque abisal `#0a110e`–`#121c17` con jade mineral
+`#3fd49b` y latón cálido `#d8b46c`:
 
 | Archivo | Motivo | Transformación |
 | --- | --- | --- |
-| `spatial-glass/01-liquid-chrome.jpg` | Curvas escultóricas de vidrio obsidiana esmerilado y cromo líquido con cáusticas azul hielo. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
-| `spatial-glass/02-spatial-prism.jpg` | Paneles monolíticos de vidrio ahumado flotando sobre grafito con borde perla y refracción glacial. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
-| `spatial-glass/03-glacial-orbit.jpg` | Onda de metal líquido y vidrio esmerilado en espacio medianoche con brillo Fresnel azul hielo. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
+| `jade-terrace/01-brutalist-conservatory.jpg` | Patio de hormigón Tadao Ando con lucernario jade, helechos húmedos y barandilla de latón. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
+| `jade-terrace/02-moss-monolith.jpg` | Muros en terraza de basalto y hormigón con musgo esmeralda y luz lineal de latón. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
+| `jade-terrace/03-rain-courtyard.jpg` | Cristal ahumado de invernadero con gotas de lluvia, helechos silueteados y bokeh cálido. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
+
+## Kuroi Carbon
+
+Generados el 2026-12-24 con Nano Banana (16:9, sin texto ni marcas de agua) en
+paleta carbono neutro `#0b0b0d`–`#141418` con carmesí óptico `#ff4260`,
+titanio `#c6ccd8` y ámbar instrumento `#f2a93b`:
+
+| Archivo | Motivo | Transformación |
+| --- | --- | --- |
+| `kuroi-carbon/01-tokyo-tunnel.jpg` | Salida de túnel de Tokio bajo la lluvia nocturna con reflejos titanio y estelas carmesí. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
+| `kuroi-carbon/02-forged-carbon.jpg` | Macro de láminas de carbono forjado y aluminio anodizado CNC con franja carmesí. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
+| `kuroi-carbon/03-leica-nocturne.jpg` | Macro de barril óptico negro anodizado con anillo moleteado, punto carmesí y reflejo ámbar. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |

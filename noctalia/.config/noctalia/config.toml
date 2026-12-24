@@ -478,8 +478,8 @@ color = "primary"
 capsule_fill = "primary"
 
 [widget.workspaces]
-style = "focus_hint"
-show_icons = true
+style = "regular"
+show_icons = false
 active_pill_size = 2.2
 label_source = "name"
 show_labels = true
