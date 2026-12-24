@@ -42,6 +42,16 @@ fi
 printf '%s\t%s\n' "$(basename -- "$0")" "$*" >>"$TEST_LOG"
 EOF
 
+cat >"$test_root/bin/bar-style-switch" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${1:-}" == list ]]; then
+	printf '%s\n' $'concave\tAlcove Concave\tFlush bar with concave screen corners'
+	exit 0
+fi
+printf '%s\t%s\n' "$(basename -- "$0")" "$*" >>"$TEST_LOG"
+EOF
+
 cat >"$test_root/bin/dev-ports" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -63,7 +73,7 @@ fi
 printf '%s\t%s\n' "$(basename -- "$0")" "$*" >>"$TEST_LOG"
 EOF
 chmod +x "$test_root/bin/demo-studio" "$test_root/bin/appearance-switch" \
-	"$test_root/bin/dev-ports" "$test_root/bin/crash-context"
+	"$test_root/bin/bar-style-switch" "$test_root/bin/dev-ports" "$test_root/bin/crash-context"
 
 cat >"$test_root/bin/hyprctl" <<'EOF'
 #!/usr/bin/env bash
@@ -110,7 +120,7 @@ commands=$(PATH="$test_root/bin:$PATH" "$launcher" list commands)
 for title in 'Capture context' 'Read QR code' 'Create bug capsule' \
 	'Convert media' 'Demo Studio' 'Save window width' \
 	'Restore window width' 'Toggle local dictation' 'Toggle focus mode' \
-	'Prepare demo mode' 'Toggle direct scanout' 'Timer' 'Quick notes' 'Next appearance'; do
+	'Prepare demo mode' 'Toggle direct scanout' 'Timer' 'Quick notes' 'Next appearance' 'Next bar style'; do
 	grep -q "^${title}"$'\t' <<<"$commands" || {
 		printf 'FAIL: falta %s en /cmd\n' "$title" >&2
 		exit 1
@@ -123,7 +133,7 @@ log=$test_root/actions.log
 for title in 'Capture context' 'Read QR code' 'Create bug capsule' \
 	'Convert media' 'Demo Studio' 'Save window width' \
 	'Restore window width' 'Toggle local dictation' 'Toggle focus mode' \
-	'Prepare demo mode' 'Toggle direct scanout' 'Timer' 'Quick notes' 'Next appearance'; do
+	'Prepare demo mode' 'Toggle direct scanout' 'Timer' 'Quick notes' 'Next appearance' 'Next bar style'; do
 	selection=$(grep "^${title}"$'\t' <<<"$commands")
 	PATH="$test_root/bin:$PATH" TEST_LOG="$log" "$launcher" run commands "$selection"
 done
@@ -143,6 +153,7 @@ direct-scanout-toggle	toggle
 noctalia	msg panel-toggle noctalia/timer:panel
 noctalia	msg panel-toggle noctalia/notes:panel
 appearance-switch	next
+bar-style-switch	next
 EOF
 )
 actual=$(<"$log")
@@ -174,9 +185,11 @@ PATH="$test_root/bin:$PATH" TEST_LOG="$log" "$launcher" open timer
 [[ $(<"$log") == $'noctalia\tmsg panel-toggle noctalia/timer:panel' ]]
 
 appearance=$(PATH="$test_root/bin:$PATH" "$launcher" list appearance)
+bar_style=$(PATH="$test_root/bin:$PATH" "$launcher" list bar-style)
 ports=$(PATH="$test_root/bin:$PATH" "$launcher" list ports)
 crashes=$(PATH="$test_root/bin:$PATH" "$launcher" list crashes)
 [[ $appearance == $'Atlas\tApply coordinated palette and wallpapers' ]]
+[[ $bar_style == $'Alcove Concave\tFlush bar with concave screen corners' ]]
 [[ $ports == $'Port 5173 (127.0.0.1) — vite — demo\tOpen local development server in the browser\nPort 5174 (::1) — vite — demo\tOpen local development server in the browser' ]]
 [[ $crashes == $'Crash in demo\tSegmentation fault' ]]
 [[ $appearance != *$'atlas\t'* && $ports != *'port_5173_pid_42'* && $crashes != *'4242-12-34'* ]]
@@ -212,9 +225,10 @@ PATH="$test_root/bin:$PATH" TEST_LOG="$navigation_log" "$launcher" run keybindin
 
 : >"$log"
 PATH="$test_root/bin:$PATH" TEST_LOG="$log" "$launcher" run appearance "$appearance"
+PATH="$test_root/bin:$PATH" TEST_LOG="$log" "$launcher" run bar-style "$bar_style"
 PATH="$test_root/bin:$PATH" TEST_LOG="$log" "$launcher" run ports "$(tail -n 1 <<<"$ports")"
 PATH="$test_root/bin:$PATH" TEST_LOG="$log" "$launcher" run crashes "$crashes"
-[[ $(<"$log") == $'appearance-switch\tapply atlas\ndev-ports\topen port_5174_pid_42_addr_::1\ncrash-context\tselect 4242-12-34' ]]
+[[ $(<"$log") == $'appearance-switch\tapply atlas\nbar-style-switch\tapply concave\ndev-ports\topen port_5174_pid_42_addr_::1\ncrash-context\tselect 4242-12-34' ]]
 
 ai_entries=$(PATH="$test_root/bin:$PATH" "$launcher" list ai)
 grep -q '^Open Antigravity'$'\t' <<<"$ai_entries"
@@ -251,6 +265,7 @@ expected = {
     "media": ("Media", "device-tv", "desktop-launcher run media {selection}"),
     "typing": ("Typing", "keyboard", "desktop-launcher run typing {selection}"),
     "appearance": ("Appearance", "palette", "desktop-launcher run appearance {selection}"),
+    "bar_style": ("Bar style", "layout-navbar", "desktop-launcher run bar-style {selection}"),
     "ports": ("Development ports", "world-www", "desktop-launcher run ports {selection}"),
     "crashes": ("Recent crashes", "bug", "desktop-launcher run crashes {selection}"),
     "share": ("Share", "share-2", "desktop-launcher run share {selection}"),

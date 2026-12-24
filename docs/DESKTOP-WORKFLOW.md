@@ -312,16 +312,31 @@ El grabador de Noctalia también está disponible en el centro de control. El
 modo demo detiene solo la grabación que inició él mismo.
 
 La cápsula de recursos muestra CPU, temperatura de CPU, uso y temperatura de GPU
-y porcentaje de RAM. Ya no muestra VRAM. La barra tampoco incluye espejo de
+y porcentaje de RAM en un acordeón desplegable al pasar el cursor
+(`accordion = true`). Ya no muestra VRAM. La barra tampoco incluye espejo de
 pantalla ni estado periódico del repositorio.
 
-## Apariencias
+## Apariencias y estilos de barra
 
-`/appearance` ofrece ocho escenas: Atlas, Obsidian Amber, Catppuccin Mocha,
-Rosé Pine Moon, Nord Night, Dracula Violet, Tokyo Night City y Vice Afterglow. Cada escena
-cambia la paleta de Noctalia y el fondo como una sola acción. `Hyper + T` abre
-el selector sin cambiar la escena actual.
-Usa `appearance-switch next` o `previous` desde terminal para recorrerlas.
+`/appearance` ofrece doce escenas: Atlas, Obsidian Amber, Vice Afterglow, Field
+Instrument, Meridian Islands, Sumi Ink, Washi Paper (Light), Catppuccin Mocha,
+Rosé Pine Moon, Nord Night, Dracula Violet y Tokyo Night City. Cada escena
+cambia la paleta de Noctalia, el modo (`dark`/`light`), el estilo de barra y el
+fondo como una sola acción. `Hyper + T` abre el selector sin cambiar la escena
+actual.
+Usa `appearance-switch next` o `previous` desde terminal para recorrerlas, o
+`appearance-switch --keep-bar-style apply <id>` para cambiar solo paleta y fondo
+sin tocar la arquitectura de barra.
+
+`/bar` (o `bar-style-switch {list|current|apply <id>|next|previous}`) permite
+combinar cualquier paleta con cuatro arquitecturas de barra:
+
+- **`concave` (Alcove Concave)**: barra continua pegada al borde superior con
+  esquinas cóncavas, sombra de contacto y esquinas de pantalla suaves.
+- **`islands` (Meridian Islands)**: barra transparente con cápsulas flotantes.
+- **`hairline` (Linear Hairline)**: barra fina de borde a borde sin cápsulas.
+- **`instrument` (Field Instrument)**: chasis mate con radios cortos (`4px`) y
+  tipografía monoespaciada (`JetBrainsMono Nerd Font`).
 El proveedor `/wall` muestra solo los fondos de la apariencia activa y cambia
 la imagen sin cambiar la paleta. Cada carpeta admite una cantidad variable de
 fondos. Al cambiar de apariencia, cierra y vuelve a

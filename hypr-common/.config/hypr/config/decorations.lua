@@ -2,16 +2,13 @@
 
 hl.config({
     general = {
-        gaps_in = 3,
+        gaps_in = 4,
         gaps_out = 8,
-        border_size = 2,
+        border_size = 1,
         extend_border_grab_area = 10,
         resize_on_border = true,
         col = {
-            active_border = {
-                colors = { CACHYLGREEN, CACHYDGREEN },
-                angle = 45,
-            },
+            active_border = CACHYLGREEN,
             inactive_border = CACHYGRAY,
         },
     },
@@ -48,7 +45,7 @@ hl.config({
         dim_special = 0.3,
         rounding = 10,
         active_opacity = 0.95,
-        inactive_opacity = 0.85,
+        inactive_opacity = 0.92,
         fullscreen_opacity = 1,
         shadow = {
             enabled = true,

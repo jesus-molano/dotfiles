@@ -35,12 +35,12 @@
       },
       "bright": {
         "black": "#5e6673",
-        "red": "#d86f91",
-        "green": "#73bd8a",
-        "yellow": "#d8aa5d",
-        "blue": "#83a7c4",
-        "magenta": "#b98eaa",
-        "cyan": "#7fa4c0",
+        "red": "#ea8aa9",
+        "green": "#8fd4a4",
+        "yellow": "#ecc478",
+        "blue": "#a0c0db",
+        "magenta": "#d0a8c2",
+        "cyan": "#9bc0db",
         "white": "#f1f3f5"
       }
     }
