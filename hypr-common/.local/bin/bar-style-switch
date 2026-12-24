@@ -29,6 +29,7 @@ declare -a style_ids=()
 declare -A style_labels=()
 declare -A style_descriptions=()
 declare -A style_hypr_batches=()
+declare -A style_workspace_labels=()
 
 valid_id() {
 	[[ $1 =~ ^[a-z0-9][a-z0-9-]*$ ]]
@@ -37,8 +38,8 @@ valid_id() {
 load_catalog() {
 	[[ -r $catalog_path ]] || fail "no se puede leer el catálogo de barras: $catalog_path"
 
-	local id label description hypr_batch line_number=0
-	while IFS=$'\t' read -r id label description hypr_batch; do
+	local id label description hypr_batch ws_labels line_number=0
+	while IFS=$'\t' read -r id label description hypr_batch ws_labels; do
 		line_number=$((line_number + 1))
 		[[ -z $id || $id == \#* ]] && continue
 		[[ -n $label ]] || fail "etiqueta vacía en catálogo de barras línea $line_number"
@@ -48,6 +49,7 @@ load_catalog() {
 		style_labels[$id]=$label
 		style_descriptions[$id]=${description:-}
 		style_hypr_batches[$id]=${hypr_batch:-}
+		style_workspace_labels[$id]=${ws_labels:-}
 	done <"$catalog_path"
 
 	((${#style_ids[@]} > 0)) || fail 'el catálogo de barras está vacío'
@@ -182,9 +184,31 @@ cleanup_backups() {
 	[[ -z ${settings_backup:-} ]] || rm -f -- "$settings_backup"
 }
 
+build_hyprland_batch() {
+	local id=$1 batch ws_labels ws_idx=0 ws_label rename_cmds=''
+	batch=${style_hypr_batches[$id]:-}
+	ws_labels=${style_workspace_labels[$id]:-}
+	if [[ -n $ws_labels ]]; then
+		local -a labels=()
+		read -r -a labels <<<"$ws_labels"
+		for ws_label in "${labels[@]}"; do
+			[[ $ws_label != *';'* ]] || fail "etiqueta de workspace inválida en $id: $ws_label"
+			ws_idx=$((ws_idx + 1))
+			rename_cmds+="${rename_cmds:+ ; }dispatch renameworkspace $ws_idx $ws_label"
+		done
+	fi
+	if [[ -n $batch && -n $rename_cmds ]]; then
+		printf '%s ; %s\n' "$batch" "$rename_cmds"
+	elif [[ -n $batch ]]; then
+		printf '%s\n' "$batch"
+	elif [[ -n $rename_cmds ]]; then
+		printf '%s\n' "$rename_cmds"
+	fi
+}
+
 apply_hyprland_keywords() {
 	local id=$1 batch hyprctl_bin
-	batch=${style_hypr_batches[$id]:-}
+	batch=$(build_hyprland_batch "$id")
 	[[ -n $batch ]] || return 0
 	if [[ -n ${BAR_STYLE_HYPRCTL:-} ]]; then
 		hyprctl_bin=$BAR_STYLE_HYPRCTL
@@ -206,10 +230,12 @@ apply_style() {
 	[[ -r $src ]] || fail "falta el archivo de estilo: $src"
 
 	if ((dry_run)); then
+		local full_batch
+		full_batch=$(build_hyprland_batch "$id")
 		printf 'install %q -> %q\n' "$src" "$output_path"
 		printf 'sanitize %q\n' "$settings_path"
 		printf '%s\n' 'noctalia msg config-reload'
-		[[ -z ${style_hypr_batches[$id]} ]] || printf 'hyprctl --batch %q\n' "${style_hypr_batches[$id]}"
+		[[ -z $full_batch ]] || printf 'hyprctl --batch %q\n' "$full_batch"
 		printf 'state %q\n' "$id"
 		return
 	fi

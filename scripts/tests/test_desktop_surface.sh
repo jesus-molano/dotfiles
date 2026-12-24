@@ -24,7 +24,11 @@ with open(sys.argv[1], "rb") as source:
     config = tomllib.load(source)
 
 bar = config["bar"]["default"]
+assert bar["layer"] == "auto"
 assert bar["capsule_fill"] == "surface_container"
+assert config["shell"]["app_icon_source"] == "window"
+assert config["widget"]["media"]["title_scroll"] == "while_playing"
+assert config["widget"]["workspaces"]["font_family"] == "JetBrainsMono Nerd Font"
 assert bar["concave_edge_corners"] is True
 assert bar["contact_shadow"] is True
 assert bar["radius_top_left"] == 0 and bar["radius_top_right"] == 0
@@ -163,6 +167,10 @@ grep -Fq 'bind(hyper .. " + T", hl.dsp.exec_cmd(noctalia .. "panel-open launcher
 grep -Fq 'bind(hyper .. " + 2", hl.dsp.exec_cmd(noctalia .. "panel-toggle noctalia/notes:panel")' "$common_binds"
 grep -Fq 'bind(hyper .. " + A", hl.dsp.exec_cmd("desktop-launcher open timer")' "$common_binds"
 grep -Fq 'bind(hyper .. " + Q", hl.dsp.exec_cmd(noctalia .. "panel-toggle session")' "$common_binds"
+grep -Fq 'bind(hyper .. " + K", hl.dsp.exec_cmd(noctalia .. "color-pick")' "$common_binds"
+grep -Fq 'hl.dsp.layout("fit expand")' "$common_binds"
+grep -Fq 'hl.dsp.layout("consume_or_expel prev")' "$common_binds"
+grep -Fq 'hl.dsp.layout("consume_or_expel next")' "$common_binds"
 grep -Fq 'panel-toggle control-center' "$common_binds"
 
 python3 - "$repo_root" <<'PY'

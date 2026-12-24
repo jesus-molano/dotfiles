@@ -1,0 +1,55 @@
+[bar.default]
+position = "left"
+layer = "auto"
+margin_edge = 6
+margin_ends = 10
+thickness = 46
+background_opacity = 0.96
+compositor_blur = false
+concave_edge_corners = false
+contact_shadow = false
+shadow = false
+border_width = 1.0
+radius = 2
+radius_top_left = 2
+radius_top_right = 2
+radius_bottom_left = 2
+radius_bottom_right = 2
+capsule = true
+capsule_opacity = 0.94
+capsule_radius = 2.0
+capsule_border_width = 1.0
+start = [ "workspaces", "special_workspaces" ]
+center = [ "media" ]
+end = [ "group:resources", "ai_hub", "screen_recorder", "privacy", "tray", "volume", "notifications", "control_center", "timer", "clock" ]
+
+[[bar.default.capsule_group]]
+id = "resources"
+members = [ "cpu", "cpu_temp", "gpu_usage", "gpu_temp", "ram" ]
+fill = "surface_container"
+padding = 4.0
+opacity = 0.94
+accordion = true
+accordion_direction = "end"
+enabled = true
+
+[shell]
+font_family = "Iosevka"
+corner_radius_scale = 0.2
+
+[shell.screen_corners]
+enabled = false
+size = 0
+
+[widget.workspaces]
+style = "minimal"
+font_family = "Iosevka"
+max_label_chars = 1
+show_labels = true
+capsule = false
+
+[widget.clock]
+format = "{:%H\n%M}"
+color = "primary"
+capsule_fill = "surface_container"
+capsule_padding = 6

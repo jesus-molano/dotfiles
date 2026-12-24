@@ -86,7 +86,7 @@ TOML
 : >"$test_root/log"
 [[ $(run current) == concave ]]
 list_out=$(run list)
-for id in concave monolith notch instrument islands hairline editorial; do
+for id in concave monolith notch instrument islands hairline editorial cyberdeck; do
 	grep -q "^${id}"$'\t' <<<"$list_out"
 done
 
@@ -97,6 +97,7 @@ done
 cmp -s "$styles_dir/islands.toml" "$output_toml"
 [[ $(grep -cx 'reload' "$test_root/log") -eq 1 ]]
 grep -q 'hyprctl:--batch keyword decoration:rounding 14' "$test_root/log"
+grep -q 'dispatch renameworkspace 1 1 ; .*dispatch renameworkspace 8 8' "$test_root/log"
 
 python3 - "$settings_toml" <<'PY'
 import sys, tomllib
@@ -118,11 +119,14 @@ PY
 [[ $(run apply islands) == islands ]]
 [[ $(grep -cx 'reload' "$test_root/log") -eq 0 ]]
 
-# Cycling works cleanly across all 7 styles with 1 reload each.
+# Cycling works cleanly across all 8 styles with 1 reload each.
 [[ $(run next) == hairline ]]
+grep -q 'dispatch renameworkspace 1 一 ; .*dispatch renameworkspace 8 八' "$test_root/log"
 [[ $(run next) == editorial ]]
+[[ $(run next) == cyberdeck ]]
+grep -q 'dispatch renameworkspace 1 Q ; .*dispatch renameworkspace 8 P' "$test_root/log"
 [[ $(run next) == concave ]]
-[[ $(run previous) == editorial ]]
+[[ $(run previous) == cyberdeck ]]
 [[ $(run apply concave) == concave ]]
 
 # Dry run must not mutate state, output, or invoke noctalia.
@@ -189,9 +193,9 @@ if grep -qiE '^es_ES\.utf-?8$' < <(locale -a 2>/dev/null); then
 fi
 flock -u 8
 
-# Validate all 7 TOML fragments merged with base config.toml via noctalia config validate.
+# Validate all 8 TOML fragments merged with base config.toml via noctalia config validate.
 if command -v noctalia >/dev/null 2>&1; then
-	for style in concave monolith notch instrument islands hairline editorial; do
+	for style in concave monolith notch instrument islands hairline editorial cyberdeck; do
 		val_dir=$(mktemp -d)
 		cp -- "$base_config" "$val_dir/config.toml"
 		cp -- "$styles_dir/$style.toml" "$val_dir/zz-bar-style.toml"
@@ -204,4 +208,4 @@ if command -v noctalia >/dev/null 2>&1; then
 	done
 fi
 
-printf '%s\n' 'PASS: bar-style-switch atómico, 7 estilos TOML, sanitización de settings y rollback'
+printf '%s\n' 'PASS: bar-style-switch atómico, 8 estilos TOML, sanitización de settings y rollback'

@@ -96,3 +96,15 @@ bermellón `#b93d25`:
 | `washi-paper/01-washi-mist.jpg` | Paisaje de aguada sobre papel washi claro con neblina índigo y sol bermellón. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
 | `washi-paper/02-paper-architecture.jpg` | Sombras solares sobre estuco crema y shoji con vasija índigo y rama bermellón. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
 | `washi-paper/03-zen-garden-day.jpg` | Jardín zen karesansui cenital en grava crema con dos piedras de basalto y hoja de arce. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
+
+## Phosphor Deck
+
+Generados el 2026-12-24 con Nano Banana (16:9, sin texto, sin rosa/morado) en
+paleta táctica carbón `#090b0a` con fósforo lima `#b8ff2c` y cian frío
+`#38d9c0`:
+
+| Archivo | Motivo | Transformación |
+| --- | --- | --- |
+| `phosphor-deck/01-rain-monolith.jpg` | Megaestructura brutalista bajo la lluvia con reflejo lima y niebla cian. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
+| `phosphor-deck/02-carbon-optic.jpg` | Fibra de carbono mate y titanio anodizado con haz óptico lima y refracción cian. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
+| `phosphor-deck/03-cyber-alley.jpg` | Pasarela elevada brutalista en niebla húmeda con baliza lima/cian al fondo. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |

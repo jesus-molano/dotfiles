@@ -1,5 +1,6 @@
 [bar.default]
 position = "bottom"
+layer = "auto"
 margin_edge = 8
 margin_ends = 48
 thickness = 36
@@ -42,6 +43,8 @@ size = 0
 
 [widget.workspaces]
 style = "regular"
+font_family = "Inter"
+max_label_chars = 4
 show_labels = true
 capsule_radius = 8
 active_pill_size = 2.0

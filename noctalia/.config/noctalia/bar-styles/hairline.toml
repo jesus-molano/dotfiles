@@ -1,5 +1,6 @@
 [bar.default]
 position = "top"
+layer = "auto"
 margin_edge = 0
 margin_ends = 0
 thickness = 28
@@ -42,6 +43,8 @@ size = 0
 
 [widget.workspaces]
 style = "minimal"
+font_family = "Noto Sans CJK JP"
+max_label_chars = 1
 show_labels = true
 separator = "·"
 capsule = false

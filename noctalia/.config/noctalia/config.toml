@@ -7,6 +7,7 @@ sound_volume = 0.65
 
 [bar.default]
 position = "top"
+layer = "auto"
 enabled = true
 reserve_space = true
 smart_auto_hide = false
@@ -70,6 +71,7 @@ type = "noctalia/ai-hub:bar"
 
 [shell]
 font_family = "Inter"
+app_icon_source = "window"
 avatar_path = "~/.local/share/noctalia/avatar.svg"
 clipboard_enabled = true
 clipboard_confirm_clear_history = true
@@ -460,10 +462,12 @@ post_hook = "$HOME/.local/bin/project-atlas-theme-settings micro"
 [theme.templates.user.vscode]
 input_path = "$XDG_CONFIG_HOME/noctalia/templates/project-atlas-color-theme.json"
 output_path = "~/.vscode/extensions/project-atlas-theme-1.0.0/themes/project-atlas-color-theme.json"
+post_hook = "$HOME/.local/bin/project-atlas-theme-settings vscode"
 
 [theme.templates.user.vscodium]
 input_path = "$XDG_CONFIG_HOME/noctalia/templates/project-atlas-color-theme.json"
 output_path = "~/.vscode-oss/extensions/project-atlas-theme-1.0.0/themes/project-atlas-color-theme.json"
+post_hook = "$HOME/.local/bin/project-atlas-theme-settings vscodium"
 
 [theme.templates.user.zellij]
 input_path = "$XDG_CONFIG_HOME/noctalia/templates/project-atlas-zellij.kdl"
@@ -479,7 +483,7 @@ show_icons = true
 active_pill_size = 2.2
 label_source = "name"
 show_labels = true
-font_family = "FontAwesome"
+font_family = "JetBrainsMono Nerd Font"
 max_label_chars = 1
 labels_only_when_occupied = false
 hide_when_empty = false
@@ -528,7 +532,7 @@ format = "{:%a %d %b}"
 [widget.media]
 anchor = true
 hide_when_no_media = true
-title_scroll = "on_hover"
+title_scroll = "while_playing"
 max_length = 190
 min_length = 60.0
 

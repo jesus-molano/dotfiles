@@ -1,5 +1,6 @@
 [bar.default]
 position = "top"
+layer = "auto"
 margin_edge = 6
 margin_ends = 8
 thickness = 32
@@ -41,6 +42,8 @@ size = 0
 
 [widget.workspaces]
 style = "minimal"
+font_family = "JetBrainsMono Nerd Font"
+max_label_chars = 2
 show_labels = true
 separator = "/"
 capsule = false

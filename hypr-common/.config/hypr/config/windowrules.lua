@@ -25,7 +25,7 @@ hl.window_rule({
     group = "set",
 })
 hl.window_rule({
-    name = "route-chatgpt-to-background",
+    name = "route-codex-to-background",
     match = { initial_class = "^codex-desktop$" },
     workspace = "special:ai silent",
     group = "set",
@@ -66,7 +66,7 @@ hl.window_rule({ match = { class = "^(org.kde.haruna|.*plex.*|org\\.kde\\.gwenvi
 
 -- Float Utility Windows
 local floatApps = {
-    { class = "^(kvantummanager|qt[56]ct|nwg-look)$" },
+    { class = "^(qt[56]ct|nwg-look)$" },
     { class = "^(org.pulseaudio.pavucontrol|blueman-manager|nm-applet|nm-connection-editor)$" },
     { title = "^(Winetricks.*|Protontricks.*)$" },
 }

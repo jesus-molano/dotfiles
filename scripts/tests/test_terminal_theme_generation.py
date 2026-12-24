@@ -103,6 +103,19 @@ def main() -> None:
         assert "BAT_THEME" in content
     assert "syntax-theme = project-atlas" in (ROOT / "git/.gitconfig").read_text(encoding="utf-8")
 
+    # Verify VS Code theme type flips atomically between dark and light.
+    import json
+    helper = ROOT / "hypr-common/.local/bin/project-atlas-theme-settings"
+    with tempfile.TemporaryDirectory() as temporary:
+        theme_file = Path(temporary) / "project-atlas-color-theme.json"
+        env_vsc = os.environ | {"VSCODE_THEME_PATH": str(theme_file)}
+        theme_file.write_text(json.dumps({"type": "dark", "colors": {"editor.background": "#f4f0e8"}}), encoding="utf-8")
+        run(str(helper), "vscode", env=env_vsc)
+        assert json.loads(theme_file.read_text(encoding="utf-8"))["type"] == "light"
+        theme_file.write_text(json.dumps({"type": "light", "colors": {"editor.background": "#090a0d"}}), encoding="utf-8")
+        run(str(helper), "vscode", env=env_vsc)
+        assert json.loads(theme_file.read_text(encoding="utf-8"))["type"] == "dark"
+
 
 if __name__ == "__main__":
     main()

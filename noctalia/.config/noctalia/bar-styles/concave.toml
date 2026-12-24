@@ -1,5 +1,6 @@
 [bar.default]
 position = "top"
+layer = "auto"
 margin_edge = 0
 margin_ends = 6
 thickness = 34
@@ -42,6 +43,8 @@ size = 12
 
 [widget.workspaces]
 style = "focus_hint"
+font_family = "JetBrainsMono Nerd Font"
+max_label_chars = 1
 show_labels = true
 show_icons = true
 active_pill_size = 2.2

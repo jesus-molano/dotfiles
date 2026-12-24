@@ -1,5 +1,7 @@
 {
-  "window.autoDetectColorScheme": false,
+  "window.autoDetectColorScheme": true,
+  "workbench.preferredDarkColorTheme": "Project Atlas",
+  "workbench.preferredLightColorTheme": "Project Atlas Light",
   "workbench.colorTheme": "Project Atlas",
   "terminal.integrated.fontFamily": "JetBrainsMono Nerd Font",
   "terminal.integrated.minimumContrastRatio": 1,
