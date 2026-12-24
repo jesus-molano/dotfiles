@@ -101,7 +101,7 @@ TOML
 : >"$test_root/log"
 [[ $(run current) == concave ]]
 list_out=$(run list)
-for id in concave monolith notch instrument islands hairline editorial glass; do
+for id in concave monolith notch instrument islands hairline editorial terrace carbon; do
 	grep -q "^${id}"$'\t' <<<"$list_out"
 done
 
@@ -112,8 +112,8 @@ done
 cmp -s "$styles_dir/islands.toml" "$output_toml"
 [[ $(grep -cx 'reload' "$test_root/log") -eq 1 ]]
 grep -q 'hyprctl:eval hl.config(.*rounding = 14' "$test_root/log"
-grep -Fq 'hl.dispatch(hl.dsp.workspace.rename({ workspace = 1, name = "1" }))' "$test_root/log"
-grep -Fq 'hl.dispatch(hl.dsp.workspace.rename({ workspace = 8, name = "8" }))' "$test_root/log"
+grep -Fq 'hl.dispatch(hl.dsp.workspace.rename({ workspace = 1, name = "" }))' "$test_root/log"
+grep -Fq 'hl.dispatch(hl.dsp.workspace.rename({ workspace = 8, name = "" }))' "$test_root/log"
 
 python3 - "$settings_toml" <<'PY'
 import sys, tomllib
@@ -149,11 +149,14 @@ PY
 grep -Fq 'hl.dispatch(hl.dsp.workspace.rename({ workspace = 1, name = "一" }))' "$test_root/log"
 grep -Fq 'hl.dispatch(hl.dsp.workspace.rename({ workspace = 8, name = "八" }))' "$test_root/log"
 [[ $(run next) == editorial ]]
-[[ $(run next) == glass ]]
-grep -Fq 'hl.dispatch(hl.dsp.workspace.rename({ workspace = 1, name = "Q" }))' "$test_root/log"
-grep -Fq 'hl.dispatch(hl.dsp.workspace.rename({ workspace = 8, name = "P" }))' "$test_root/log"
+[[ $(run next) == terrace ]]
+grep -Fq 'hl.dispatch(hl.dsp.workspace.rename({ workspace = 1, name = "" }))' "$test_root/log"
+grep -Fq 'hl.dispatch(hl.dsp.workspace.rename({ workspace = 8, name = "" }))' "$test_root/log"
+[[ $(run next) == carbon ]]
+grep -Fq 'hl.dispatch(hl.dsp.workspace.rename({ workspace = 1, name = "SHL" }))' "$test_root/log"
+grep -Fq 'hl.dispatch(hl.dsp.workspace.rename({ workspace = 8, name = "SYS" }))' "$test_root/log"
 [[ $(run next) == concave ]]
-[[ $(run previous) == glass ]]
+[[ $(run previous) == carbon ]]
 [[ $(run apply concave) == concave ]]
 
 # Dry run must not mutate state, output, or invoke noctalia.
@@ -228,7 +231,7 @@ from pathlib import Path
 
 styles_dir = Path(sys.argv[1])
 plugins_dir = Path(sys.argv[2])
-styles = ["concave", "monolith", "notch", "instrument", "islands", "hairline", "editorial", "glass"]
+styles = ["concave", "monolith", "notch", "instrument", "islands", "hairline", "editorial", "terrace", "carbon"]
 
 for style in styles:
     data = tomllib.loads((styles_dir / f"{style}.toml").read_text(encoding="utf-8"))
@@ -236,13 +239,25 @@ for style in styles:
     panel = data["shell"]["panel"]
     tray = data["widget"]["tray"]
     special = data["widget"]["special_workspaces"]
+    ws = data["widget"]["workspaces"]
+    assert ws["style"] != "focus_hint", style
+    assert ws["show_icons"] is False, style
+    assert ws["show_labels"] is True, style
+    assert ws["labels_only_when_occupied"] is False, style
     assert special["max_label_chars"] == 3, style
-    if style == "glass":
-        assert bar["background_opacity"] == 0.64, style
+    if style == "terrace":
+        assert bar["background_opacity"] == 0.78, style
         assert bar["compositor_blur"] is True, style
         assert bar["capsule_thickness"] == 0.74, style
         assert panel["control_center_placement"] == "floating", style
         assert panel["wallpaper_placement"] == "floating", style
+    elif style == "carbon":
+        assert bar["position"] == "bottom", style
+        assert bar["background_opacity"] == 0.92, style
+        assert bar["compositor_blur"] is True, style
+        assert bar["capsule_thickness"] == 0.74, style
+        assert panel["control_center_placement"] == "attached", style
+        assert panel["wallpaper_placement"] == "attached", style
     else:
         assert bar["capsule_thickness"] == 0.72, style
     if bar["background_opacity"] == 0.0:
@@ -258,7 +273,7 @@ for style in styles:
             assert widget not in top_level or widget in grouped, (style, widget)
         if "tray" in top_level:
             assert tray["capsule"] is True, (style, "tray")
-    elif style != "glass":
+    elif style != "terrace":
         assert panel["control_center_placement"] == "attached", style
         assert panel["wallpaper_placement"] == "attached", style
         assert tray["capsule"] is False, (style, "tray")
@@ -270,7 +285,7 @@ for plugin in ("ai-hub", "timer"):
 PY
 
 if command -v noctalia >/dev/null 2>&1; then
-	for style in concave monolith notch instrument islands hairline editorial glass; do
+	for style in concave monolith notch instrument islands hairline editorial terrace carbon; do
 		val_dir=$(mktemp -d)
 		cp -- "$base_config" "$val_dir/config.toml"
 		cp -- "$styles_dir/$style.toml" "$val_dir/zz-bar-style.toml"

@@ -2,28 +2,28 @@
 position = "top"
 layer = "auto"
 margin_edge = 10
-margin_ends = 44
+margin_ends = 36
 thickness = 36
-background_opacity = 0.64
+background_opacity = 0.78
 compositor_blur = true
 concave_edge_corners = false
 contact_shadow = false
 shadow = true
 border_width = 1.0
-radius = 16
-radius_top_left = 16
-radius_top_right = 16
-radius_bottom_left = 16
-radius_bottom_right = 16
+radius = 14
+radius_top_left = 14
+radius_top_right = 14
+radius_bottom_left = 14
+radius_bottom_right = 14
 capsule = true
-capsule_opacity = 0.56
-capsule_radius = 11.0
+capsule_opacity = 0.62
+capsule_radius = 10.0
 capsule_border_width = 1.0
 capsule_thickness = 0.74
 capsule_padding = 6
 widget_spacing = 5
 start = [ "workspaces", "special_workspaces", "active_window" ]
-center = [ "clock", "media" ]
+center = [ "media", "clock" ]
 end = [ "group:resources", "ai_hub", "screen_recorder", "privacy", "tray", "volume", "notifications", "control_center", "timer" ]
 
 [[bar.default.capsule_group]]
@@ -31,7 +31,7 @@ id = "resources"
 members = [ "cpu", "cpu_temp", "gpu_usage", "gpu_temp", "ram" ]
 fill = "surface_container"
 padding = 5.0
-opacity = 0.62
+opacity = 0.64
 border_width = 1.0
 accordion = true
 accordion_direction = "end"
@@ -39,7 +39,7 @@ enabled = true
 
 [shell]
 font_family = "Inter"
-corner_radius_scale = 1.25
+corner_radius_scale = 1.15
 
 [shell.panel]
 control_center_placement = "floating"
@@ -51,7 +51,7 @@ size = 0
 
 [widget.special_workspaces]
 capsule = false
-capsule_radius = 10
+capsule_radius = 8
 capsule_padding = 4
 capsule_min_width = 28
 max_label_chars = 3
@@ -60,12 +60,14 @@ max_label_chars = 3
 capsule = false
 
 [widget.workspaces]
-style = "focus_hint"
-font_family = "Inter"
+style = "regular"
+font_family = "JetBrainsMono Nerd Font"
 max_label_chars = 1
 show_labels = true
 show_icons = false
-active_pill_size = 2.4
+labels_only_when_occupied = false
+capsule_radius = 8
+active_pill_size = 2.0
 capsule = false
 
 [widget.clock]

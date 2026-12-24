@@ -355,8 +355,8 @@ assert ready_template['post_hook'].endswith('/appearance-switch template-ready')
 assert (root / 'noctalia/.config/noctalia/templates/appearance-ready.json').is_file()
 
 assert wallpaper_config['directory'].endswith('/.local/state/dotfiles/appearance-switch/visible')
-assert len(catalog) == 8
-assert len({row[6] for row in catalog}) == 8, 'cada escena debe usar un estilo de barra único'
+assert len(catalog) == 9
+assert len({row[6] for row in catalog}) == 9, 'cada escena debe usar un estilo de barra único'
 assert 'favorite' not in wallpaper_config
 
 def relative_luminance(value):
@@ -377,7 +377,7 @@ with (root / 'noctalia/.config/noctalia/palettes/ProjectAtlas.json').open(encodi
 for ansi in ('red', 'green', 'yellow', 'blue', 'magenta', 'cyan'):
     assert atlas_term['bright'][ansi] != atlas_term['normal'][ansi], f'ProjectAtlas bright.{ansi} debe distinguirse'
 
-for custom_name in ('FieldInstrument', 'MeridianIslands', 'SumiInk', 'WashiPaper', 'SpatialGlass'):
+for custom_name in ('FieldInstrument', 'MeridianIslands', 'SumiInk', 'WashiPaper', 'JadeTerrace', 'KuroiCarbon'):
     with (root / f'noctalia/.config/noctalia/palettes/{custom_name}.json').open(encoding='utf-8') as source:
         payload = json.load(source)
     for variant in ('dark', 'light'):
@@ -433,7 +433,7 @@ for row in catalog:
     assert len(row) == 7, f'esperaba 7 columnas en {row}'
     scene_id, _label, palette_source, palette_name, wallpaper, theme_mode, bar_style = row
     assert theme_mode in {'dark', 'light'}, f'{scene_id}: modo inválido {theme_mode}'
-    assert bar_style in {'concave', 'monolith', 'notch', 'instrument', 'islands', 'hairline', 'editorial', 'glass'}, f'{scene_id}: estilo inválido {bar_style}'
+    assert bar_style in {'concave', 'monolith', 'notch', 'instrument', 'islands', 'hairline', 'editorial', 'terrace', 'carbon'}, f'{scene_id}: estilo inválido {bar_style}'
     theme_dir = asset_root / scene_id
     assert wallpaper == '-', f'{scene_id}: el default debe resolverse desde la carpeta'
     rasters = [path for path in theme_dir.iterdir() if path.suffix.lower() in {'.png', '.jpg', '.jpeg', '.webp'}]

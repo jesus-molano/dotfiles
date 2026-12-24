@@ -78,11 +78,13 @@ max_label_chars = 3
 capsule = false
 
 [widget.workspaces]
-style = "focus_hint"
-font_family = "Inter"
+style = "regular"
+font_family = "JetBrainsMono Nerd Font"
 max_label_chars = 1
 show_labels = true
-show_icons = true
+show_icons = false
+labels_only_when_occupied = false
+capsule_radius = 10
 active_pill_size = 2.0
 capsule = false
 
