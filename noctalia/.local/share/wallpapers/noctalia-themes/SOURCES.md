@@ -1,37 +1,32 @@
 # Fondos de las apariencias
 
-Selección visual curada en siete colecciones sin duplicados de color. Las
+Selección visual curada en ocho colecciones sin duplicados de color. Las
 carpetas son editables y no tienen un conteo fijo. La apariencia recuerda el
 último archivo usado; si ya no existe, toma el primero por nombre.
 
 ## Atlas
 
-| Archivo | Origen | Transformación |
-| --- | --- | --- |
-| `atlas/default.png` | Fondo personal `~/Pictures/wallhaven-2ero7g_2560x1440.png` | Copia gestionada existente; predeterminado. |
-| `atlas/wallhaven-43vgyn_2560x1440.png` | [Wallhaven 43vgyn](https://wallhaven.cc/w/43vgyn) | 2560x1440. |
-| `atlas/wallhaven-96pk78_2560x1440.png` | [Wallhaven 96pk78](https://wallhaven.cc/w/96pk78) | 2560x1440. |
-| `atlas/wallhaven-eom65w_2560x1440.png` | [Wallhaven eom65w](https://wallhaven.cc/w/eom65w) | 2560x1440. |
-| `atlas/wallhaven-j5v28q_2560x1440.png` | [Wallhaven j5v28q](https://wallhaven.cc/w/j5v28q) | 2560x1440. |
+Generados el 2026-12-24 con Nano Banana (16:9, sin texto ni marcas de agua) en
+paleta pizarra nocturna `#090a0d`–`#14171c` con azul acero `#83a7c4`, coral
+`#ff5b4d` y latón cálido `#c4a663`:
 
-Wallhaven publica los archivos y sus metadatos, pero no garantiza autoría o
-licencia de redistribución. Úsalos como selección local y verifica la ficha
-antes de redistribuirlos.
+| Archivo | Motivo | Transformación |
+| --- | --- | --- |
+| `atlas/01-alpine-ridge.jpg` | Cresta alpina de basalto nocturno con niebla azul acero y filo coral. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
+| `atlas/02-cartographic-slate.jpg` | Relieve topográfico en pizarra anodizada con curvas azul acero y meridiano coral. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
+| `atlas/03-coral-horizon.jpg` | Horizonte oceánico de basalto en hora azul con baliza coral distante. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
 
 ## Obsidian Amber
 
-Generados el 2026-08-20 con la herramienta integrada de generación de imágenes
-de Codex. Los tres prompts pidieron un fondo 16:9 negro dominante, sin texto,
-logos ni marcas de agua, con ámbar `#ffc857` y naranja `#ff9f1c`:
+Generados el 2026-12-24 con Nano Banana (16:9, sin texto ni marcas de agua) en
+paleta obsidiana mate `#070604`–`#0a0907` con ámbar `#ffc857` y naranja
+`#ff9f1c`:
 
-| Archivo | Prompt | Transformación |
+| Archivo | Motivo | Transformación |
 | --- | --- | --- |
-| `obsidian-amber/01-monolith.png` | Monolito geométrico de obsidiana mate cortado por una línea de luz ámbar. | Reescalado y recorte central a 2560x1440; metadatos retirados. |
-| `obsidian-amber/02-strata.png` | Estratos minerales negros con vetas finas de ámbar y amarillo-naranja. | Reescalado y recorte central a 2560x1440; metadatos retirados. |
-| `obsidian-amber/03-eclipse.png` | Eclipse casi negro con corona ámbar sobre un horizonte de obsidiana. | Reescalado y recorte central a 2560x1440; metadatos retirados. |
-| `obsidian-amber/amber-geometry.png` | [Wallhaven yqgyod](https://wallhaven.cc/w/yqgyod) | Copia local sin cambios, 1920x1080. |
-| `obsidian-amber/sunset-ride.png` | [Wallhaven w56kdr](https://wallhaven.cc/w/w56kdr) | Copia local sin cambios, 1920x1080. |
-| `obsidian-amber/golden-maples.png` | [Wallhaven 8gd1m1](https://wallhaven.cc/w/8gd1m1) | Copia local sin cambios, 1920x1080. |
+| `obsidian-amber/01-obsidian-monolith.jpg` | Monolito volcánico de obsidiana sobre agua negra con fisura ámbar. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
+| `obsidian-amber/02-amber-strata.jpg` | Estratos de obsidiana y basalto con vetas kintsugi de ámbar fundido. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
+| `obsidian-amber/03-solar-eclipse.jpg` | Eclipse solar total con corona ámbar sobre horizonte volcánico negro. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
 
 ## Vice Afterglow
 
@@ -97,14 +92,14 @@ bermellón `#b93d25`:
 | `washi-paper/02-paper-architecture.jpg` | Sombras solares sobre estuco crema y shoji con vasija índigo y rama bermellón. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
 | `washi-paper/03-zen-garden-day.jpg` | Jardín zen karesansui cenital en grava crema con dos piedras de basalto y hoja de arce. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
 
-## Phosphor Deck
+## Spatial Glass
 
-Generados el 2026-12-24 con Nano Banana (16:9, sin texto, sin rosa/morado) en
-paleta táctica carbón `#090b0a` con fósforo lima `#b8ff2c` y cian frío
-`#38d9c0`:
+Generados el 2026-12-24 con Nano Banana (16:9, sin texto ni marcas de agua) en
+paleta obsidiana esmerilada `#0a0d14`–`#131926` con azul hielo `#8ecbff`,
+plata líquida `#b8c7ff` y brillo perla `#e4edf8`:
 
 | Archivo | Motivo | Transformación |
 | --- | --- | --- |
-| `phosphor-deck/01-rain-monolith.jpg` | Megaestructura brutalista bajo la lluvia con reflejo lima y niebla cian. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
-| `phosphor-deck/02-carbon-optic.jpg` | Fibra de carbono mate y titanio anodizado con haz óptico lima y refracción cian. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
-| `phosphor-deck/03-cyber-alley.jpg` | Pasarela elevada brutalista en niebla húmeda con baliza lima/cian al fondo. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
+| `spatial-glass/01-liquid-chrome.jpg` | Curvas escultóricas de vidrio obsidiana esmerilado y cromo líquido con cáusticas azul hielo. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
+| `spatial-glass/02-spatial-prism.jpg` | Paneles monolíticos de vidrio ahumado flotando sobre grafito con borde perla y refracción glacial. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
+| `spatial-glass/03-glacial-orbit.jpg` | Onda de metal líquido y vidrio esmerilado en espacio medianoche con brillo Fresnel azul hielo. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
