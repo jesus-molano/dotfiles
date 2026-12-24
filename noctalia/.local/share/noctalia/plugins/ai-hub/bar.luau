@@ -32,30 +32,64 @@ local function render()
 	local current = activeRow()
 	local remaining = current ~= nil and tonumber(current.remaining) or nil
 
-	local children = {
-		ui.glyph({ name = meta.glyph, size = 13, color = meta.color }),
-		ui.label({ text = meta.short, fontSize = 11, fontWeight = "bold", color = "on_surface", maxLines = 1 }),
-	}
+	local vertical = barWidget.isVertical()
 
-	if remaining ~= nil then
-		children[#children + 1] = ui.progress({
-			progress = math.max(0, math.min(1, remaining / 100)),
-			fill = meta.color,
-			track = "on_surface/0.16",
-			radius = 6,
-			width = 24,
-			height = 5,
-		})
-		children[#children + 1] = ui.label({
-			text = string.format("%d%%", math.floor(remaining + 0.5)),
-			fontSize = 11,
-			fontWeight = "semibold",
-			color = "on_surface",
-			maxLines = 1,
-		})
+	if vertical then
+		local children = {
+			ui.glyph({ name = meta.glyph, size = 14, color = meta.color }),
+		}
+		if remaining ~= nil then
+			children[#children + 1] = ui.label({
+				text = string.format("%d%%", math.floor(remaining + 0.5)),
+				fontSize = 10,
+				fontWeight = "semibold",
+				color = "on_surface",
+				maxLines = 1,
+			})
+			children[#children + 1] = ui.progress({
+				progress = math.max(0, math.min(1, remaining / 100)),
+				fill = meta.color,
+				track = "on_surface/0.16",
+				radius = 2,
+				width = 22,
+				height = 3,
+			})
+		else
+			children[#children + 1] = ui.label({
+				text = meta.short,
+				fontSize = 9,
+				fontWeight = "bold",
+				color = "on_surface",
+				maxLines = 1,
+			})
+		end
+		barWidget.render(ui.column({ gap = 2, align = "center" }, children))
+	else
+		local children = {
+			ui.glyph({ name = meta.glyph, size = 13, color = meta.color }),
+			ui.label({ text = meta.short, fontSize = 11, fontWeight = "bold", color = "on_surface", maxLines = 1 }),
+		}
+
+		if remaining ~= nil then
+			children[#children + 1] = ui.progress({
+				progress = math.max(0, math.min(1, remaining / 100)),
+				fill = meta.color,
+				track = "on_surface/0.16",
+				radius = 6,
+				width = 24,
+				height = 5,
+			})
+			children[#children + 1] = ui.label({
+				text = string.format("%d%%", math.floor(remaining + 0.5)),
+				fontSize = 11,
+				fontWeight = "semibold",
+				color = "on_surface",
+				maxLines = 1,
+			})
+		end
+
+		barWidget.render(ui.row({ gap = 5, align = "center" }, children))
 	end
-
-	barWidget.render(ui.row({ gap = 5, align = "center" }, children))
 
 	local tooltip = {
 		{ key = "Active AI", value = meta.label },
@@ -139,9 +173,14 @@ noctalia.state.watch("ai_hub.data", function(value)
 	end
 end)
 
+function onConfigChanged()
+	render()
+end
+
 function update()
 	refreshIntervalSec = tonumber(noctalia.getConfig("refreshIntervalSec")) or 180
 	noctalia.setUpdateInterval(refreshIntervalSec * 1000)
+	render()
 	refresh(false)
 end
 

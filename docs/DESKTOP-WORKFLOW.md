@@ -331,7 +331,7 @@ colección de fondos:
 | Meridian Islands | `dark` | `islands` — SketchyBar Islands (3 islas flotantes sin fondo de barra) | Números (`1`–`8`) |
 | Sumi Ink | `dark` | `hairline` — Linear Hairline (franja fina `28px` sin cápsulas) | Kanji (`一`–`八`) |
 | Washi Paper (Light) | `light` | `editorial` — Paper Editorial (barra clara flotante `8px` con fecha centrada) | Circulares (`①`–`⑧`) |
-| Phosphor Deck | `dark` | `cyberdeck` — Cyberdeck HUD (**barra lateral vertical izquierda**, `2px`, `Iosevka`) | Teclas (`Q`–`P`) |
+| Spatial Glass | `dark` | `glass` — Spatial Glass (dock superior flotante de cristal con blur real y `16px`) | Teclas (`Q`–`P`) |
 
 Todas las barras usan `layer = "auto"` (se mantienen bajo ventanas fullscreen y
 suben al abrir un panel), `widget.media.title_scroll = "while_playing"` y
@@ -351,8 +351,7 @@ sin tocar la arquitectura de barra.
 `/bar` (o `bar-style-switch {list|current|apply <id>|next|previous}`) aplica
 cualquiera de los ocho archivos de
 `noctalia/.config/noctalia/bar-styles/<estilo>.toml` de forma atómica en
-`~/.config/noctalia/zz-bar-style.toml`, renombra los workspaces en el mismo
-`hyprctl --batch`, limpia únicamente las claves sombreadas de `settings.toml` y
+`~/.config/noctalia/zz-bar-style.toml`, renombra los workspaces vía `hyprctl eval`, limpia únicamente las claves sombreadas de `settings.toml` y
 lanza **una sola** recarga (`noctalia msg config-reload`) para evitar parpadeos
 y picos de CPU.
 El proveedor `/wall` muestra solo los fondos de la apariencia activa y cambia

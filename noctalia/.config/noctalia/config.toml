@@ -415,7 +415,7 @@ transition = [ "fade" ]
 transition_duration = 900
 
 [wallpaper.default]
-path = "~/.local/share/wallpapers/noctalia-themes/atlas/default.png"
+path = "~/.local/share/wallpapers/noctalia-themes/atlas/01-alpine-ridge.jpg"
 
 [theme]
 mode = "dark"

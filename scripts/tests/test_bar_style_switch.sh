@@ -78,6 +78,12 @@ corner_radius_scale = 0.5
 source = "custom"
 custom_palette = "ProjectAtlas"
 
+[widget.special_workspaces]
+active_style = "fill"
+capsule = true
+capsule_radius = 12
+max_label_chars = 9
+
 [widget.tray]
 capsule = true
 drawer = true
@@ -95,7 +101,7 @@ TOML
 : >"$test_root/log"
 [[ $(run current) == concave ]]
 list_out=$(run list)
-for id in concave monolith notch instrument islands hairline editorial cyberdeck; do
+for id in concave monolith notch instrument islands hairline editorial glass; do
 	grep -q "^${id}"$'\t' <<<"$list_out"
 done
 
@@ -105,8 +111,9 @@ done
 [[ $(<"$test_root/state/dotfiles/bar-style/current") == islands ]]
 cmp -s "$styles_dir/islands.toml" "$output_toml"
 [[ $(grep -cx 'reload' "$test_root/log") -eq 1 ]]
-grep -q 'hyprctl:--batch keyword decoration:rounding 14' "$test_root/log"
-grep -q 'dispatch renameworkspace 1 1 ; .*dispatch renameworkspace 8 8' "$test_root/log"
+grep -q 'hyprctl:eval hl.config(.*rounding = 14' "$test_root/log"
+grep -Fq 'hl.dispatch(hl.dsp.workspace.rename({ workspace = 1, name = "1" }))' "$test_root/log"
+grep -Fq 'hl.dispatch(hl.dsp.workspace.rename({ workspace = 8, name = "8" }))' "$test_root/log"
 
 python3 - "$settings_toml" <<'PY'
 import sys, tomllib
@@ -125,6 +132,9 @@ assert data["theme"]["custom_palette"] == "ProjectAtlas"
 assert data["wallpaper"]["default"]["path"] == "/tmp/wall.jpg"
 assert "workspaces" not in data["widget"]
 assert "clock" not in data["widget"]
+assert data["widget"]["special_workspaces"]["active_style"] == "fill"
+for key in ("capsule", "capsule_radius", "capsule_padding", "capsule_min_width", "max_label_chars"):
+    assert key not in data["widget"]["special_workspaces"]
 assert data["widget"]["tray"]["drawer"] is True
 assert "capsule" not in data["widget"]["tray"]
 PY
@@ -136,12 +146,14 @@ PY
 
 # Cycling works cleanly across all 8 styles with 1 reload each.
 [[ $(run next) == hairline ]]
-grep -q 'dispatch renameworkspace 1 一 ; .*dispatch renameworkspace 8 八' "$test_root/log"
+grep -Fq 'hl.dispatch(hl.dsp.workspace.rename({ workspace = 1, name = "一" }))' "$test_root/log"
+grep -Fq 'hl.dispatch(hl.dsp.workspace.rename({ workspace = 8, name = "八" }))' "$test_root/log"
 [[ $(run next) == editorial ]]
-[[ $(run next) == cyberdeck ]]
-grep -q 'dispatch renameworkspace 1 Q ; .*dispatch renameworkspace 8 P' "$test_root/log"
+[[ $(run next) == glass ]]
+grep -Fq 'hl.dispatch(hl.dsp.workspace.rename({ workspace = 1, name = "Q" }))' "$test_root/log"
+grep -Fq 'hl.dispatch(hl.dsp.workspace.rename({ workspace = 8, name = "P" }))' "$test_root/log"
 [[ $(run next) == concave ]]
-[[ $(run previous) == cyberdeck ]]
+[[ $(run previous) == glass ]]
 [[ $(run apply concave) == concave ]]
 
 # Dry run must not mutate state, output, or invoke noctalia.
@@ -149,7 +161,7 @@ grep -q 'dispatch renameworkspace 1 Q ; .*dispatch renameworkspace 8 P' "$test_r
 dry_out=$(run --dry-run apply instrument)
 [[ $dry_out == *'instrument.toml'* ]]
 [[ $dry_out == *'noctalia msg config-reload'* ]]
-[[ $dry_out == *'hyprctl --batch'* ]]
+[[ $dry_out == *'hyprctl eval'* ]]
 [[ $(<"$test_root/state/dotfiles/bar-style/current") == concave ]]
 [[ ! -s "$test_root/log" ]]
 
@@ -216,13 +228,23 @@ from pathlib import Path
 
 styles_dir = Path(sys.argv[1])
 plugins_dir = Path(sys.argv[2])
-styles = ["concave", "monolith", "notch", "instrument", "islands", "hairline", "editorial", "cyberdeck"]
+styles = ["concave", "monolith", "notch", "instrument", "islands", "hairline", "editorial", "glass"]
 
 for style in styles:
     data = tomllib.loads((styles_dir / f"{style}.toml").read_text(encoding="utf-8"))
     bar = data["bar"]["default"]
     panel = data["shell"]["panel"]
     tray = data["widget"]["tray"]
+    special = data["widget"]["special_workspaces"]
+    assert special["max_label_chars"] == 3, style
+    if style == "glass":
+        assert bar["background_opacity"] == 0.64, style
+        assert bar["compositor_blur"] is True, style
+        assert bar["capsule_thickness"] == 0.74, style
+        assert panel["control_center_placement"] == "floating", style
+        assert panel["wallpaper_placement"] == "floating", style
+    else:
+        assert bar["capsule_thickness"] == 0.72, style
     if bar["background_opacity"] == 0.0:
         assert panel["control_center_placement"] == "floating", style
         assert panel["wallpaper_placement"] == "floating", style
@@ -236,7 +258,7 @@ for style in styles:
             assert widget not in top_level or widget in grouped, (style, widget)
         if "tray" in top_level:
             assert tray["capsule"] is True, (style, "tray")
-    else:
+    elif style != "glass":
         assert panel["control_center_placement"] == "attached", style
         assert panel["wallpaper_placement"] == "attached", style
         assert tray["capsule"] is False, (style, "tray")
@@ -248,7 +270,7 @@ for plugin in ("ai-hub", "timer"):
 PY
 
 if command -v noctalia >/dev/null 2>&1; then
-	for style in concave monolith notch instrument islands hairline editorial cyberdeck; do
+	for style in concave monolith notch instrument islands hairline editorial glass; do
 		val_dir=$(mktemp -d)
 		cp -- "$base_config" "$val_dir/config.toml"
 		cp -- "$styles_dir/$style.toml" "$val_dir/zz-bar-style.toml"
