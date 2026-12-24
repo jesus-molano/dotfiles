@@ -14,8 +14,12 @@ script_path=$(readlink -f -- "${BASH_SOURCE[0]}")
 readonly script_path
 repo_root=$(cd -- "$(dirname -- "$script_path")/../../.." && pwd)
 readonly repo_root
-readonly presets_path=${BAR_STYLE_PRESETS:-"$repo_root/noctalia/.config/noctalia/bar-styles/presets.json"}
+readonly styles_dir=${BAR_STYLE_DIR:-"$repo_root/noctalia/.config/noctalia/bar-styles"}
+readonly catalog_path=${BAR_STYLE_CATALOG:-"$styles_dir/catalog.tsv"}
+readonly config_home=${XDG_CONFIG_HOME:-"$HOME/.config"}
 readonly state_home=${XDG_STATE_HOME:-"$HOME/.local/state"}
+readonly output_path=${BAR_STYLE_OUTPUT:-"$config_home/noctalia/zz-bar-style.toml"}
+readonly settings_path=${BAR_STYLE_SETTINGS:-"$state_home/noctalia/settings.toml"}
 readonly state_dir="$state_home/dotfiles/bar-style"
 readonly state_file="$state_dir/current"
 readonly lock_file="$state_dir/lock"
@@ -24,41 +28,29 @@ readonly lock_timeout=${BAR_STYLE_LOCK_TIMEOUT:-15}
 declare -a style_ids=()
 declare -A style_labels=()
 declare -A style_descriptions=()
+declare -A style_hypr_batches=()
 
 valid_id() {
 	[[ $1 =~ ^[a-z0-9][a-z0-9-]*$ ]]
 }
 
-load_presets() {
-	[[ -r $presets_path ]] || fail "no se puede leer los estilos de barra: $presets_path"
-	command -v jq >/dev/null 2>&1 || fail 'jq no está disponible.' 127
+load_catalog() {
+	[[ -r $catalog_path ]] || fail "no se puede leer el catálogo de barras: $catalog_path"
 
-	local id label description
-	while IFS=$'\t' read -r id label description; do
-		[[ -n $id ]] || continue
-		valid_id "$id" || fail "ID inválido en presets: $id"
-		[[ -n $label ]] || fail "etiqueta vacía para estilo: $id"
-		[[ -z ${style_labels[$id]+present} ]] || fail "ID duplicado en presets: $id"
+	local id label description hypr_batch line_number=0
+	while IFS=$'\t' read -r id label description hypr_batch; do
+		line_number=$((line_number + 1))
+		[[ -z $id || $id == \#* ]] && continue
+		[[ -n $label ]] || fail "etiqueta vacía en catálogo de barras línea $line_number"
+		valid_id "$id" || fail "ID inválido en catálogo de barras: $id"
+		[[ -z ${style_labels[$id]+present} ]] || fail "ID duplicado en catálogo de barras: $id"
 		style_ids+=("$id")
 		style_labels[$id]=$label
-		style_descriptions[$id]=$description
-	done < <(
-		jq -er '
-			.order as $order
-			| .presets as $presets
-			| if ($order | type) != "array" or ($order | length) == 0 then
-				error("order inválido")
-			  else
-				$order[]
-			  end
-			| . as $id
-			| ($presets[$id] // error("falta preset: " + $id))
-			| [$id, .label, (.description // "")]
-			| @tsv
-		' "$presets_path"
-	) || fail "archivo de estilos inválido: $presets_path"
+		style_descriptions[$id]=${description:-}
+		style_hypr_batches[$id]=${hypr_batch:-}
+	done <"$catalog_path"
 
-	((${#style_ids[@]} > 0)) || fail 'el archivo de estilos no contiene presets'
+	((${#style_ids[@]} > 0)) || fail 'el catálogo de barras está vacío'
 }
 
 current_id() {
@@ -92,29 +84,108 @@ require_noctalia() {
 	command -v noctalia >/dev/null 2>&1 || fail 'noctalia no está disponible.' 127
 }
 
-toml_literal_from_json() {
-	local value=$1
-	jq -er '
-		if type == "string" then tojson
-		elif type == "boolean" then tostring
-		elif type == "number" then tostring
-		else error("tipo no soportado")
-		end
-	' <<<"$value"
+sanitize_settings() {
+	# Exit codes: 0 = modified, 10 = already clean (or absent), 1 = error.
+	[[ -f $settings_path ]] || return 10
+	python3 - "$settings_path" <<'PY'
+import os
+import re
+import sys
+import tempfile
+import tomllib
+from pathlib import Path
+
+path = Path(sys.argv[1])
+original = path.read_text(encoding="utf-8")
+
+SHADOWED_SECTIONS = {"shell.screen_corners", "widget.workspaces", "widget.clock"}
+SHADOWED_SHELL_KEYS = {"font_family", "corner_radius_scale"}
+
+def is_shadowed_section(name: str) -> bool:
+    parts = [part.strip().strip('"').strip("'") for part in name.split(".")]
+    if len(parts) >= 2 and parts[0] == "bar" and parts[1] == "default":
+        return True
+    if len(parts) >= 2 and parts[0] == "shell" and parts[1] == "screen_corners":
+        return True
+    if len(parts) >= 2 and parts[0] == "widget" and parts[1] in {"workspaces", "clock"}:
+        return True
+    return False
+
+header_re = re.compile(r"^\s*(?:\[\[([^\]]+)\]\]|\[([^\]]+)\])\s*(?:#.*)?$")
+key_re = re.compile(r"^\s*([A-Za-z0-9_.\"-]+)\s*=")
+
+out_lines: list[str] = []
+current_section = ""
+changed = False
+
+for line in original.splitlines(keepends=True):
+    m = header_re.match(line)
+    if m:
+        current_section = (m.group(1) or m.group(2)).strip()
+        if is_shadowed_section(current_section):
+            changed = True
+            continue
+        out_lines.append(line)
+        continue
+    if is_shadowed_section(current_section):
+        changed = True
+        continue
+    if current_section == "shell":
+        km = key_re.match(line)
+        if km and km.group(1).strip('"') in (SHADOWED_SHELL_KEYS | {"screen_corners"}):
+            changed = True
+            continue
+    out_lines.append(line)
+
+if not changed:
+    sys.exit(10)
+
+candidate = "".join(out_lines)
+tomllib.loads(candidate)
+
+fd, tmp_name = tempfile.mkstemp(prefix=".settings.", dir=str(path.parent))
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(candidate)
+    os.chmod(tmp_name, path.stat().st_mode & 0o777)
+    os.replace(tmp_name, path)
+except Exception:
+    try:
+        os.unlink(tmp_name)
+    except OSError:
+        pass
+    raise
+PY
 }
 
-hyprland_batch_for_style() {
-	local id=$1
-	jq -er --arg id "$id" '
-		(.presets[$id].hyprland // {})
-		| to_entries
-		| map("keyword " + .key + " " + (.value | tostring))
-		| join(" ; ")
-	' "$presets_path"
+atomic_install_toml() {
+	local src=$1 dst=$2 parent tmp mode=644
+	parent=$(dirname -- "$dst")
+	[[ -d $parent ]] || install -d -m 700 -- "$parent"
+	if [[ -f $dst ]]; then
+		mode=$(stat -c '%a' -- "$dst" 2>/dev/null || printf '%s' 644)
+	fi
+	tmp=$(mktemp "$parent/.bar-style.XXXXXX")
+	if ! cp -- "$src" "$tmp"; then
+		rm -f -- "$tmp"
+		fail "no se pudo preparar $dst"
+	fi
+	chmod "$mode" -- "$tmp"
+	if ! mv -f -- "$tmp" "$dst"; then
+		rm -f -- "$tmp"
+		fail "no se pudo instalar $dst"
+	fi
+}
+
+cleanup_backups() {
+	[[ -z ${bar_backup:-} ]] || rm -f -- "$bar_backup"
+	[[ -z ${settings_backup:-} ]] || rm -f -- "$settings_backup"
 }
 
 apply_hyprland_keywords() {
 	local id=$1 batch hyprctl_bin
+	batch=${style_hypr_batches[$id]:-}
+	[[ -n $batch ]] || return 0
 	if [[ -n ${BAR_STYLE_HYPRCTL:-} ]]; then
 		hyprctl_bin=$BAR_STYLE_HYPRCTL
 	elif [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] && command -v hyprctl >/dev/null 2>&1; then
@@ -122,61 +193,79 @@ apply_hyprland_keywords() {
 	else
 		return 0
 	fi
-	batch=$(hyprland_batch_for_style "$id") || return 0
-	[[ -n $batch ]] || return 0
 	"$hyprctl_bin" --batch "$batch" >/dev/null 2>&1 || true
 }
 
 apply_style() {
-	local id=$1 key raw_json toml_val prev_val
-	local -a keys=() values=() applied_keys=() applied_prevs=()
+	local id=$1 src had_output=0 need_reload=0 sanitize_rc=0 settings_modified=0
+	bar_backup=''
+	settings_backup=''
+	trap cleanup_backups RETURN
 	[[ -n ${style_labels[$id]+present} ]] || fail "ID de estilo desconocido: $id" 2
-
-	while IFS=$'\t' read -r key raw_json; do
-		[[ -n $key ]] || continue
-		toml_val=$(toml_literal_from_json "$raw_json") || fail "valor inválido para $key en $id"
-		keys+=("$key")
-		values+=("$toml_val")
-	done < <(
-		jq -er --arg id "$id" '
-			.presets[$id].noctalia
-			| to_entries[]
-			| [.key, (.value | tojson)]
-			| @tsv
-		' "$presets_path"
-	)
+	src="$styles_dir/$id.toml"
+	[[ -r $src ]] || fail "falta el archivo de estilo: $src"
 
 	if ((dry_run)); then
-		local i batch
-		for i in "${!keys[@]}"; do
-			printf 'noctalia msg config-set %q %q\n' "${keys[$i]}" "${values[$i]}"
-		done
-		batch=$(hyprland_batch_for_style "$id") || batch=''
-		[[ -z $batch ]] || printf 'hyprctl --batch %q\n' "$batch"
+		printf 'install %q -> %q\n' "$src" "$output_path"
+		printf 'sanitize %q\n' "$settings_path"
+		printf '%s\n' 'noctalia msg config-reload'
+		[[ -z ${style_hypr_batches[$id]} ]] || printf 'hyprctl --batch %q\n' "${style_hypr_batches[$id]}"
 		printf 'state %q\n' "$id"
 		return
 	fi
 
 	require_noctalia
-	local i rollback_idx
-	for i in "${!keys[@]}"; do
-		key=${keys[$i]}
-		toml_val=${values[$i]}
-		if ! prev_val=$(noctalia msg config-get "$key" 2>/dev/null) || [[ -z $prev_val ]]; then
-			for ((rollback_idx = ${#applied_keys[@]} - 1; rollback_idx >= 0; rollback_idx--)); do
-				noctalia msg config-set "${applied_keys[$rollback_idx]}" "${applied_prevs[$rollback_idx]}" >/dev/null 2>&1 || true
-			done
-			fail "no se pudo leer $key antes de aplicar el estilo $id"
+	if [[ -f $output_path ]]; then
+		had_output=1
+		if ! cmp -s -- "$src" "$output_path"; then
+			need_reload=1
 		fi
-		if ! noctalia msg config-set "$key" "$toml_val" >/dev/null; then
-			for ((rollback_idx = ${#applied_keys[@]} - 1; rollback_idx >= 0; rollback_idx--)); do
-				noctalia msg config-set "${applied_keys[$rollback_idx]}" "${applied_prevs[$rollback_idx]}" >/dev/null 2>&1 || true
-			done
-			fail "no se pudo aplicar $key para el estilo $id"
+	else
+		need_reload=1
+	fi
+
+	if ((need_reload)) && ((had_output)); then
+		bar_backup=$(mktemp "${TMPDIR:-/tmp}/bar-style-backup.XXXXXX")
+		cp -p -- "$output_path" "$bar_backup"
+	fi
+	if [[ -f $settings_path ]]; then
+		settings_backup=$(mktemp "${TMPDIR:-/tmp}/bar-settings-backup.XXXXXX")
+		cp -p -- "$settings_path" "$settings_backup"
+	fi
+
+	if ((need_reload)); then
+		atomic_install_toml "$src" "$output_path"
+	fi
+
+	if sanitize_settings; then
+		need_reload=1
+		settings_modified=1
+	else
+		sanitize_rc=$?
+		if ((sanitize_rc != 10)); then
+			if ((had_output)) && [[ -n $bar_backup ]]; then
+				atomic_install_toml "$bar_backup" "$output_path"
+			elif ((!had_output)) && ((need_reload)); then
+				rm -f -- "$output_path"
+			fi
+			fail "no se pudo limpiar claves sombreadas en $settings_path"
 		fi
-		applied_keys+=("$key")
-		applied_prevs+=("$prev_val")
-	done
+	fi
+
+	if ((need_reload)); then
+		if ! noctalia msg config-reload >/dev/null; then
+			if ((had_output)) && [[ -n $bar_backup ]]; then
+				atomic_install_toml "$bar_backup" "$output_path"
+			elif ((!had_output)); then
+				rm -f -- "$output_path"
+			fi
+			if ((settings_modified)) && [[ -n $settings_backup ]]; then
+				atomic_install_toml "$settings_backup" "$settings_path"
+			fi
+			noctalia msg config-reload >/dev/null 2>&1 || true
+			fail "Noctalia rechazó la recarga del estilo $id"
+		fi
+	fi
 
 	apply_hyprland_keywords "$id"
 	write_current_id "$id"
@@ -203,7 +292,7 @@ if [[ ${1:-} == --dry-run ]]; then
 	shift
 fi
 
-load_presets
+load_catalog
 action=${1:-}
 case "$action" in
 list)

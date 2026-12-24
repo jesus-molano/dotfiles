@@ -3,35 +3,21 @@ set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 readonly helper=${1:-"$repo_root/hypr-common/.local/bin/bar-style-switch"}
-readonly presets_json="$repo_root/noctalia/.config/noctalia/bar-styles/presets.json"
+readonly styles_dir="$repo_root/noctalia/.config/noctalia/bar-styles"
+readonly base_config="$repo_root/noctalia/.config/noctalia/config.toml"
 test_root=$(mktemp -d)
 trap 'rm -rf -- "$test_root"' EXIT
 
-mkdir -p "$test_root/bin" "$test_root/state" "$test_root/store"
+mkdir -p "$test_root/bin" "$test_root/state/noctalia" "$test_root/config/noctalia"
+chmod 700 "$test_root/config/noctalia"
 
 cat >"$test_root/bin/noctalia" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
-store=$TEST_STORE
-mkdir -p "$store"
-key_file() {
-	printf '%s/%s\n' "$store" "${1//./__}"
-}
 case "$1 $2" in
-'msg config-get')
-	file=$(key_file "$3")
-	if [[ -r $file ]]; then
-		cat "$file"
-	else
-		printf '%s\n' '0'
-	fi
-	;;
-'msg config-set')
-	printf 'set:%s=%s\n' "$3" "$4" >>"$TEST_LOG"
-	if [[ -n ${TEST_FAIL_KEY:-} && $3 == "$TEST_FAIL_KEY" ]]; then
-		exit 1
-	fi
-	printf '%s\n' "$4" >"$(key_file "$3")"
+'msg config-reload')
+	printf 'reload\n' >>"$TEST_LOG"
+	[[ ${TEST_FAIL_RELOAD:-0} != 1 ]] || exit 1
 	;;
 *)
 	printf 'Noctalia inesperado: %s\n' "$*" >&2
@@ -48,63 +34,132 @@ EOF
 
 chmod +x "$test_root/bin/noctalia" "$test_root/bin/hyprctl"
 
+output_toml="$test_root/config/noctalia/zz-bar-style.toml"
+settings_toml="$test_root/state/noctalia/settings.toml"
+
 run() {
-	PATH="$test_root/bin:$PATH" HOME="$test_root" XDG_STATE_HOME="$test_root/state" \
-		BAR_STYLE_PRESETS="$presets_json" BAR_STYLE_LOCK_TIMEOUT="${TEST_LOCK_TIMEOUT:-0.1}" \
+	PATH="$test_root/bin:$PATH" HOME="$test_root" \
+		XDG_CONFIG_HOME="$test_root/config" XDG_STATE_HOME="$test_root/state" \
+		BAR_STYLE_DIR="$styles_dir" BAR_STYLE_CATALOG="$styles_dir/catalog.tsv" \
+		BAR_STYLE_OUTPUT="$output_toml" BAR_STYLE_SETTINGS="$settings_toml" \
+		BAR_STYLE_LOCK_TIMEOUT="${TEST_LOCK_TIMEOUT:-0.1}" \
 		BAR_STYLE_HYPRCTL="$test_root/bin/hyprctl" \
-		TEST_STORE="$test_root/store" TEST_LOG="$test_root/log" \
+		TEST_LOG="$test_root/log" \
 		"$helper" "$@"
 }
 
-# Seed initial values so rollback can verify restoration.
+# Seed settings.toml with shadowed keys plus unrelated keys that MUST survive.
+cat >"$settings_toml" <<'TOML'
+config_version = 20
+
+[bar.default]
+margin_edge = 99
+radius = 99
+
+[[bar.default.capsule_group]]
+id = "old"
+members = [ "cpu" ]
+
+[shell]
+avatar_path = "/tmp/avatar.png"
+font_family = "Old Font"
+corner_radius_scale = 0.5
+
+    [shell.screen_corners]
+    enabled = false
+    size = 0
+
+[theme]
+source = "custom"
+custom_palette = "ProjectAtlas"
+
+[widget.workspaces]
+style = "minimal"
+
+[widget.clock]
+format = "{:%H:%M}"
+
+[wallpaper.default]
+path = "/tmp/wall.jpg"
+TOML
+
 : >"$test_root/log"
 [[ $(run current) == concave ]]
 list_out=$(run list)
-grep -q $'^concave\tAlcove Concave\t' <<<"$list_out"
-grep -q $'^islands\tMeridian Islands\t' <<<"$list_out"
-grep -q $'^hairline\tLinear Hairline\t' <<<"$list_out"
-grep -q $'^instrument\tField Instrument\t' <<<"$list_out"
+for id in concave monolith notch instrument islands hairline editorial; do
+	grep -q "^${id}"$'\t' <<<"$list_out"
+done
 
-[[ $(run apply concave) == concave ]]
-[[ $(<"$test_root/state/dotfiles/bar-style/current") == concave ]]
-grep -q 'hyprctl:--batch keyword decoration:rounding 10' "$test_root/log"
-
-[[ $(run next) == islands ]]
+# Applying a style writes zz-bar-style.toml, preserves 0700 dir mode, sanitizes settings.toml, and reloads ONCE.
+[[ $(run apply islands) == islands ]]
+[[ $(stat -c '%a' "$test_root/config/noctalia") == '700' ]]
 [[ $(<"$test_root/state/dotfiles/bar-style/current") == islands ]]
-[[ $(<"$test_root/store/bar__default__background_opacity") == '0.0' ]]
-[[ $(<"$test_root/store/bar__default__margin_edge") == '8' ]]
+cmp -s "$styles_dir/islands.toml" "$output_toml"
+[[ $(grep -cx 'reload' "$test_root/log") -eq 1 ]]
+grep -q 'hyprctl:--batch keyword decoration:rounding 14' "$test_root/log"
 
+python3 - "$settings_toml" <<'PY'
+import sys, tomllib
+from pathlib import Path
+data = tomllib.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+assert data["config_version"] == 20
+assert "bar" not in data
+assert data["shell"]["avatar_path"] == "/tmp/avatar.png"
+assert "font_family" not in data["shell"]
+assert "corner_radius_scale" not in data["shell"]
+assert "screen_corners" not in data["shell"]
+assert data["theme"]["custom_palette"] == "ProjectAtlas"
+assert data["wallpaper"]["default"]["path"] == "/tmp/wall.jpg"
+assert "widget" not in data
+PY
+
+# Re-applying the same style with clean settings.toml triggers ZERO reloads.
+: >"$test_root/log"
+[[ $(run apply islands) == islands ]]
+[[ $(grep -cx 'reload' "$test_root/log") -eq 0 ]]
+
+# Cycling works cleanly across all 7 styles with 1 reload each.
 [[ $(run next) == hairline ]]
-[[ $(<"$test_root/store/bar__default__capsule") == 'false' ]]
-[[ $(<"$test_root/store/bar__default__thickness") == '28' ]]
-
-[[ $(run next) == instrument ]]
-[[ $(<"$test_root/store/shell__font_family") == '"JetBrainsMono Nerd Font"' ]]
-[[ $(<"$test_root/store/bar__default__radius") == '4' ]]
-
+[[ $(run next) == editorial ]]
 [[ $(run next) == concave ]]
-[[ $(run previous) == instrument ]]
+[[ $(run previous) == editorial ]]
 [[ $(run apply concave) == concave ]]
 
-# Dry run must not mutate state or invoke noctalia.
+# Dry run must not mutate state, output, or invoke noctalia.
 : >"$test_root/log"
-dry_out=$(run --dry-run apply islands)
-[[ $dry_out == *'noctalia msg config-set bar.default.margin_edge 8'* ]]
+dry_out=$(run --dry-run apply instrument)
+[[ $dry_out == *'instrument.toml'* ]]
+[[ $dry_out == *'noctalia msg config-reload'* ]]
 [[ $dry_out == *'hyprctl --batch'* ]]
-[[ $dry_out == *'state islands'* ]]
 [[ $(<"$test_root/state/dotfiles/bar-style/current") == concave ]]
 [[ ! -s "$test_root/log" ]]
 
-# Mid-apply failure rolls back already-changed keys (including float & quoted string) and keeps previous style ID.
-printf '%s\n' "'Inter'" >"$test_root/store/shell__font_family"
-if TEST_FAIL_KEY=shell.corner_radius_scale run apply instrument >/dev/null 2>&1; then
-	printf '%s\n' 'FAIL: ignoró el fallo de config-set en medio del preset.' >&2
+# Failed config-reload restores previous zz-bar-style.toml and keeps previous state.
+if TEST_FAIL_RELOAD=1 run apply monolith >/dev/null 2>&1; then
+	printf '%s\n' 'FAIL: ignoró el fallo de config-reload.' >&2
 	exit 1
 fi
 [[ $(<"$test_root/state/dotfiles/bar-style/current") == concave ]]
-[[ $(<"$test_root/store/bar__default__margin_edge") == '0' ]]
-[[ $(<"$test_root/store/bar__default__background_opacity") == '0.92' ]]
-[[ $(<"$test_root/store/shell__font_family") == "'Inter'" ]]
+cmp -s "$styles_dir/concave.toml" "$output_toml"
+
+# Failed config-reload when no output existed removes the newly written file and restores settings.toml.
+rm -f -- "$output_toml"
+cat >"$settings_toml" <<'TOML'
+config_version = 20
+
+[bar.default]
+margin_edge = 42
+
+[theme]
+source = "custom"
+custom_palette = "ProjectAtlas"
+TOML
+if TEST_FAIL_RELOAD=1 run apply monolith >/dev/null 2>&1; then
+	printf '%s\n' 'FAIL: ignoró el fallo de config-reload sin archivo previo.' >&2
+	exit 1
+fi
+[[ ! -e "$output_toml" ]]
+grep -Fq 'margin_edge = 42' "$settings_toml"
 
 if run apply '../islands' >/dev/null 2>&1; then
 	printf '%s\n' 'FAIL: aceptó un ID con ruta.' >&2
@@ -134,46 +189,19 @@ if grep -qiE '^es_ES\.utf-?8$' < <(locale -a 2>/dev/null); then
 fi
 flock -u 8
 
-# Validate presets.json schema and verify every Noctalia key exists in v5.8+ schema.
-exported_toml=''
+# Validate all 7 TOML fragments merged with base config.toml via noctalia config validate.
 if command -v noctalia >/dev/null 2>&1; then
-	exported_toml=$(noctalia config export full --credentials omit 2>/dev/null || true)
+	for style in concave monolith notch instrument islands hairline editorial; do
+		val_dir=$(mktemp -d)
+		cp -- "$base_config" "$val_dir/config.toml"
+		cp -- "$styles_dir/$style.toml" "$val_dir/zz-bar-style.toml"
+		if ! out=$(noctalia config validate "$val_dir" 2>&1); then
+			rm -rf -- "$val_dir"
+			printf 'FAIL: noctalia config validate falló para %s:\n%s\n' "$style" "$out" >&2
+			exit 1
+		fi
+		rm -rf -- "$val_dir"
+	done
 fi
-python3 - "$presets_json" "$exported_toml" <<'PY'
-import json
-import sys
-import tomllib
-from pathlib import Path
 
-data = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-order = data["order"]
-presets = data["presets"]
-assert len(order) >= 4
-assert set(order) == set(presets)
-
-schema = None
-if sys.argv[2].strip():
-    raw_lines = [line for line in sys.argv[2].splitlines() if not line.startswith("00:") and "[INF]" not in line]
-    schema = tomllib.loads("\n".join(raw_lines))
-
-def has_path(doc, dotted):
-    cur = doc
-    for part in dotted.split("."):
-        if not isinstance(cur, dict) or part not in cur:
-            return False
-        cur = cur[part]
-    return True
-
-for pid in order:
-    preset = presets[pid]
-    assert isinstance(preset["label"], str) and preset["label"]
-    assert isinstance(preset["description"], str) and preset["description"]
-    noctalia_cfg = preset["noctalia"]
-    assert noctalia_cfg
-    for key, value in noctalia_cfg.items():
-        assert isinstance(value, (str, bool, int, float)), f"{pid}.{key}: tipo no soportado"
-        if schema is not None:
-            assert has_path(schema, key), f"{pid}: clave ausente en esquema Noctalia: {key}"
-PY
-
-printf '%s\n' 'PASS: bar-style-switch, presets, rollback, bloqueo y esquema Noctalia'
+printf '%s\n' 'PASS: bar-style-switch atómico, 7 estilos TOML, sanitización de settings y rollback'

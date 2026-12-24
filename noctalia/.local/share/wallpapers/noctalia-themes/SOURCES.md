@@ -1,9 +1,8 @@
 # Fondos de las apariencias
 
-Selección visual actualizada el 2026-08-19. Las carpetas son editables y no
-tienen un conteo fijo. La apariencia recuerda el último archivo usado; si ya no
-existe, toma el primero por nombre. Los Wallhaven actuales se guardaron a
-2560x1440.
+Selección visual curada en siete colecciones sin duplicados de color. Las
+carpetas son editables y no tienen un conteo fijo. La apariencia recuerda el
+último archivo usado; si ya no existe, toma el primero por nombre.
 
 ## Atlas
 
@@ -52,99 +51,48 @@ del CSS oficial actual de GTA VI. Las superficies principales son `#070810`,
 | `vice-afterglow/03-vice-city-postcard.jpg` | Vice City Postcard | Reducido a 2560x1440; JPEG calidad 92; metadatos retirados. |
 | `vice-afterglow/04-boobie-ike.jpg` | Boobie Ike | Reducido a 2560x1440; JPEG calidad 92; metadatos retirados. |
 
-## Catppuccin Mocha
-
-Fuente: [zhichaoh/catppuccin-wallpapers @ 1023077](https://github.com/zhichaoh/catppuccin-wallpapers/tree/1023077979591cdeca76aae94e0359da1707a60e).
-
-| Archivo | Origen | Transformación |
-| --- | --- | --- |
-| `catppuccin/default-clouds-night.jpg` | `landscapes/Cloudsnight.jpg` | Predeterminado; JPEG recodificado previamente a calidad 91 sin metadatos. |
-| `catppuccin/rain-night.jpg` | `landscapes/Rainnight.jpg` | Sin cambios, 3840x2160. |
-| `catppuccin/wallhaven-dpqjwj_2560x1440.png` | [Wallhaven dpqjwj](https://wallhaven.cc/w/dpqjwj) | 2560x1440. |
-| `catppuccin/wallhaven-p97l5e_2560x1440.png` | [Wallhaven p97l5e](https://wallhaven.cc/w/p97l5e) | 2560x1440. |
-
-## Rosé Pine Moon
-
-| Archivo | Origen | Transformación |
-| --- | --- | --- |
-| `rose-pine/wallhaven-3q2zdd_2560x1440.png` | [Wallhaven 3q2zdd](https://wallhaven.cc/w/3q2zdd) | 2560x1440. |
-| `rose-pine/wallhaven-eyoe5l_2560x1440.png` | [Wallhaven eyoe5l](https://wallhaven.cc/w/eyoe5l) | 2560x1440. |
-| `rose-pine/wallhaven-x8gkpo_2560x1440.png` | [Wallhaven x8gkpo](https://wallhaven.cc/w/x8gkpo) | 2560x1440. |
-| `rose-pine/wallhaven-ymz61d_2560x1440.png` | [Wallhaven ymz61d](https://wallhaven.cc/w/ymz61d) | 2560x1440. |
-
-## Nord Night
-
-Fuente: [linuxdotexe/nordic-wallpapers @ 7a8e3bc](https://github.com/linuxdotexe/nordic-wallpapers/tree/7a8e3bcabafbefd1c5b19229841b9bf377a4b765).
-
-| Archivo | Origen | Transformación |
-| --- | --- | --- |
-| `nord/default-peach-mountains.png` | `wallpapers/ign_mountains.png` | Predeterminado; sin cambios, 4000x2250. |
-| `nord/misty-mountains.jpg` | `wallpapers/misty_mountains.jpg` | Reducido de 5472x3078 a 3840x2160. |
-| `nord/lake.png` | `wallpapers/nord_lake.png` | Sin cambios, 3840x2160. |
-| `nord/wallhaven-5weyz8_2560x1440.png` | [Wallhaven 5weyz8](https://wallhaven.cc/w/5weyz8) | 2560x1440. |
-
-## Dracula Violet
-
-Fuente: [dracula/wallpaper @ f2b8cc4](https://github.com/dracula/wallpaper/tree/f2b8cc4223bcc2dfd5f165ab80f701bbb84e3303).
-
-| Archivo | Origen | Transformación |
-| --- | --- | --- |
-| `dracula/default-mountains.png` | `second-collection/illustrations/trees-and-mountains/dracula-mnt-282a36.png` | Predeterminado; sin cambios, 3440x1440. |
-| `dracula/wallhaven-0qo2r4_2560x1440.png` | [Wallhaven 0qo2r4](https://wallhaven.cc/w/0qo2r4) | 2560x1440. |
-| `dracula/wallhaven-lyj5gl_2560x1440.png` | [Wallhaven lyj5gl](https://wallhaven.cc/w/lyj5gl) | 2560x1440. |
-| `dracula/wallhaven-rq67k1_2560x1440.png` | [Wallhaven rq67k1](https://wallhaven.cc/w/rq67k1) | 2560x1440. |
-
-## Tokyo Night City
-
-| Archivo | Origen | Transformación |
-| --- | --- | --- |
-| `tokyo-night/wallhaven-13r9p3_2560x1440.png` | [Wallhaven 13r9p3](https://wallhaven.cc/w/13r9p3) | 2560x1440. |
-| `tokyo-night/wallhaven-l8v3ey_2560x1440.png` | [Wallhaven l8v3ey](https://wallhaven.cc/w/l8v3ey) | 2560x1440. |
-| `tokyo-night/wallhaven-lyj56q_2560x1440.png` | [Wallhaven lyj56q](https://wallhaven.cc/w/lyj56q) | 2560x1440. |
-| `tokyo-night/wallhaven-ox2wkp_2560x1440.png` | [Wallhaven ox2wkp](https://wallhaven.cc/w/ox2wkp) | 2560x1440. |
-
 ## Field Instrument
 
-Generados con `scripts/generate-theme-wallpapers.py` (Cairo + NumPy + Pillow,
-2560x1440 con micrograno para evitar banding) en paleta mate `#161614` con
-naranja señal `#ff4f00` y salvia `#6ba398`.
+Generados el 2026-12-24 con Nano Banana (16:9, sin texto ni marcas de agua) en
+paleta mate `#161614` con naranja señal `#ff4f00` y salvia `#6ba398`:
 
 | Archivo | Motivo | Transformación |
 | --- | --- | --- |
-| `field-instrument/01-chassis-grid.png` | Chasis mate anodizado con rejilla de altavoz Braun y línea de referencia naranja. | Procedural 2560x1440 PNG. |
-| `field-instrument/02-rotary-dial.png` | Dial codificador concéntrico con muescas fresadas y marca a las once. | Procedural 2560x1440 PNG. |
-| `field-instrument/03-frequency-plate.png` | Placas escalonadas con onda armónica amortiguada y cursor naranja. | Procedural 2560x1440 PNG. |
+| `field-instrument/01-analog-console.jpg` | Dial rotativo de aluminio anodizado mate con muesca naranja señal y arco salvia. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
+| `field-instrument/02-acoustic-grille.jpg` | Rejilla de altavoz en grafito mate con interruptor naranja e indicador salvia. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
+| `field-instrument/03-calibration-monolith.jpg` | Bloques de cerámica oscura y acero cepillado con costura de luz naranja. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
 
 ## Meridian Islands
 
-Generados con `scripts/generate-theme-wallpapers.py` (2560x1440) en paleta
-óptica nocturna `#0d1015` con cian `#5ed3e6`, azul `#7ea4e8` y ámbar `#e6b450`.
+Generados el 2026-12-24 con Nano Banana (16:9, sin texto ni marcas de agua) en
+paleta óptica nocturna `#0d1015` con cian `#5ed3e6`, azul `#7ea4e8` y ámbar
+`#e6b450`:
 
 | Archivo | Motivo | Transformación |
 | --- | --- | --- |
-| `meridian-islands/01-orbital-horizon.png` | Horizonte orbital curvo con limbo cian y marcas telemétricas. | Procedural 2560x1440 PNG. |
-| `meridian-islands/02-radar-meridian.png` | Arcos meridianos elípticos, retícula de radar y baliza ámbar. | Procedural 2560x1440 PNG. |
-| `meridian-islands/03-glass-strata.png` | Planos arquitectónicos de vidrio ahumado con aristas especulares. | Procedural 2560x1440 PNG. |
+| `meridian-islands/01-orbital-dusk.jpg` | Horizonte orbital terrestre nocturno con limbo cian/índigo y brillo urbano ámbar. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
+| `meridian-islands/02-arctic-observatory.jpg` | Observatorio minimalista de pizarra y vidrio sobre fiordo negro al crepúsculo. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
+| `meridian-islands/03-optical-prism.jpg` | Placas de vidrio ahumado con refracción cáustica cian e índigo. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
 
 ## Sumi Ink
 
-Generados con `scripts/generate-theme-wallpapers.py` (2560x1440) en tinta
-carbón `#141210` con sello bermellón `#df5a41`.
+Generados el 2026-12-24 con Nano Banana (16:9, sin texto ni marcas de agua) en
+tinta carbón `#141210` con acento bermellón `#df5a41`:
 
 | Archivo | Motivo | Transformación |
 | --- | --- | --- |
-| `sumi-ink/01-sumi-wash.png` | Relieves montañosos en aguada sumi-e con luna suave y sello hanko. | Procedural 2560x1440 PNG. |
-| `sumi-ink/02-enso-night.png` | Círculo enso caligráfico de pincel seco sobre fondo carbón. | Procedural 2560x1440 PNG. |
-| `sumi-ink/03-shoji-shadow.png` | Celosía shoji con luz rasante y filete bermellón. | Procedural 2560x1440 PNG. |
+| `sumi-ink/01-sumi-mountains.jpg` | Aguada sumi-e de montañas sobre papel carbón con pequeño sol bermellón. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
+| `sumi-ink/02-kyoto-rain.jpg` | Engawa japonés bajo la lluvia nocturna con farolillo bermellón reflejado. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
+| `sumi-ink/03-lacquer-bamboo.jpg` | Cedro carbonizado shou sugi ban y pizarra con rama de arce bermellón. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
 
 ## Washi Paper
 
-Generados con `scripts/generate-theme-wallpapers.py` (2560x1440) en papel
-algodón sin blanquear `#f4f0e8` (modo claro) con sello bermellón `#b93d25` e
-índigo `#335c6e`.
+Generados el 2026-12-24 con Nano Banana (16:9, sin texto ni marcas de agua) en
+papel algodón sin blanquear `#f4f0e8` (modo claro) con índigo `#335c6e` y
+bermellón `#b93d25`:
 
 | Archivo | Motivo | Transformación |
 | --- | --- | --- |
-| `washi-paper/01-washi-horizon.png` | Papel washi con fibras orgánicas, cordillera en neblina y sello hanko. | Procedural 2560x1440 PNG. |
-| `washi-paper/02-enso-paper.png` | Círculo enso en tinta carbón sobre papel washi claro. | Procedural 2560x1440 PNG. |
-| `washi-paper/03-indigo-folds.png` | Pliegues de papel arquitectónico con línea de corte índigo y bermellón. | Procedural 2560x1440 PNG. |
+| `washi-paper/01-washi-mist.jpg` | Paisaje de aguada sobre papel washi claro con neblina índigo y sol bermellón. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
+| `washi-paper/02-paper-architecture.jpg` | Sombras solares sobre estuco crema y shoji con vasija índigo y rama bermellón. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |
+| `washi-paper/03-zen-garden-day.jpg` | Jardín zen karesansui cenital en grava crema con dos piedras de basalto y hoja de arce. | Reescalado y recorte a 2560x1440; JPEG calidad 92; sin metadatos. |

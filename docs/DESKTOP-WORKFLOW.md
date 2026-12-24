@@ -318,25 +318,30 @@ pantalla ni estado periódico del repositorio.
 
 ## Apariencias y estilos de barra
 
-`/appearance` ofrece doce escenas: Atlas, Obsidian Amber, Vice Afterglow, Field
-Instrument, Meridian Islands, Sumi Ink, Washi Paper (Light), Catppuccin Mocha,
-Rosé Pine Moon, Nord Night, Dracula Violet y Tokyo Night City. Cada escena
-cambia la paleta de Noctalia, el modo (`dark`/`light`), el estilo de barra y el
-fondo como una sola acción. `Hyper + T` abre el selector sin cambiar la escena
-actual.
-Usa `appearance-switch next` o `previous` desde terminal para recorrerlas, o
+`/appearance` ofrece siete escenas curadas sin duplicados de color, cada una con
+su propia arquitectura de barra y su colección de fondos:
+
+| Escena | Modo | Arquitectura de barra |
+| --- | --- | --- |
+| Atlas | `dark` | `concave` — Alcove Concave (superior con esquinas cóncavas y `focus_hint`) |
+| Obsidian Amber | `dark` | `monolith` — Monolith Bottom (barra flotante inferior con fecha/hora centrada) |
+| Vice Afterglow | `dark` | `notch` — BoringNotch Center (isla central con media, reloj y timer) |
+| Field Instrument | `dark` | `instrument` — Braun Instrument (chasis mate `4px`, monoespaciado, telemetría fija) |
+| Meridian Islands | `dark` | `islands` — SketchyBar Islands (3 islas flotantes sin fondo de barra) |
+| Sumi Ink | `dark` | `hairline` — Linear Hairline (franja fina `28px` sin cápsulas) |
+| Washi Paper (Light) | `light` | `editorial` — Paper Editorial (barra clara flotante `8px` con fecha centrada) |
+
+`Hyper + T` abre el selector sin cambiar la escena actual. Usa
+`appearance-switch next` o `previous` desde terminal para recorrerlas, o
 `appearance-switch --keep-bar-style apply <id>` para cambiar solo paleta y fondo
 sin tocar la arquitectura de barra.
 
-`/bar` (o `bar-style-switch {list|current|apply <id>|next|previous}`) permite
-combinar cualquier paleta con cuatro arquitecturas de barra:
-
-- **`concave` (Alcove Concave)**: barra continua pegada al borde superior con
-  esquinas cóncavas, sombra de contacto y esquinas de pantalla suaves.
-- **`islands` (Meridian Islands)**: barra transparente con cápsulas flotantes.
-- **`hairline` (Linear Hairline)**: barra fina de borde a borde sin cápsulas.
-- **`instrument` (Field Instrument)**: chasis mate con radios cortos (`4px`) y
-  tipografía monoespaciada (`JetBrainsMono Nerd Font`).
+`/bar` (o `bar-style-switch {list|current|apply <id>|next|previous}`) aplica
+cualquiera de los siete archivos de
+`noctalia/.config/noctalia/bar-styles/<estilo>.toml` de forma atómica en
+`~/.config/noctalia/zz-bar-style.toml`, limpia únicamente las claves sombreadas
+de `settings.toml` y lanza **una sola** recarga (`noctalia msg config-reload`)
+para evitar parpadeos y picos de CPU.
 El proveedor `/wall` muestra solo los fondos de la apariencia activa y cambia
 la imagen sin cambiar la paleta. Cada carpeta admite una cantidad variable de
 fondos. Al cambiar de apariencia, cierra y vuelve a
