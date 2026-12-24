@@ -537,8 +537,12 @@ ai-provider cycle
 ```
 
 The preference lives in `~/.config/dotfiles/host.toml` as `[ai] provider`.
-Hyper+W, Hyper+Tab (`/ai`), Noctalia `ai-hub`, Hyper+P captures and `/proj` use
-the same resolver. Switching never closes or starts sessions. If Desktop is
+All desktop clients (`antigravity-app`, `com.anthropic.Claude`, `codex-desktop`)
+share a single tabbed `special:ai` workspace (`group = "set"`): `Alt+A` toggles
+the whole layer, `Alt+N` / `Alt+Shift+N` cycles tabs, `Hyper+W` (`hypr-ai`)
+reveals and focuses the active provider (hiding `special:ai` only when that
+provider is already focused), and `Hyper+Tab` (`/ai`) focuses the chosen tab
+without hiding the overlay. Switching never closes or starts sessions. If Desktop is
 missing (or `--cli` is passed), the CLI of the same provider opens in
 Ghostty/Zellij (`ai.kdl`). End-of-turn notifications (`claude-notify`,
 `codex-notify`, `antigravity-notify` on Linux) are generic.

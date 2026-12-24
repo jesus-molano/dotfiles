@@ -6,12 +6,13 @@ test_root=$(mktemp -d)
 trap 'rm -rf -- "$test_root"' EXIT
 mkdir -p "$test_root/bin"
 export TEST_LOG="$test_root/log" TEST_CLIENTS="$test_root/clients"
-export TEST_VISIBLE=false
+export TEST_VISIBLE=false TEST_ACTIVE_CLASS='' TEST_ACTIVE_WORKSPACE=''
 cat >"$test_root/bin/hyprctl" <<'SH'
 #!/usr/bin/env bash
 case "$1" in
 clients) cat "$TEST_CLIENTS" ;;
-monitors) if [[ $TEST_VISIBLE == true ]]; then printf '%s\n' '[{"specialWorkspace":{"name":"special:chatgpt"}}]'; else printf '[]\n'; fi ;;
+monitors) if [[ $TEST_VISIBLE == true ]]; then printf '%s\n' '[{"specialWorkspace":{"name":"special:ai"}}]'; else printf '[]\n'; fi ;;
+activewindow) if [[ -n ${TEST_ACTIVE_CLASS:-} ]]; then printf '{"class":"%s","workspace":{"name":"%s"}}\n' "$TEST_ACTIVE_CLASS" "${TEST_ACTIVE_WORKSPACE:-special:ai}"; else printf '{}\n'; fi ;;
 eval) printf '%s\n' "$2" >>"$TEST_LOG" ;;
 *) exit 2 ;;
 esac
@@ -27,7 +28,7 @@ SH
 cat >"$test_root/bin/uwsm" <<'SH'
 #!/usr/bin/env bash
 printf 'uwsm:%s\n' "$*" >>"$TEST_LOG"
-printf '%s\n' '[{"class":"codex-desktop","workspace":{"name":"special:chatgpt"}}]' >"$TEST_CLIENTS"
+printf '%s\n' '[{"class":"codex-desktop","workspace":{"name":"special:ai"}}]' >"$TEST_CLIENTS"
 SH
 chmod +x "$test_root/bin/"*
 export HYPRCTL_BIN="$test_root/bin/hyprctl" CHATGPT_BIN="$test_root/bin/app" UWSM_BIN="$test_root/bin/uwsm"
@@ -41,14 +42,26 @@ grep -Fxq 'app:' "$TEST_LOG"
 CHATGPT_RUNTIME="$test_root/absent" "$bin/start-chatgpt-background" 2>"$test_root/missing"
 [[ ! -s $TEST_LOG ]]
 grep -q 'no está instalado' "$test_root/missing"
-# A closed overlay is revealed without starting a second instance.
-printf '%s\n' '[{"class":"codex-desktop","workspace":{"name":"special:chatgpt"}}]' >"$TEST_CLIENTS"
+# A closed overlay is revealed and focuses codex-desktop without starting a second instance.
+printf '%s\n' '[{"class":"codex-desktop","workspace":{"name":"special:ai"}}]' >"$TEST_CLIENTS"
 "$bin/hypr-chatgpt"
-grep -Fq 'toggle_special("chatgpt")' "$TEST_LOG"
+grep -Fq 'toggle_special("ai")' "$TEST_LOG"
+grep -Fq 'hl.dsp.focus' "$TEST_LOG"
 if grep -q uwsm "$TEST_LOG"; then exit 1; fi
+# Visible overlay focused on codex-desktop toggles it closed.
+: >"$TEST_LOG"
+TEST_VISIBLE=true TEST_ACTIVE_CLASS=codex-desktop "$bin/hypr-chatgpt"
+grep -Fq 'toggle_special("ai")' "$TEST_LOG"
+if grep -q 'hl.dsp.focus' "$TEST_LOG"; then exit 1; fi
+# Visible overlay focused on another tab focuses codex-desktop without hiding.
+: >"$TEST_LOG"
+TEST_VISIBLE=true TEST_ACTIVE_CLASS=antigravity-app "$bin/hypr-chatgpt"
+grep -Fq 'hl.dsp.focus' "$TEST_LOG"
+if grep -q toggle_special "$TEST_LOG"; then exit 1; fi
 # Capture/project focus must not hide an already visible overlay.
 : >"$TEST_LOG"
-TEST_VISIBLE=true "$bin/hypr-chatgpt" --focus
+TEST_VISIBLE=true TEST_ACTIVE_CLASS=codex-desktop "$bin/hypr-chatgpt" --focus
+grep -Fq 'hl.dsp.focus' "$TEST_LOG"
 if grep -q toggle_special "$TEST_LOG"; then exit 1; fi
 # A normal workspace is focused rather than moved.
 printf '%s\n' '[{"class":"codex-desktop","workspace":{"name":"2"}}]' >"$TEST_CLIENTS"
@@ -59,13 +72,15 @@ printf '[]\n' >"$TEST_CLIENTS"
 : >"$TEST_LOG"
 "$bin/hypr-chatgpt"
 grep -Fq "uwsm:app -- $CHATGPT_BIN" "$TEST_LOG"
-grep -Fq 'toggle_special("chatgpt")' "$TEST_LOG"
+grep -Fq 'toggle_special("ai")' "$TEST_LOG"
+grep -Fq 'hl.dsp.focus' "$TEST_LOG"
 # URI arguments reach a running app, without treating them as shell code.
 : >"$TEST_LOG"
 "$bin/hypr-chatgpt" --focus 'codex://example?value=a%20b'
 grep -Fq 'codex://example?value=a%20b' "$TEST_LOG"
 grep -Fq 'start-ai-background' "$repo_root/hypr-common/.config/hypr/config/autostart.lua"
-grep -Fq 'special:chatgpt silent' "$repo_root/hypr-common/.config/hypr/config/windowrules.lua"
+grep -Fq 'special:ai silent' "$repo_root/hypr-common/.config/hypr/config/windowrules.lua"
+grep -Fq 'group = "set"' "$repo_root/hypr-common/.config/hypr/config/windowrules.lua"
 grep -Fq 'hyper .. " + W", hl.dsp.exec_cmd("hypr-ai")' "$repo_root/hypr-common/.config/hypr/config/user-binds.lua"
 # Orca was removed; keep its launchers, autostart and window rules from returning.
 for retired in hypr-orca start-orca-background orca-safe-settings; do

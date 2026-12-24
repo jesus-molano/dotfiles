@@ -71,11 +71,15 @@ con Pacman; los dotfiles no descargan ni construyen su contenido. El wrapper
 Wayland nativo; `--lang=es` no garantiza que toda la interfaz esté traducida.
 
 `start-ai-background` inicia el proveedor seleccionado al entrar en Hyprland, sin
-duplicar un proceso existente. Las reglas colocan cada cliente en su escritorio
-especial (`special:antigravity`, `special:claude` o `special:chatgpt` en modo
-`silent`). `Hyper + W` alterna ese escritorio; las capturas y proyectos usan
-`hypr-ai --focus` para revelarlo sin ocultarlo cuando ya está visible.
-`Hyper + C` conserva el modo cafeína.
+duplicar un proceso existente. Las reglas agrupan los tres clientes en el único
+escritorio especial `special:ai` en modo `silent` con pestañas automáticas
+(`group = "set"`). `Alt + A` muestra u oculta toda la capa y `Alt + N` /
+`Alt + Shift + N` cambia entre pestañas. `Hyper + W` muestra y enfoca el
+proveedor activo (y oculta `special:ai` solo si ya está enfocado); las capturas,
+`/ai` y proyectos usan `hypr-ai --focus` para revelar y enfocar la pestaña sin
+ocultar la capa. `group_on_movetoworkspace = true` es global en Hyprland, así
+que mover una ventana a cualquier escritorio con un único grupo desbloqueado la
+agrupará como pestaña. `Hyper + C` conserva el modo cafeína.
 
 La instalación inicial de ChatGPT Community usa la base oficial Linux, sin
 features comunitarias ni actualizador automático. Las actualizaciones de la

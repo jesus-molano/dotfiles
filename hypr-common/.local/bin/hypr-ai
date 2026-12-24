@@ -31,7 +31,7 @@ class="$("$resolver" class "$provider")"
 workspace_name="$("$resolver" workspace "$provider")"
 # Only the fixed resolver supplies these strings; never interpolate user input in Lua.
 [[ "$class" == antigravity-app || "$class" == com.anthropic.Claude || "$class" == codex-desktop ]] || exit 2
-[[ "$workspace_name" == antigravity || "$workspace_name" == claude || "$workspace_name" == chatgpt ]] || exit 2
+[[ "$workspace_name" == ai ]] || exit 2
 focus_expression="hl.dispatch(hl.dsp.focus({ window = \"class:^${class//./\\.}$\" }))"
 # Lua needs a second escape for the literal dots in its regex string.
 focus_expression=${focus_expression//\\./\\\\.}
@@ -64,11 +64,24 @@ show_window() {
 	[[ -n "$workspace" ]] || return 1
 	"$background" && return 0
 	if [[ "$workspace" == "special:$workspace_name" ]]; then
-		if "$focus_only" && "$hyprctl_bin" monitors -j | jq -e --arg name "$workspace" \
-			'any(.[]; .specialWorkspace.name == $name)' >/dev/null; then
-			"$hyprctl_bin" eval "$focus_expression"
+		local visible active_match
+		visible=$("$hyprctl_bin" monitors -j | jq -r --arg name "$workspace" \
+			'any(.[]; .specialWorkspace.name == $name)') || return 2
+		if [[ "$visible" == true ]]; then
+			if "$focus_only"; then
+				"$hyprctl_bin" eval "$focus_expression"
+				return $?
+			fi
+			active_match=$("$hyprctl_bin" activewindow -j | jq -r --arg class "$class" --arg name "$workspace" \
+				'(.workspace.name == $name) and (.class == $class or .initialClass == $class)') || return 2
+			if [[ "$active_match" == true ]]; then
+				"$hyprctl_bin" eval "hl.dispatch(hl.dsp.workspace.toggle_special(\"$workspace_name\"))"
+			else
+				"$hyprctl_bin" eval "$focus_expression"
+			fi
 		else
 			"$hyprctl_bin" eval "hl.dispatch(hl.dsp.workspace.toggle_special(\"$workspace_name\"))"
+			"$hyprctl_bin" eval "$focus_expression"
 		fi
 	else
 		"$hyprctl_bin" eval "$focus_expression"
