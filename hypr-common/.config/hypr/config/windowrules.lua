@@ -21,17 +21,20 @@ hl.window_rule({ match = { class = "^(dev\\.)?(noctalia\\.Noctalia(\\.Settings)?
 hl.window_rule({
     name = "route-antigravity-to-background",
     match = { initial_class = "^antigravity-app$" },
-    workspace = "special:antigravity silent",
+    workspace = "special:ai silent",
+    group = "set",
 })
 hl.window_rule({
     name = "route-chatgpt-to-background",
     match = { initial_class = "^codex-desktop$" },
-    workspace = "special:chatgpt silent",
+    workspace = "special:ai silent",
+    group = "set",
 })
 hl.window_rule({
     name = "route-claude-to-background",
     match = { initial_class = "^com\\.anthropic\\.Claude$" },
-    workspace = "special:claude silent",
+    workspace = "special:ai silent",
+    group = "set",
 })
 hl.window_rule({
     name = "demo-studio-webcam-overlay",

@@ -21,12 +21,25 @@ show_chatgpt() {
 	workspace=$("$hyprctl_bin" clients -j | jq -r '
         [.[] | select(.class == "codex-desktop" or .initialClass == "codex-desktop")][0].workspace.name // empty') || return 2
 	case "$workspace" in
-	special:chatgpt)
-		if "$focus_only" && "$hyprctl_bin" monitors -j | jq -e 'any(.[]; .specialWorkspace.name == "special:chatgpt")' >/dev/null; then
-			"$hyprctl_bin" eval 'hl.dispatch(hl.dsp.focus({ window = "class:^codex-desktop$" }))'
+	special:ai)
+		local visible active_match
+		visible=$("$hyprctl_bin" monitors -j | jq -r 'any(.[]; .specialWorkspace.name == "special:ai")') || return 2
+		if [[ "$visible" == true ]]; then
+			if "$focus_only"; then
+				"$hyprctl_bin" eval 'hl.dispatch(hl.dsp.focus({ window = "class:^codex-desktop$" }))'
+				return $?
+			fi
+			active_match=$("$hyprctl_bin" activewindow -j | jq -r '
+				(.workspace.name == "special:ai") and (.class == "codex-desktop" or .initialClass == "codex-desktop")') || return 2
+			if [[ "$active_match" == true ]]; then
+				"$hyprctl_bin" eval 'hl.dispatch(hl.dsp.workspace.toggle_special("ai"))'
+			else
+				"$hyprctl_bin" eval 'hl.dispatch(hl.dsp.focus({ window = "class:^codex-desktop$" }))'
+			fi
 			return $?
 		fi
-		"$hyprctl_bin" eval 'hl.dispatch(hl.dsp.workspace.toggle_special("chatgpt"))'
+		"$hyprctl_bin" eval 'hl.dispatch(hl.dsp.workspace.toggle_special("ai"))'
+		"$hyprctl_bin" eval 'hl.dispatch(hl.dsp.focus({ window = "class:^codex-desktop$" }))'
 		;;
 	"") return 1 ;;
 	*) "$hyprctl_bin" eval 'hl.dispatch(hl.dsp.focus({ window = "class:^codex-desktop$" }))' ;;

@@ -2,7 +2,7 @@
 -- Do not import the entire shell environment into systemd: it can include
 -- credentials. xhost access for root is neither required nor appropriate.
 hl.on("hyprland.start", function ()
-    -- Start only the selected provider; each client keeps its own special workspace.
+    -- Start only the selected provider; all AI clients share special:ai as tabs.
     hl.exec_cmd("uwsm app -- start-ai-background")
     -- Espera a que las salidas externas respondan por DDC. No depende de que
     -- haya dos monitores: también arranca con uno solo o únicamente con eDP.

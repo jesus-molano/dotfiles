@@ -110,14 +110,14 @@ el servidor en su terminal y muestra su salida.
 | `Hyper + T` | Abre el selector de apariencias. |
 | `Hyper + R` | Inicia o detiene el dictado local y pega el texto. |
 | `Hyper + H` | Recorre las salidas configuradas; sin esa configuración, abre los controles de audio. |
-| `Hyper + W` | Alterna o enfoca la IA seleccionada (`antigravity`, `claude` o `codex`). |
+| `Hyper + W` | Muestra/enfoca la pestaña de la IA activa en `special:ai` (o la oculta si ya está enfocada). |
 | `Hyper + Tab` | Abre `/ai` (AI Hub) para abrir clientes, Agent View, CLI o cambiar la IA predeterminada al vuelo. |
 | `Hyper + S` | Enfoca o abre Stremio. |
 | `Hyper + P` | Captura una región y prepara contexto para la IA seleccionada. |
 | `Hyper + I` | Alterna modo foco. |
 | `Hyper + U` | Activa modo demo y grabación. |
 | `Alt + S` | Alterna el scratchpad general. |
-| `Alt + A` | Alterna el scratchpad de IA. |
+| `Alt + A` | Alterna el scratchpad unificado de IA (`special:ai`, con pestañas `Alt + N` / `Alt + Shift + N`). |
 | `Alt + Z` | Alterna el scratchpad de logs. |
 | `Alt + Shift + S/A/Z` | Envía la ventana activa al scratchpad indicado. |
 
@@ -297,11 +297,13 @@ antes de iniciar; mientras haya una sesión gaming, el modo foco no se activa.
 
 La barra incluye estas herramientas de trabajo:
 
-- **Special Workspaces** muestra los scratchpads poblados. Usa `Alt + A` para
-  IA y `Alt + Z` para logs sin abandonar el workspace principal.
+- **Special Workspaces** muestra los scratchpads poblados (una única cápsula
+  `ai` para todos los clientes de IA agrupados en pestañas). Usa `Alt + A` para
+  mostrar u ocultar `special:ai`, `Alt + N` / `Alt + Shift + N` para cambiar de
+  pestaña y `Alt + Z` para logs sin abandonar el workspace principal.
 - **AI Hub** (`noctalia/ai-hub`) muestra la IA predeterminada y su cuota en
   barra; clic izquierdo abre el selector rápido de proveedor/acciones y clic
-  derecho enfoca `hypr-ai`.
+  derecho ejecuta `hypr-ai` (revela/enfoca o alterna `special:ai`).
 
 La base revisada fija Special Workspaces `1.4.0`. `just doctor` detecta un
 cambio de versión antes de aceptarlo como parte de la composición.

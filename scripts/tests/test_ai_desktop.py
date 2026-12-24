@@ -32,7 +32,8 @@ class AIDesktopTest(unittest.TestCase):
             CHATGPT_BIN=str(self.bin / 'desktop'), CHATGPT_RUNTIME=str(self.bin / 'desktop'),
             ANTIGRAVITY_BIN=str(self.bin / 'desktop'), ANTIGRAVITY_RUNTIME=str(self.bin / 'desktop'),
             TEST_LOG=str(self.log), TEST_CLIENTS=str(self.clients), TEST_VISIBLE='false',
-            TEST_CLASS='com.anthropic.Claude', TEST_WORKSPACE='claude')
+            TEST_CLASS='com.anthropic.Claude', TEST_WORKSPACE='ai',
+            TEST_ACTIVE_CLASS='', TEST_ACTIVE_WORKSPACE='')
         self.script('desktop', 'exit 0')
         self.script('agy', 'exit 0')
         self.script('claude', 'exit 0')
@@ -41,6 +42,7 @@ class AIDesktopTest(unittest.TestCase):
         self.script('hyprctl', '''case "$1" in
 clients) cat "$TEST_CLIENTS" ;;
 monitors) if [[ $TEST_VISIBLE == true ]]; then printf '[{"specialWorkspace":{"name":"special:%s"}}]\\n' "$TEST_WORKSPACE"; else echo '[]'; fi ;;
+activewindow) if [[ -n ${TEST_ACTIVE_CLASS:-} ]]; then printf '{"class":"%s","workspace":{"name":"%s"}}\\n' "$TEST_ACTIVE_CLASS" "${TEST_ACTIVE_WORKSPACE:-special:ai}"; else echo '{}'; fi ;;
 eval) printf 'eval:%s\\n' "$2" >> "$TEST_LOG" ;;
 esac''')
         self.script('uwsm', '''printf 'launch:%s\\n' "$*" >> "$TEST_LOG"
@@ -95,14 +97,62 @@ fi''')
             release.touch()
 
     def test_toggle_and_focus_visible_do_not_launch(self):
-        self.clients.write_text(json.dumps([{'class': 'com.anthropic.Claude', 'workspace': {'name': 'special:claude'}}]))
-        self.assertIn('toggle_special("claude")', self.run_app())
+        for name in ('antigravity', 'claude', 'codex'):
+            self.assertEqual(self.provider('workspace', name), 'ai')
+        self.clients.write_text(json.dumps([{'class': 'com.anthropic.Claude', 'workspace': {'name': 'special:ai'}}]))
+        # 1. Hidden special:ai reveals it and focuses the active provider tab.
+        hidden = self.run_app()
+        self.assertIn('toggle_special("ai")', hidden)
+        self.assertIn(r'com\\.anthropic\\.Claude', hidden)
+        self.assertNotIn('launch:', hidden)
+        # 2. Visible special:ai already focused on active provider hides it.
         self.log.write_text('')
-        result = self.run_app('--focus', TEST_VISIBLE='true')
-        self.assertIn('hl.dsp.focus', result)
-        self.assertNotIn('toggle_special', result)
-        self.assertNotIn('launch:', result)
-        self.assertIn(r'com\\.anthropic\\.Claude', result)
+        hide = self.run_app(TEST_VISIBLE='true', TEST_ACTIVE_CLASS='com.anthropic.Claude')
+        self.assertIn('toggle_special("ai")', hide)
+        self.assertNotIn('hl.dsp.focus', hide)
+        self.assertNotIn('launch:', hide)
+        # 3. Visible special:ai on another tab switches focus without hiding.
+        self.log.write_text('')
+        switch_tab = self.run_app(TEST_VISIBLE='true', TEST_ACTIVE_CLASS='antigravity-app')
+        self.assertIn('hl.dsp.focus', switch_tab)
+        self.assertIn(r'com\\.anthropic\\.Claude', switch_tab)
+        self.assertNotIn('toggle_special', switch_tab)
+        self.assertNotIn('launch:', switch_tab)
+        # 4. Visible special:ai with --focus keeps it visible and focuses the tab.
+        self.log.write_text('')
+        keep_open = self.run_app('--focus', TEST_VISIBLE='true', TEST_ACTIVE_CLASS='com.anthropic.Claude')
+        self.assertIn('hl.dsp.focus', keep_open)
+        self.assertNotIn('toggle_special', keep_open)
+        self.assertNotIn('launch:', keep_open)
+        self.assertIn(r'com\\.anthropic\\.Claude', keep_open)
+        # 5. Hidden special:ai with --provider codex --focus reveals and focuses codex tab.
+        self.log.write_text('')
+        self.clients.write_text(json.dumps([{'class': 'codex-desktop', 'workspace': {'name': 'special:ai'}}]))
+        codex_focus = self.run_app('--provider', 'codex', '--focus', TEST_CLASS='codex-desktop')
+        self.assertIn('toggle_special("ai")', codex_focus)
+        self.assertIn('codex-desktop', codex_focus)
+        self.assertNotIn('launch:', codex_focus)
+        self.assertEqual(self.provider(), 'claude')
+        # 6. Same class focused on a normal workspace (not special:ai) focuses instead of hiding.
+        self.log.write_text('')
+        self.clients.write_text(json.dumps([{'class': 'com.anthropic.Claude', 'workspace': {'name': 'special:ai'}}]))
+        other_ws = self.run_app(TEST_VISIBLE='true', TEST_ACTIVE_CLASS='com.anthropic.Claude', TEST_ACTIVE_WORKSPACE='3')
+        self.assertIn('hl.dsp.focus', other_ws)
+        self.assertNotIn('toggle_special', other_ws)
+        # 7. Empty activewindow ({}) focuses instead of hiding.
+        self.log.write_text('')
+        empty_active = self.run_app(TEST_VISIBLE='true', TEST_ACTIVE_CLASS='')
+        self.assertIn('hl.dsp.focus', empty_active)
+        self.assertNotIn('toggle_special', empty_active)
+        # 8. Failing monitors IPC returns non-zero without toggling special:ai closed.
+        self.log.write_text('')
+        bad_hyprctl = self.home / 'bad-hyprctl'
+        bad_hyprctl.write_text('#!/usr/bin/env bash\ncase "$1" in clients) cat "$TEST_CLIENTS" ;; *) exit 1 ;; esac\n')
+        bad_hyprctl.chmod(0o755)
+        failed = subprocess.run([str(APP), '--focus'], env=dict(self.env, HYPRCTL_BIN=str(bad_hyprctl)),
+                                capture_output=True, text=True)
+        self.assertEqual(failed.returncode, 2)
+        self.assertNotIn('toggle_special', self.log.read_text())
 
     def test_two_background_starts_launch_once_no_focus(self):
         self.run_app('--background')
@@ -111,8 +161,9 @@ fi''')
         self.assertNotIn('eval:', result)
 
     def test_explicit_codex_independent_of_preference(self):
-        result = self.run_app('--provider', 'codex', TEST_CLASS='codex-desktop', TEST_WORKSPACE='chatgpt')
-        self.assertIn('toggle_special("chatgpt")', result)
+        result = self.run_app('--provider', 'codex', TEST_CLASS='codex-desktop', TEST_WORKSPACE='ai')
+        self.assertIn('toggle_special("ai")', result)
+        self.assertIn('codex-desktop', result)
         self.assertEqual(self.provider(), 'claude')
 
     def test_fallback_preserves_provider_and_directory(self):
@@ -132,7 +183,7 @@ fi''')
         repo = self.home / 'Project'
         repo.mkdir()
         result = self.run_app('--provider', 'antigravity', '--directory', str(repo),
-                              TEST_CLASS='antigravity-app', TEST_WORKSPACE='antigravity')
+                              TEST_CLASS='antigravity-app', TEST_WORKSPACE='ai')
         self.assertIn(f'launch:app -- {self.bin / "desktop"} {repo}', result)
 
         # Even when an Antigravity window already exists, --directory opens the target folder.
@@ -141,7 +192,7 @@ fi''')
         repo2.mkdir()
         self.clients.write_text(json.dumps([{'class': 'antigravity-app', 'workspace': {'name': '3'}}]))
         result2 = self.run_app('--provider', 'antigravity', '--directory', str(repo2),
-                               TEST_CLASS='antigravity-app', TEST_WORKSPACE='antigravity')
+                               TEST_CLASS='antigravity-app', TEST_WORKSPACE='ai')
         self.assertIn(f'launch:app -- {self.bin / "desktop"} {repo2}', result2)
 
         self.log.write_text('')

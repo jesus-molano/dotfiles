@@ -16,6 +16,9 @@ hl.config({
         },
     },
     group = {
+        -- Global in Hyprland: lets Alt+Shift+A (and moves into any workspace with
+        -- a solitary unlocked group) merge directly into tabs.
+        group_on_movetoworkspace = true,
         col = {
             border_active = CACHYLBLUE,
             border_inactive = CACHYGRAY,
@@ -23,6 +26,16 @@ hl.config({
             border_locked_inactive = CACHYGRAY,
         },
         groupbar = {
+            disable_when_only = true,
+            font_size = 11,
+            height = 20,
+            indicator_height = 3,
+            render_titles = true,
+            gradients = true,
+            rounding = 6,
+            gradient_rounding = 6,
+            gaps_in = 4,
+            gaps_out = 4,
             col = {
                 active = CACHYLGREEN,
                 inactive = CACHYGRAY,
