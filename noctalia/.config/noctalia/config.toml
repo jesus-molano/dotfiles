@@ -474,7 +474,9 @@ color = "primary"
 capsule_fill = "primary"
 
 [widget.workspaces]
-style = "minimal"
+style = "focus_hint"
+show_icons = true
+active_pill_size = 2.2
 label_source = "name"
 show_labels = true
 font_family = "FontAwesome"

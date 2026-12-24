@@ -2,14 +2,9 @@
 # Cada ID coincide con su carpeta. `-` usa el último fondo recordado o, si no
 # existe, el primer raster por nombre. `/wall` consulta solo esa carpeta.
 atlas	Atlas	custom	ProjectAtlas	-	dark	concave
-obsidian-amber	Obsidian Amber	custom	ObsidianAmber	-	dark	concave
-vice-afterglow	Vice Afterglow	custom	ViceAfterglow	-	dark	concave
+obsidian-amber	Obsidian Amber	custom	ObsidianAmber	-	dark	monolith
+vice-afterglow	Vice Afterglow	custom	ViceAfterglow	-	dark	notch
 field-instrument	Field Instrument	custom	FieldInstrument	-	dark	instrument
 meridian-islands	Meridian Islands	custom	MeridianIslands	-	dark	islands
 sumi-ink	Sumi Ink	custom	SumiInk	-	dark	hairline
-washi-paper	Washi Paper (Light)	custom	WashiPaper	-	light	hairline
-catppuccin	Catppuccin Mocha	builtin	Catppuccin	-	dark	concave
-rose-pine	Rosé Pine Moon	custom	RosePine	-	dark	concave
-nord	Nord Night	builtin	Nord	-	dark	concave
-dracula	Dracula Violet	builtin	Dracula	-	dark	concave
-tokyo-night	Tokyo Night City	builtin	Tokyo-Night	-	dark	concave
+washi-paper	Washi Paper (Light)	custom	WashiPaper	-	light	editorial

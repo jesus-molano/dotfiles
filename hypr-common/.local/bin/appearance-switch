@@ -306,7 +306,7 @@ wait_for_appearance() {
 		else
 			stable=0
 		fi
-		sleep 0.1
+		sleep 0.2
 	done
 	return 1
 }
@@ -322,7 +322,7 @@ wait_for_templates() {
 			$scheme == "${appearance_sources[$id]} ${appearance_palettes[$id]}" ]]; then
 			return 0
 		fi
-		sleep 0.1
+		sleep 0.2
 	done
 	return 1
 }
