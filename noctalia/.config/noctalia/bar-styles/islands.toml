@@ -38,6 +38,7 @@ members = [ "cpu", "cpu_temp", "gpu_usage", "gpu_temp", "ram" ]
 fill = "surface_container"
 padding = 6.0
 opacity = 0.94
+border_width = 1.0
 accordion = true
 accordion_direction = "end"
 enabled = true
@@ -55,9 +56,16 @@ enabled = true
 font_family = "Inter"
 corner_radius_scale = 1.1
 
+[shell.panel]
+control_center_placement = "floating"
+wallpaper_placement = "floating"
+
 [shell.screen_corners]
 enabled = false
 size = 0
+
+[widget.tray]
+capsule = false
 
 [widget.workspaces]
 style = "focus_hint"

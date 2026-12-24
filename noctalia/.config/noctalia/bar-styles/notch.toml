@@ -19,9 +19,18 @@ capsule = true
 capsule_opacity = 0.92
 capsule_radius = 12.0
 capsule_border_width = 1.0
-start = [ "workspaces", "special_workspaces", "active_window" ]
+start = [ "group:notch_start" ]
 center = [ "group:notch_center" ]
 end = [ "group:resources", "ai_hub", "screen_recorder", "privacy", "tray", "volume", "notifications", "control_center" ]
+
+[[bar.default.capsule_group]]
+id = "notch_start"
+members = [ "workspaces", "special_workspaces", "active_window" ]
+fill = "surface_container"
+padding = 7.0
+opacity = 0.92
+border_width = 1.0
+enabled = true
 
 [[bar.default.capsule_group]]
 id = "resources"
@@ -29,6 +38,7 @@ members = [ "cpu", "cpu_temp", "gpu_usage", "gpu_temp", "ram" ]
 fill = "surface_container"
 padding = 5.0
 opacity = 0.92
+border_width = 1.0
 accordion = true
 accordion_direction = "end"
 enabled = true
@@ -46,9 +56,16 @@ enabled = true
 font_family = "Inter"
 corner_radius_scale = 1.1
 
+[shell.panel]
+control_center_placement = "floating"
+wallpaper_placement = "floating"
+
 [shell.screen_corners]
 enabled = true
 size = 14
+
+[widget.tray]
+capsule = true
 
 [widget.workspaces]
 style = "regular"

@@ -101,7 +101,14 @@ path = Path(sys.argv[1])
 original = path.read_text(encoding="utf-8")
 
 SHADOWED_SECTIONS = {"shell.screen_corners", "widget.workspaces", "widget.clock"}
-SHADOWED_SHELL_KEYS = {"font_family", "corner_radius_scale"}
+SHADOWED_SECTION_KEYS = {
+    "shell": {"font_family", "corner_radius_scale", "screen_corners"},
+    "shell.panel": {"control_center_placement", "wallpaper_placement"},
+    "widget.tray": {"capsule"},
+}
+
+def normalize_section(name: str) -> str:
+    return ".".join(part.strip().strip('"').strip("'") for part in name.split("."))
 
 def is_shadowed_section(name: str) -> bool:
     parts = [part.strip().strip('"').strip("'") for part in name.split(".")]
@@ -132,9 +139,10 @@ for line in original.splitlines(keepends=True):
     if is_shadowed_section(current_section):
         changed = True
         continue
-    if current_section == "shell":
+    shadowed_keys = SHADOWED_SECTION_KEYS.get(normalize_section(current_section))
+    if shadowed_keys:
         km = key_re.match(line)
-        if km and km.group(1).strip('"') in (SHADOWED_SHELL_KEYS | {"screen_corners"}):
+        if km and km.group(1).strip('"') in shadowed_keys:
             changed = True
             continue
     out_lines.append(line)

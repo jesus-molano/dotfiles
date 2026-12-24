@@ -36,9 +36,16 @@ enabled = true
 font_family = "JetBrainsMono Nerd Font"
 corner_radius_scale = 0.35
 
+[shell.panel]
+control_center_placement = "attached"
+wallpaper_placement = "attached"
+
 [shell.screen_corners]
 enabled = false
 size = 0
+
+[widget.tray]
+capsule = false
 
 [widget.workspaces]
 style = "minimal"

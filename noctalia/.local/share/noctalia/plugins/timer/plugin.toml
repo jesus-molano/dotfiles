@@ -27,7 +27,7 @@ id = "panel"
 entry = "panel.luau"
 width = 320
 height = 280
-placement = "attached"
+placement = "floating"
 position = "auto"
 open_near_click = true
 

@@ -57,7 +57,7 @@ local function render()
 
 	local actions = ui.row({ gap = 6 }, {
 		ui.button({ text = "Open", glyph = "app-window", variant = "secondary", flexGrow = 1, onClick = "onOpenActive" }),
-		ui.button({ text = "Agent View", glyph = "layout-list", variant = "secondary", flexGrow = 1, onClick = "onOpenAgentView" }),
+		ui.button({ text = "Agents", glyph = "layout-list", variant = "secondary", flexGrow = 1, tooltip = "Antigravity Agent View", onClick = "onOpenAgentView" }),
 		ui.button({ text = "CLI", glyph = "terminal-2", variant = "secondary", flexGrow = 1, onClick = "onOpenCli" }),
 		ui.button({ text = "/ai", glyph = "search", variant = "secondary", onClick = "onOpenLauncher" }),
 	})
