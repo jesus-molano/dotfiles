@@ -52,6 +52,29 @@ case "$1 $2" in
 		printf '%s %s\n' "$3" "$4" >"$TEST_SCHEME_FILE"
 	fi
 	;;
+'msg theme-mode-get')
+	if [[ -r $TEST_MODE_FILE ]]; then
+		cat "$TEST_MODE_FILE"
+	else
+		printf '%s\n' 'dark'
+	fi
+	;;
+'msg config-get')
+	if [[ ${3:-} == theme.mode ]]; then
+		if [[ -r $TEST_MODE_FILE ]]; then
+			printf "'%s'\n" "$(<"$TEST_MODE_FILE")"
+		else
+			printf '%s\n' "'dark'"
+		fi
+	else
+		exit 2
+	fi
+	;;
+'msg theme-mode-set')
+	printf 'mode:%s\n' "$3" >>"$TEST_LOG"
+	[[ ${TEST_FAIL:-} != mode ]] || exit 1
+	printf '%s\n' "$3" >"$TEST_MODE_FILE"
+	;;
 'msg color-scheme-get')
 	advance_pending "$TEST_SCHEME_FILE.pending" "$TEST_SCHEME_FILE"
 	if [[ -n ${TEST_SCHEME:-} ]]; then
@@ -94,6 +117,7 @@ case "$1 $2" in
 	'builtin Dracula') rendered_id=dracula; primary='#bd93f9'; surface='#282a36' ;;
 	'builtin Catppuccin') rendered_id=catppuccin; primary='#cba6f7'; surface='#1e1e2e' ;;
 	'builtin Nord') rendered_id=nord; primary='#88c0d0'; surface='#2e3440' ;;
+	'custom WashiPaper') rendered_id=washi; primary='#b93d25'; surface='#f4f0e8' ;;
 	*) exit 3 ;;
 	esac
 	if [[ ${TEST_BAD_PALETTE:-0} == 1 ]]; then
@@ -109,6 +133,27 @@ esac
 EOF
 chmod +x "$test_root/bin/noctalia"
 
+cat >"$test_root/bin/bar-style-switch" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+state_file=${TEST_BAR_STATE_FILE:-/dev/null}
+if [[ ${1:-} == current ]]; then
+	printf 'bar-style:current\n' >>"$TEST_LOG"
+	if [[ -r $state_file ]]; then
+		cat "$state_file"
+	else
+		printf '%s\n' 'concave'
+	fi
+	exit 0
+fi
+printf 'bar-style:%s\n' "$*" >>"$TEST_LOG"
+[[ ${TEST_FAIL:-} != bar_style ]] || exit 1
+if [[ ${1:-} == apply && -n ${2:-} ]]; then
+	printf '%s\n' "$2" >"$state_file"
+fi
+EOF
+chmod +x "$test_root/bin/bar-style-switch"
+
 readonly visible="$test_root/state/dotfiles/appearance-switch/visible"
 run() {
 	PATH="$test_root/bin:$PATH" HOME="$test_root" APPEARANCE_CATALOG="$test_root/catalog.tsv" \
@@ -118,6 +163,8 @@ run() {
 		APPEARANCE_LOCK_TIMEOUT="${TEST_LOCK_TIMEOUT:-0.1}" APPEARANCE_APPLY_TIMEOUT=2 \
 		TEST_VISIBLE="$visible" TEST_LOG="$test_root/log" \
 		TEST_ROOT="$test_root" TEST_SCHEME_FILE="$test_root/scheme" \
+		TEST_MODE_FILE="$test_root/mode" \
+		TEST_BAR_STATE_FILE="$test_root/bar-style-state" \
 		TEST_WALLPAPER_FILE="$test_root/wallpaper" \
 		TEST_ACTIVE_PALETTE="$test_root/config/noctalia/generated/active-palette.json" \
 		TEST_RENDERED_ID_FILE="$test_root/state/dotfiles/appearance-switch/rendered" \
@@ -185,6 +232,52 @@ fi
 [[ $(<"$test_root/state/dotfiles/appearance-switch/current") == atlas ]]
 [[ $(jq -r '.BrowserThemeColor' "$test_root/state/dotfiles/appearance-switch/brave-policies/managed/project-atlas-theme.json") == '#14171c' ]]
 [[ $(readlink -f -- "$visible") == "$test_root/wallpapers/atlas" ]]
+
+# Prueba de modo claro (light) y estilo de barra coordinado + --keep-bar-style + rollback.
+mkdir -p "$test_root/wallpapers/washi"
+touch "$test_root/wallpapers/washi/default.png"
+printf '%s\n' $'washi\tWashi Paper\tcustom\tWashiPaper\t-\tlight\thairline' >>"$test_root/catalog.tsv"
+: >"$test_root/log"
+[[ $(run apply washi) == washi ]]
+[[ $(<"$test_root/mode") == light ]]
+grep -Fxq 'mode:light' "$test_root/log"
+grep -Fxq 'bar-style:apply hairline' "$test_root/log"
+[[ $(jq -r '.BrowserThemeColor' "$test_root/state/dotfiles/appearance-switch/brave-policies/managed/project-atlas-theme.json") == '#f4f0e8' ]]
+
+: >"$test_root/log"
+[[ $(run --keep-bar-style apply atlas) == atlas ]]
+[[ $(<"$test_root/mode") == dark ]]
+grep -Fxq 'mode:dark' "$test_root/log"
+if grep -q '^bar-style:' "$test_root/log"; then
+	printf '%s\n' 'FAIL: --keep-bar-style no omitió bar-style-switch.' >&2
+	exit 1
+fi
+
+if TEST_FAIL=bar_style run apply washi >/dev/null 2>&1; then
+	printf '%s\n' 'FAIL: ignoró el fallo de bar-style-switch.' >&2
+	exit 1
+fi
+[[ $(<"$test_root/mode") == dark ]]
+[[ $(<"$test_root/scheme") == 'custom ProjectAtlas' ]]
+[[ $(<"$test_root/state/dotfiles/appearance-switch/current") == atlas ]]
+[[ $(jq -r '.BrowserThemeColor' "$test_root/state/dotfiles/appearance-switch/brave-policies/managed/project-atlas-theme.json") == '#14171c' ]]
+
+# Si falla Brave después de aplicar bar-style-switch, también se revierte el estilo de barra.
+printf '%s\n' 'concave' >"$test_root/bar-style-state"
+: >"$test_root/log"
+if TEST_BAD_PALETTE=1 run apply washi >/dev/null 2>&1; then
+	printf '%s\n' 'FAIL: ignoró una paleta inválida tras aplicar bar-style-switch.' >&2
+	exit 1
+fi
+[[ $(<"$test_root/mode") == dark ]]
+[[ $(<"$test_root/scheme") == 'custom ProjectAtlas' ]]
+[[ $(<"$test_root/bar-style-state") == concave ]]
+grep -Fxq 'bar-style:apply hairline' "$test_root/log"
+grep -Fxq 'bar-style:apply concave' "$test_root/log"
+[[ $(jq -r '.BrowserThemeColor' "$test_root/state/dotfiles/appearance-switch/brave-policies/managed/project-atlas-theme.json") == '#14171c' ]]
+
+# Restaurar catálogo temporal para las pruebas siguientes.
+sed -i '/^washi	/d' "$test_root/catalog.tsv"
 
 # La simulación muestra el conjunto que usaría sin tocar el enlace ni el estado.
 dry_run=$(run --dry-run apply dracula)
@@ -262,8 +355,48 @@ assert ready_template['post_hook'].endswith('/appearance-switch template-ready')
 assert (root / 'noctalia/.config/noctalia/templates/appearance-ready.json').is_file()
 
 assert wallpaper_config['directory'].endswith('/.local/state/dotfiles/appearance-switch/visible')
-assert len(catalog) == 8
+assert len(catalog) == 12
 assert 'favorite' not in wallpaper_config
+
+def relative_luminance(value):
+    assert re.fullmatch(r'#[0-9a-f]{6}', value)
+    channels = [int(value[index:index + 2], 16) / 255 for index in (1, 3, 5)]
+    linear = [
+        channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4
+        for channel in channels
+    ]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+def contrast_ratio(first, second):
+    lighter, darker = sorted((relative_luminance(first), relative_luminance(second)), reverse=True)
+    return (lighter + 0.05) / (darker + 0.05)
+
+with (root / 'noctalia/.config/noctalia/palettes/ProjectAtlas.json').open(encoding='utf-8') as source:
+    atlas_term = json.load(source)['dark']['terminal']
+for ansi in ('red', 'green', 'yellow', 'blue', 'magenta', 'cyan'):
+    assert atlas_term['bright'][ansi] != atlas_term['normal'][ansi], f'ProjectAtlas bright.{ansi} debe distinguirse'
+
+for custom_name in ('FieldInstrument', 'MeridianIslands', 'SumiInk', 'WashiPaper'):
+    with (root / f'noctalia/.config/noctalia/palettes/{custom_name}.json').open(encoding='utf-8') as source:
+        payload = json.load(source)
+    for variant in ('dark', 'light'):
+        block = payload[variant]
+        for fg_key, bg_key in (
+            ('mOnPrimary', 'mPrimary'),
+            ('mOnSecondary', 'mSecondary'),
+            ('mOnTertiary', 'mTertiary'),
+            ('mOnError', 'mError'),
+            ('mOnSurface', 'mSurface'),
+            ('mOnSurfaceVariant', 'mSurface'),
+            ('mOnSurface', 'mSurfaceVariant'),
+            ('mOnSurfaceVariant', 'mSurfaceVariant'),
+            ('mOnHover', 'mHover'),
+            ('mPrimary', 'mSurface'),
+        ):
+            ratio = contrast_ratio(block[fg_key], block[bg_key])
+            assert ratio >= 4.5, f'{custom_name}.{variant} {fg_key}/{bg_key} contraste bajo: {ratio:.2f}'
+    assert relative_luminance(payload['light']['mSurface']) > 0.5
+    assert relative_luminance(payload['dark']['mSurface']) < 0.2
 
 with (root / 'noctalia/.config/noctalia/palettes/ObsidianAmber.json').open(encoding='utf-8') as source:
     obsidian_amber = json.load(source)['dark']
@@ -295,7 +428,11 @@ def collect_hex_colors(value):
 
 assert collect_hex_colors(vice_afterglow) <= official_gta_vi_css_colors
 
-for scene_id, _label, palette_source, palette_name, wallpaper in catalog:
+for row in catalog:
+    assert len(row) == 7, f'esperaba 7 columnas en {row}'
+    scene_id, _label, palette_source, palette_name, wallpaper, theme_mode, bar_style = row
+    assert theme_mode in {'dark', 'light'}, f'{scene_id}: modo inválido {theme_mode}'
+    assert bar_style in {'concave', 'islands', 'hairline', 'instrument'}, f'{scene_id}: estilo inválido {bar_style}'
     theme_dir = asset_root / scene_id
     assert wallpaper == '-', f'{scene_id}: el default debe resolverse desde la carpeta'
     rasters = [path for path in theme_dir.iterdir() if path.suffix.lower() in {'.png', '.jpg', '.jpeg', '.webp'}]

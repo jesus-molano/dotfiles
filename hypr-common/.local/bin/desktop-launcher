@@ -214,6 +214,15 @@ appearance_records() {
 }
 list_appearance() { appearance_records | render_records; }
 
+bar_style_records() {
+	local id label description
+	while IFS=$'\t' read -r id label description; do
+		[[ -n "$id" && -n "$label" ]] || continue
+		emit_record "$id" "$label" "${description:-Apply bar layout architecture}"
+	done < <(bar-style-switch list)
+}
+list_bar_style() { bar_style_records | render_records; }
+
 keybinding_records() {
 	local hyprctl_bin=${DESKTOP_LAUNCHER_HYPRCTL:-hyprctl}
 	command -v jq >/dev/null 2>&1 || return 127
@@ -422,6 +431,7 @@ command_records() {
 	emit_record timer 'Timer' 'Start or manage a countdown'
 	emit_record notes 'Quick notes' 'Open or hide the Noctalia notes side panel'
 	emit_record appearance_next 'Next appearance' 'Cycle coordinated palette and wallpapers'
+	emit_record bar_style_next 'Next bar style' 'Cycle bar layout architecture'
 	emit_record power_balanced 'Use balanced power' 'Switch to the balanced power profile'
 	emit_record power_performance 'Use performance power' 'Switch to the performance power profile'
 	if command -v whisper-cli >/dev/null 2>&1 && command -v wtype >/dev/null 2>&1; then
@@ -521,6 +531,13 @@ run_appearance() {
 	id=$(record_id_for_selection "$1" appearance_records) || return 2
 	[[ "$id" =~ ^[a-z0-9][a-z0-9-]*$ ]] || return 2
 	exec appearance-switch apply "$id"
+}
+
+run_bar_style() {
+	local id
+	id=$(record_id_for_selection "$1" bar_style_records) || return 2
+	[[ "$id" =~ ^[a-z0-9][a-z0-9-]*$ ]] || return 2
+	exec bar-style-switch apply "$id"
 }
 
 run_port() {
@@ -687,6 +704,7 @@ run_command() {
 	timer) open_noctalia_timer ;;
 	notes) exec noctalia msg panel-toggle noctalia/notes:panel ;;
 	appearance_next) exec appearance-switch next ;;
+	bar_style_next) exec bar-style-switch next ;;
 	direct_scanout_toggle)
 		command -v game-run >/dev/null 2>&1 || return 127
 		exec direct-scanout-toggle toggle
@@ -722,6 +740,7 @@ list:ssh) list_ssh ;;
 list:media) list_media ;;
 list:typing) list_typing ;;
 list:appearance) list_appearance ;;
+list:bar-style) list_bar_style ;;
 list:keybindings) list_keybinding_categories ;;
 list:keybindings-windows) list_keybindings windows ;;
 list:keybindings-workspaces) list_keybindings workspaces ;;
@@ -740,6 +759,7 @@ run:ssh) [[ -n "$selection" ]] && run_ssh "$selection" ;;
 run:media) [[ -n "$selection" ]] && run_media "$selection" ;;
 run:typing) [[ -n "$selection" ]] && run_typing "$selection" ;;
 run:appearance) [[ -n "$selection" ]] && run_appearance "$selection" ;;
+run:bar-style) [[ -n "$selection" ]] && run_bar_style "$selection" ;;
 run:keybinding-categories) [[ -n "$selection" ]] && run_keybinding_category "$selection" ;;
 run:ports) [[ -n "$selection" ]] && run_port "$selection" ;;
 run:crashes) [[ -n "$selection" ]] && run_crash "$selection" ;;

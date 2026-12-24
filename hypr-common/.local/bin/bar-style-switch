@@ -1,0 +1,238 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+	printf '%s\n' 'Uso: bar-style-switch [--dry-run] {list|current|apply <id>|next|previous}'
+}
+
+fail() {
+	printf 'bar-style-switch: %s\n' "$1" >&2
+	exit "${2:-1}"
+}
+
+script_path=$(readlink -f -- "${BASH_SOURCE[0]}")
+readonly script_path
+repo_root=$(cd -- "$(dirname -- "$script_path")/../../.." && pwd)
+readonly repo_root
+readonly presets_path=${BAR_STYLE_PRESETS:-"$repo_root/noctalia/.config/noctalia/bar-styles/presets.json"}
+readonly state_home=${XDG_STATE_HOME:-"$HOME/.local/state"}
+readonly state_dir="$state_home/dotfiles/bar-style"
+readonly state_file="$state_dir/current"
+readonly lock_file="$state_dir/lock"
+readonly lock_timeout=${BAR_STYLE_LOCK_TIMEOUT:-15}
+
+declare -a style_ids=()
+declare -A style_labels=()
+declare -A style_descriptions=()
+
+valid_id() {
+	[[ $1 =~ ^[a-z0-9][a-z0-9-]*$ ]]
+}
+
+load_presets() {
+	[[ -r $presets_path ]] || fail "no se puede leer los estilos de barra: $presets_path"
+	command -v jq >/dev/null 2>&1 || fail 'jq no está disponible.' 127
+
+	local id label description
+	while IFS=$'\t' read -r id label description; do
+		[[ -n $id ]] || continue
+		valid_id "$id" || fail "ID inválido en presets: $id"
+		[[ -n $label ]] || fail "etiqueta vacía para estilo: $id"
+		[[ -z ${style_labels[$id]+present} ]] || fail "ID duplicado en presets: $id"
+		style_ids+=("$id")
+		style_labels[$id]=$label
+		style_descriptions[$id]=$description
+	done < <(
+		jq -er '
+			.order as $order
+			| .presets as $presets
+			| if ($order | type) != "array" or ($order | length) == 0 then
+				error("order inválido")
+			  else
+				$order[]
+			  end
+			| . as $id
+			| ($presets[$id] // error("falta preset: " + $id))
+			| [$id, .label, (.description // "")]
+			| @tsv
+		' "$presets_path"
+	) || fail "archivo de estilos inválido: $presets_path"
+
+	((${#style_ids[@]} > 0)) || fail 'el archivo de estilos no contiene presets'
+}
+
+current_id() {
+	local id
+	if [[ -r $state_file ]]; then
+		IFS= read -r id <"$state_file" || true
+		if valid_id "$id" && [[ -n ${style_labels[$id]+present} ]]; then
+			printf '%s\n' "$id"
+			return
+		fi
+	fi
+	printf '%s\n' "${style_ids[0]}"
+}
+
+write_current_id() {
+	local id=$1 tmp
+	install -d -m 700 -- "$state_dir"
+	tmp=$(mktemp "$state_dir/current.XXXXXX")
+	(umask 077; printf '%s\n' "$id" >"$tmp")
+	mv -f -- "$tmp" "$state_file"
+}
+
+acquire_lock() {
+	install -d -m 700 -- "$state_dir"
+	exec 9>"$lock_file"
+	# flock interpreta -w con LC_NUMERIC; con es_ES rechaza "0.1". Fija la locale C.
+	LC_ALL=C flock -w "$lock_timeout" 9 || fail 'otra operación de estilo de barra sigue activa.' 75
+}
+
+require_noctalia() {
+	command -v noctalia >/dev/null 2>&1 || fail 'noctalia no está disponible.' 127
+}
+
+toml_literal_from_json() {
+	local value=$1
+	jq -er '
+		if type == "string" then tojson
+		elif type == "boolean" then tostring
+		elif type == "number" then tostring
+		else error("tipo no soportado")
+		end
+	' <<<"$value"
+}
+
+hyprland_batch_for_style() {
+	local id=$1
+	jq -er --arg id "$id" '
+		(.presets[$id].hyprland // {})
+		| to_entries
+		| map("keyword " + .key + " " + (.value | tostring))
+		| join(" ; ")
+	' "$presets_path"
+}
+
+apply_hyprland_keywords() {
+	local id=$1 batch hyprctl_bin
+	if [[ -n ${BAR_STYLE_HYPRCTL:-} ]]; then
+		hyprctl_bin=$BAR_STYLE_HYPRCTL
+	elif [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] && command -v hyprctl >/dev/null 2>&1; then
+		hyprctl_bin=hyprctl
+	else
+		return 0
+	fi
+	batch=$(hyprland_batch_for_style "$id") || return 0
+	[[ -n $batch ]] || return 0
+	"$hyprctl_bin" --batch "$batch" >/dev/null 2>&1 || true
+}
+
+apply_style() {
+	local id=$1 key raw_json toml_val prev_val
+	local -a keys=() values=() applied_keys=() applied_prevs=()
+	[[ -n ${style_labels[$id]+present} ]] || fail "ID de estilo desconocido: $id" 2
+
+	while IFS=$'\t' read -r key raw_json; do
+		[[ -n $key ]] || continue
+		toml_val=$(toml_literal_from_json "$raw_json") || fail "valor inválido para $key en $id"
+		keys+=("$key")
+		values+=("$toml_val")
+	done < <(
+		jq -er --arg id "$id" '
+			.presets[$id].noctalia
+			| to_entries[]
+			| [.key, (.value | tojson)]
+			| @tsv
+		' "$presets_path"
+	)
+
+	if ((dry_run)); then
+		local i batch
+		for i in "${!keys[@]}"; do
+			printf 'noctalia msg config-set %q %q\n' "${keys[$i]}" "${values[$i]}"
+		done
+		batch=$(hyprland_batch_for_style "$id") || batch=''
+		[[ -z $batch ]] || printf 'hyprctl --batch %q\n' "$batch"
+		printf 'state %q\n' "$id"
+		return
+	fi
+
+	require_noctalia
+	local i rollback_idx
+	for i in "${!keys[@]}"; do
+		key=${keys[$i]}
+		toml_val=${values[$i]}
+		if ! prev_val=$(noctalia msg config-get "$key" 2>/dev/null) || [[ -z $prev_val ]]; then
+			for ((rollback_idx = ${#applied_keys[@]} - 1; rollback_idx >= 0; rollback_idx--)); do
+				noctalia msg config-set "${applied_keys[$rollback_idx]}" "${applied_prevs[$rollback_idx]}" >/dev/null 2>&1 || true
+			done
+			fail "no se pudo leer $key antes de aplicar el estilo $id"
+		fi
+		if ! noctalia msg config-set "$key" "$toml_val" >/dev/null; then
+			for ((rollback_idx = ${#applied_keys[@]} - 1; rollback_idx >= 0; rollback_idx--)); do
+				noctalia msg config-set "${applied_keys[$rollback_idx]}" "${applied_prevs[$rollback_idx]}" >/dev/null 2>&1 || true
+			done
+			fail "no se pudo aplicar $key para el estilo $id"
+		fi
+		applied_keys+=("$key")
+		applied_prevs+=("$prev_val")
+	done
+
+	apply_hyprland_keywords "$id"
+	write_current_id "$id"
+	printf '%s\n' "$id"
+}
+
+cycle_style() {
+	local direction=$1 active index=0 next_index
+	active=$(current_id)
+	for index in "${!style_ids[@]}"; do
+		[[ ${style_ids[$index]} == "$active" ]] && break
+	done
+	case "$direction" in
+	next) next_index=$(((index + 1) % ${#style_ids[@]})) ;;
+	previous) next_index=$(((index - 1 + ${#style_ids[@]}) % ${#style_ids[@]})) ;;
+	*) fail "dirección inválida: $direction" ;;
+	esac
+	apply_style "${style_ids[$next_index]}"
+}
+
+dry_run=0
+if [[ ${1:-} == --dry-run ]]; then
+	dry_run=1
+	shift
+fi
+
+load_presets
+action=${1:-}
+case "$action" in
+list)
+	[[ $# -eq 1 ]] || { usage >&2; exit 2; }
+	for id in "${style_ids[@]}"; do
+		printf '%s\t%s\t%s\n' "$id" "${style_labels[$id]}" "${style_descriptions[$id]}"
+	done
+	;;
+current)
+	[[ $# -eq 1 ]] || { usage >&2; exit 2; }
+	current_id
+	;;
+apply)
+	[[ $# -eq 2 ]] || { usage >&2; exit 2; }
+	valid_id "$2" || fail "ID de estilo inválido: $2" 2
+	((dry_run)) || acquire_lock
+	apply_style "$2"
+	;;
+next | previous)
+	[[ $# -eq 1 ]] || { usage >&2; exit 2; }
+	((dry_run)) || acquire_lock
+	cycle_style "$action"
+	;;
+--help | -h)
+	[[ $# -eq 1 ]] || { usage >&2; exit 2; }
+	usage
+	;;
+*)
+	usage >&2
+	exit 2
+	;;
+esac

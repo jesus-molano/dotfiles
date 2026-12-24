@@ -1,11 +1,15 @@
-# id	label	palette_source	palette_name	wallpaper_hint
+# id	label	palette_source	palette_name	wallpaper_hint	theme_mode	bar_style
 # Cada ID coincide con su carpeta. `-` usa el último fondo recordado o, si no
 # existe, el primer raster por nombre. `/wall` consulta solo esa carpeta.
-atlas	Atlas	custom	ProjectAtlas	-
-obsidian-amber	Obsidian Amber	custom	ObsidianAmber	-
-vice-afterglow	Vice Afterglow	custom	ViceAfterglow	-
-catppuccin	Catppuccin Mocha	builtin	Catppuccin	-
-rose-pine	Rosé Pine Moon	custom	RosePine	-
-nord	Nord Night	builtin	Nord	-
-dracula	Dracula Violet	builtin	Dracula	-
-tokyo-night	Tokyo Night City	builtin	Tokyo-Night	-
+atlas	Atlas	custom	ProjectAtlas	-	dark	concave
+obsidian-amber	Obsidian Amber	custom	ObsidianAmber	-	dark	concave
+vice-afterglow	Vice Afterglow	custom	ViceAfterglow	-	dark	concave
+field-instrument	Field Instrument	custom	FieldInstrument	-	dark	instrument
+meridian-islands	Meridian Islands	custom	MeridianIslands	-	dark	islands
+sumi-ink	Sumi Ink	custom	SumiInk	-	dark	hairline
+washi-paper	Washi Paper (Light)	custom	WashiPaper	-	light	hairline
+catppuccin	Catppuccin Mocha	builtin	Catppuccin	-	dark	concave
+rose-pine	Rosé Pine Moon	custom	RosePine	-	dark	concave
+nord	Nord Night	builtin	Nord	-	dark	concave
+dracula	Dracula Violet	builtin	Dracula	-	dark	concave
+tokyo-night	Tokyo Night City	builtin	Tokyo-Night	-	dark	concave

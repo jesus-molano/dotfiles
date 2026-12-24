@@ -25,6 +25,15 @@ with open(sys.argv[1], "rb") as source:
 
 bar = config["bar"]["default"]
 assert bar["capsule_fill"] == "surface_container"
+assert bar["concave_edge_corners"] is True
+assert bar["contact_shadow"] is True
+assert bar["radius_top_left"] == 0 and bar["radius_top_right"] == 0
+resources_group = next(g for g in bar["capsule_group"] if g["id"] == "resources")
+assert resources_group["accordion"] is True
+assert resources_group["accordion_direction"] == "end"
+assert config["widget"]["clock"]["capsule_fill"] == "surface_container"
+assert config["widget"]["clock"]["color"] == "on_surface"
+assert config["shell"]["screen_corners"]["enabled"] is True
 assert config["widget"]["tray"]["drawer"] is True
 assert config["audio"]["enable_sounds"] is True
 assert config["audio"]["sound_volume"] == 0.65

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-	printf '%s\n' 'Uso: appearance-switch [--dry-run] {list|current|prepare|apply <id>|next|previous}'
+	printf '%s\n' 'Uso: appearance-switch [--dry-run] [--keep-bar-style] {list|current|prepare|apply <id>|next|previous}'
 }
 
 fail() {
@@ -35,6 +35,8 @@ declare -A appearance_labels=()
 declare -A appearance_sources=()
 declare -A appearance_palettes=()
 declare -A appearance_wallpapers=()
+declare -A appearance_modes=()
+declare -A appearance_bar_styles=()
 
 valid_id() {
 	[[ $1 =~ ^[a-z0-9][a-z0-9-]*$ ]]
@@ -53,9 +55,9 @@ valid_wallpaper_path() {
 load_catalog() {
 	[[ -r $catalog_path ]] || fail "no se puede leer el catálogo: $catalog_path"
 
-	local id label source palette wallpaper key line_number=0
+	local id label source palette wallpaper mode bar_style key line_number=0
 	declare -A palette_keys=()
-	while IFS=$'\t' read -r id label source palette wallpaper; do
+	while IFS=$'\t' read -r id label source palette wallpaper mode bar_style; do
 		line_number=$((line_number + 1))
 		[[ -z $id || $id == \#* ]] && continue
 		[[ -n $label && -n $source && -n $palette && -n $wallpaper ]] ||
@@ -68,6 +70,15 @@ load_catalog() {
 		esac
 		valid_palette_name "$palette" || fail "paleta inválida para $id"
 		valid_wallpaper_path "$wallpaper" || fail "ruta de fondo inválida para $id"
+		mode=${mode:-dark}
+		case "$mode" in
+		dark | light) ;;
+		*) fail "modo de tema inválido para $id: $mode" ;;
+		esac
+		bar_style=${bar_style:--}
+		if [[ $bar_style != '-' ]]; then
+			valid_id "$bar_style" || fail "estilo de barra inválido para $id: $bar_style"
+		fi
 		key="$source:$palette"
 		[[ -z ${palette_keys[$key]+present} ]] ||
 			fail "paleta duplicada en el catálogo: $key"
@@ -77,6 +88,8 @@ load_catalog() {
 		appearance_sources[$id]=$source
 		appearance_palettes[$id]=$palette
 		appearance_wallpapers[$id]=$wallpaper
+		appearance_modes[$id]=$mode
+		appearance_bar_styles[$id]=$bar_style
 		palette_keys[$key]=$id
 	done <"$catalog_path"
 
@@ -314,19 +327,54 @@ wait_for_templates() {
 	return 1
 }
 
+resolve_bar_style_bin() {
+	if command -v bar-style-switch >/dev/null 2>&1; then
+		command -v bar-style-switch
+	elif [[ -x "$(dirname -- "$script_path")/bar-style-switch" ]]; then
+		printf '%s\n' "$(dirname -- "$script_path")/bar-style-switch"
+	else
+		return 1
+	fi
+}
+
+rollback_noctalia() {
+	local previous_target=$1 previous_source=$2 previous_palette=$3
+	local previous_wallpaper=$4 previous_mode=$5 mode_changed=$6
+	if [[ -n $previous_target ]]; then
+		replace_visible_link "$previous_target"
+	else
+		rm -f -- "$visible_link"
+	fi
+	if ((mode_changed)); then
+		noctalia msg theme-mode-set "$previous_mode" >/dev/null 2>&1 || true
+	fi
+	noctalia msg color-scheme-set "$previous_source" "$previous_palette" >/dev/null 2>&1 || true
+	if [[ -f $previous_wallpaper ]]; then
+		noctalia msg wallpaper-set "$previous_wallpaper" >/dev/null 2>&1 || true
+	fi
+	noctalia msg templates-apply >/dev/null 2>&1 || true
+}
+
 apply_appearance() {
 	local id=$1 previous_id='' previous_target='' previous_scheme previous_source previous_palette
-	local previous_wallpaper
+	local previous_wallpaper previous_mode='dark' target_mode target_bar_style mode_changed=0 bar_style_bin=''
+	local previous_bar_style='' bar_style_changed=0
 	[[ -n ${appearance_labels[$id]+present} ]] || fail "ID de apariencia desconocido: $id" 2
+	target_mode=${appearance_modes[$id]}
+	target_bar_style=${appearance_bar_styles[$id]}
 	resolve_appearance_assets "$id"
 	select_remembered_wallpaper "$id"
 
 	if ((dry_run)); then
 		printf 'visible %q -> %q\n' "$visible_link" "$resolved_theme_dir"
+		printf 'noctalia msg theme-mode-set %q\n' "$target_mode"
 		printf 'noctalia msg color-scheme-set %q %q\n' \
 			"${appearance_sources[$id]}" "${appearance_palettes[$id]}"
 		printf 'noctalia msg wallpaper-set %q\n' "$resolved_wallpaper"
 		printf '%s\n' 'noctalia msg templates-apply'
+		if ((!keep_bar_style)) && [[ $target_bar_style != '-' ]]; then
+			printf 'bar-style-switch apply %q\n' "$target_bar_style"
+		fi
 		printf 'BrowserThemeColor <- %q\n' "$active_palette_path"
 		printf 'state %q\n' "$id"
 		return
@@ -339,6 +387,18 @@ apply_appearance() {
 	previous_palette=${previous_scheme#* }
 	[[ $previous_source != "$previous_scheme" && -n $previous_palette ]] ||
 		fail "respuesta de paleta inválida: $previous_scheme"
+	if previous_mode=$(noctalia msg config-get theme.mode 2>/dev/null); then
+		previous_mode=${previous_mode#\"}
+		previous_mode=${previous_mode%\"}
+		previous_mode=${previous_mode#\'}
+		previous_mode=${previous_mode%\'}
+	else
+		previous_mode=$(noctalia msg theme-mode-get 2>/dev/null || printf '%s' dark)
+	fi
+	case "$previous_mode" in
+	dark | light | auto) ;;
+	*) previous_mode=dark ;;
+	esac
 	previous_wallpaper=$(noctalia msg wallpaper-get) ||
 		fail 'no se pudo leer el fondo activo antes del cambio'
 	previous_id=$(id_for_scheme "$previous_scheme" || true)
@@ -353,6 +413,14 @@ apply_appearance() {
 		previous_target=$(readlink -- "$visible_link")
 	fi
 	replace_visible_link "$resolved_theme_dir"
+	if [[ $target_mode != "$previous_mode" ]]; then
+		if ! noctalia msg theme-mode-set "$target_mode" >/dev/null; then
+			rollback_noctalia "$previous_target" "$previous_source" "$previous_palette" \
+				"$previous_wallpaper" "$previous_mode" 0
+			fail "Noctalia no pudo cambiar al modo $target_mode para $id"
+		fi
+		mode_changed=1
+	fi
 	if ! {
 		noctalia msg color-scheme-set "${appearance_sources[$id]}" "${appearance_palettes[$id]}" &&
 			noctalia msg wallpaper-set "$resolved_wallpaper" &&
@@ -361,29 +429,27 @@ apply_appearance() {
 			noctalia msg templates-apply &&
 			wait_for_templates "$id"
 	}; then
-		if [[ -n $previous_target ]]; then
-			replace_visible_link "$previous_target"
-		else
-			rm -f -- "$visible_link"
-		fi
-		noctalia msg color-scheme-set "$previous_source" "$previous_palette" >/dev/null 2>&1 || true
-		if [[ -f $previous_wallpaper ]]; then
-			noctalia msg wallpaper-set "$previous_wallpaper" >/dev/null 2>&1 || true
-		fi
-		noctalia msg templates-apply >/dev/null 2>&1 || true
+		rollback_noctalia "$previous_target" "$previous_source" "$previous_palette" \
+			"$previous_wallpaper" "$previous_mode" "$mode_changed"
 		fail "Noctalia no pudo aplicar la apariencia $id"
 	fi
+	if ((!keep_bar_style)) && [[ $target_bar_style != '-' ]]; then
+		if bar_style_bin=$(resolve_bar_style_bin); then
+			previous_bar_style=$("$bar_style_bin" current 2>/dev/null || true)
+			if ! "$bar_style_bin" apply "$target_bar_style" >/dev/null; then
+				rollback_noctalia "$previous_target" "$previous_source" "$previous_palette" \
+					"$previous_wallpaper" "$previous_mode" "$mode_changed"
+				fail "no se pudo aplicar el estilo de barra $target_bar_style para $id"
+			fi
+			bar_style_changed=1
+		fi
+	fi
 	if ! write_brave_theme_policy; then
-		if [[ -n $previous_target ]]; then
-			replace_visible_link "$previous_target"
-		else
-			rm -f -- "$visible_link"
+		if ((bar_style_changed)) && [[ -n $previous_bar_style ]]; then
+			"$bar_style_bin" apply "$previous_bar_style" >/dev/null 2>&1 || true
 		fi
-		noctalia msg color-scheme-set "$previous_source" "$previous_palette" >/dev/null 2>&1 || true
-		if [[ -f $previous_wallpaper ]]; then
-			noctalia msg wallpaper-set "$previous_wallpaper" >/dev/null 2>&1 || true
-		fi
-		noctalia msg templates-apply >/dev/null 2>&1 || true
+		rollback_noctalia "$previous_target" "$previous_source" "$previous_palette" \
+			"$previous_wallpaper" "$previous_mode" "$mode_changed"
 		fail "no se pudo sincronizar la apariencia $id con Brave"
 	fi
 	write_current_id "$id"
@@ -405,10 +471,26 @@ cycle_appearance() {
 }
 
 dry_run=0
-if [[ ${1:-} == --dry-run ]]; then
-	dry_run=1
-	shift
-fi
+keep_bar_style=0
+while (($# > 0)); do
+	case "$1" in
+	--dry-run)
+		dry_run=1
+		shift
+		;;
+	--keep-bar-style)
+		keep_bar_style=1
+		shift
+		;;
+	--)
+		shift
+		break
+		;;
+	*)
+		break
+		;;
+	esac
+done
 
 load_catalog
 [[ $apply_timeout =~ ^[1-9][0-9]*$ ]] || fail 'APPEARANCE_APPLY_TIMEOUT debe ser un entero positivo.' 2

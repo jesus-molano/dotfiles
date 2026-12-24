@@ -15,8 +15,13 @@ margin_ends = 6
 thickness = 34
 scale = 1.0
 background_opacity = 0.92
-concave_edge_corners = false
+concave_edge_corners = true
+contact_shadow = true
 radius = 12
+radius_top_left = 0
+radius_top_right = 0
+radius_bottom_left = 12
+radius_bottom_right = 12
 capsule = true
 capsule_thickness = 0.72
 capsule_radius = 9
@@ -35,6 +40,8 @@ members = [ "cpu", "cpu_temp", "gpu_usage", "gpu_temp", "ram" ]
 fill = "surface_container"
 padding = 5.0
 opacity = 0.82
+accordion = true
+accordion_direction = "end"
 enabled = true
 
 [widget.gpu_usage]
@@ -124,6 +131,14 @@ prefix = "appearance"
 glyph = "palette"
 global = false
 exec = "desktop-launcher run appearance {selection}"
+
+[shell.launcher.dmenu.entry.bar_style]
+command = "desktop-launcher list bar-style"
+label = "Bar style"
+prefix = "bar"
+glyph = "layout-navbar"
+global = false
+exec = "desktop-launcher run bar-style {selection}"
 
 [shell.launcher.dmenu.entry.keybindings]
 command = "desktop-launcher list keybindings"
@@ -227,6 +242,10 @@ session_placement = "floating"
 session_position = "center"
 transparency_mode = "soft"
 borders = true
+
+[shell.screen_corners]
+enabled = true
+size = 12
 
 [shell.screenshot]
 copy_to_clipboard = true
@@ -496,9 +515,9 @@ stat = "gpu_temp"
 
 [widget.clock]
 format = "{:%H:%M}"
-color = "on_primary"
-capsule_fill = "primary"
-capsule_padding = 12
+color = "on_surface"
+capsule_fill = "surface_container"
+capsule_padding = 10
 
 [widget.date]
 type = "clock"

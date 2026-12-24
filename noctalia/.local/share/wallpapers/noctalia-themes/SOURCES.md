@@ -102,3 +102,49 @@ Fuente: [dracula/wallpaper @ f2b8cc4](https://github.com/dracula/wallpaper/tree/
 | `tokyo-night/wallhaven-l8v3ey_2560x1440.png` | [Wallhaven l8v3ey](https://wallhaven.cc/w/l8v3ey) | 2560x1440. |
 | `tokyo-night/wallhaven-lyj56q_2560x1440.png` | [Wallhaven lyj56q](https://wallhaven.cc/w/lyj56q) | 2560x1440. |
 | `tokyo-night/wallhaven-ox2wkp_2560x1440.png` | [Wallhaven ox2wkp](https://wallhaven.cc/w/ox2wkp) | 2560x1440. |
+
+## Field Instrument
+
+Generados con `scripts/generate-theme-wallpapers.py` (Cairo + NumPy + Pillow,
+2560x1440 con micrograno para evitar banding) en paleta mate `#161614` con
+naranja señal `#ff4f00` y salvia `#6ba398`.
+
+| Archivo | Motivo | Transformación |
+| --- | --- | --- |
+| `field-instrument/01-chassis-grid.png` | Chasis mate anodizado con rejilla de altavoz Braun y línea de referencia naranja. | Procedural 2560x1440 PNG. |
+| `field-instrument/02-rotary-dial.png` | Dial codificador concéntrico con muescas fresadas y marca a las once. | Procedural 2560x1440 PNG. |
+| `field-instrument/03-frequency-plate.png` | Placas escalonadas con onda armónica amortiguada y cursor naranja. | Procedural 2560x1440 PNG. |
+
+## Meridian Islands
+
+Generados con `scripts/generate-theme-wallpapers.py` (2560x1440) en paleta
+óptica nocturna `#0d1015` con cian `#5ed3e6`, azul `#7ea4e8` y ámbar `#e6b450`.
+
+| Archivo | Motivo | Transformación |
+| --- | --- | --- |
+| `meridian-islands/01-orbital-horizon.png` | Horizonte orbital curvo con limbo cian y marcas telemétricas. | Procedural 2560x1440 PNG. |
+| `meridian-islands/02-radar-meridian.png` | Arcos meridianos elípticos, retícula de radar y baliza ámbar. | Procedural 2560x1440 PNG. |
+| `meridian-islands/03-glass-strata.png` | Planos arquitectónicos de vidrio ahumado con aristas especulares. | Procedural 2560x1440 PNG. |
+
+## Sumi Ink
+
+Generados con `scripts/generate-theme-wallpapers.py` (2560x1440) en tinta
+carbón `#141210` con sello bermellón `#df5a41`.
+
+| Archivo | Motivo | Transformación |
+| --- | --- | --- |
+| `sumi-ink/01-sumi-wash.png` | Relieves montañosos en aguada sumi-e con luna suave y sello hanko. | Procedural 2560x1440 PNG. |
+| `sumi-ink/02-enso-night.png` | Círculo enso caligráfico de pincel seco sobre fondo carbón. | Procedural 2560x1440 PNG. |
+| `sumi-ink/03-shoji-shadow.png` | Celosía shoji con luz rasante y filete bermellón. | Procedural 2560x1440 PNG. |
+
+## Washi Paper
+
+Generados con `scripts/generate-theme-wallpapers.py` (2560x1440) en papel
+algodón sin blanquear `#f4f0e8` (modo claro) con sello bermellón `#b93d25` e
+índigo `#335c6e`.
+
+| Archivo | Motivo | Transformación |
+| --- | --- | --- |
+| `washi-paper/01-washi-horizon.png` | Papel washi con fibras orgánicas, cordillera en neblina y sello hanko. | Procedural 2560x1440 PNG. |
+| `washi-paper/02-enso-paper.png` | Círculo enso en tinta carbón sobre papel washi claro. | Procedural 2560x1440 PNG. |
+| `washi-paper/03-indigo-folds.png` | Pliegues de papel arquitectónico con línea de corte índigo y bermellón. | Procedural 2560x1440 PNG. |
