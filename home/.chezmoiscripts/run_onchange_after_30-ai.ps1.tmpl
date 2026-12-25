@@ -5,13 +5,17 @@ if ($env:DOTFILES_SKIP_AI -eq '1') { exit 0 }
 $repoRoot = '{{ .chezmoi.workingTree | replace "'" "''" }}'
 $destDir = '{{ .chezmoi.destDir | replace "'" "''" }}'
 $setupScript = Join-Path $repoRoot 'scripts\ai-setup.ps1'
-$setupArgs = @('-Mode', 'apply', '-Clients', '{{ .ai_clients | replace "'" "''" }}', '-TargetHome', $destDir)
-if ([Environment]::UserInteractive -and -not [Console]::IsInputRedirected) {
-    $setupArgs += '-Interactive'
-} else {
-    $setupArgs += '-NonInteractive'
+$setupParams = @{
+    Mode       = 'apply'
+    Clients    = '{{ .ai_clients | replace "'" "''" }}'
+    TargetHome = $destDir
 }
-& $setupScript @setupArgs
+if ([Environment]::UserInteractive -and -not [Console]::IsInputRedirected) {
+    $setupParams.Interactive = $true
+} else {
+    $setupParams.NonInteractive = $true
+}
+& $setupScript @setupParams
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 if (-not (Get-Command engram -ErrorAction SilentlyContinue)) {
