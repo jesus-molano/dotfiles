@@ -33,7 +33,6 @@ Consulta la selección exacta sin modificar nada:
 
 ```bash
 just packages
-./install.sh --list-packages
 ```
 
 La selección de gaming es explícita y no depende del tipo de equipo.

@@ -14,14 +14,17 @@ run() {
 }
 
 mapfile -t shell_files < <(
-	# Only the first line identifies an executable script. Documentation may
-	# contain shell examples with their own shebangs.
+	# Only the first line identifies an executable script. Skip Go templates
+	# (.tmpl), which are rendered and shellchecked separately below.
 	git ls-files -z | python3 -c '
 import pathlib,re,sys
 for name in sys.stdin.buffer.read().split(b"\0"):
     if not name:
         continue
-    path=pathlib.Path(name.decode())
+    decoded = name.decode()
+    if decoded.endswith(".tmpl"):
+        continue
+    path=pathlib.Path(decoded)
     if not path.is_file():
         continue
     with path.open("rb") as source:
@@ -36,17 +39,35 @@ for name in sys.stdin.buffer.read().split(b"\0"):
 }
 run 'Sintaxis y contratos de todos los scripts Shell versionados' \
 	shellcheck -x "${shell_files[@]}"
+if command -v chezmoi >/dev/null 2>&1; then
+	tmp_rendered="$(mktemp -d)"
+	trap 'rm -rf -- "$tmp_rendered"' EXIT
+	rendered_scripts=()
+	for tmpl in home/.chezmoiscripts/*.sh.tmpl; do
+		[[ -f "$tmpl" ]] || continue
+		out="$tmp_rendered/$(basename -- "${tmpl%.tmpl}")"
+		chezmoi execute-template \
+			--source "$repo_root" \
+			--init \
+			--override-data '{"mode":"desktop","bundles":[],"gpu_nvidia":false,"ai_clients":"all","skip_packages":false,"skip_ai":false}' \
+			<"$tmpl" >"$out"
+		rendered_scripts+=("$out")
+	done
+	if ((${#rendered_scripts[@]})); then
+		run 'Sintaxis de hooks .chezmoiscripts renderizados' \
+			shellcheck -x "${rendered_scripts[@]}"
+	fi
+fi
 run 'Sintaxis Python' python3 -c \
 	'import ast,pathlib; [ast.parse(path.read_text(encoding="utf-8"), filename=str(path)) for path in pathlib.Path("scripts").rglob("*.py")]'
 run 'Sintaxis Fish' fish -n \
-	android/.config/fish/conf.d/android.fish \
-	fish/.config/fish/config.fish \
-	fish/.config/fish/conf.d/long-command-notify.fish \
-	fish/.config/fish/functions/*.fish
-run 'Configuración Zellij' env -u ZELLIJ_CONFIG_FILE ZELLIJ_CONFIG_DIR="$repo_root/zellij/.config/zellij" \
+	home/dot_config/fish/config.fish \
+	home/dot_config/fish/conf.d/*.fish \
+	home/dot_config/fish/functions/*.fish
+run 'Configuración Zellij' env -u ZELLIJ_CONFIG_FILE ZELLIJ_CONFIG_DIR="$repo_root/home/dot_config/zellij" \
 	zellij setup --check
-run 'Versioned skills and Codex agent catalog' just skills-check
-run 'Adaptadores Codex generados desde ai/' env PYTHONDONTWRITEBYTECODE=1 \
+run 'Versioned skills and rendered Codex agents' just skills-check
+run 'Adaptadores IA renderizados desde ai/' env PYTHONDONTWRITEBYTECODE=1 \
 	python3 scripts/render-ai.py --check
 run 'Pruebas Python' env PYTHONDONTWRITEBYTECODE=1 \
 	python3 -m unittest discover -s scripts/tests -p 'test_*.py'
@@ -65,9 +86,6 @@ for test in "${shell_tests[@]}"; do
 done
 
 run 'Whitespace Git' git diff --check
-# A shallow clone shows HEAD as a root commit (the whole tree) and a full clone
-# shows a merge as an empty combined diff. Compare HEAD with the empty tree so
-# the scope does not depend on the clone depth.
 run 'Whitespace del árbol Git en HEAD' \
 	git diff --check "$(git hash-object -t tree /dev/null)" HEAD
 printf '%s\n' 'CI reproducible completado.'

@@ -3,9 +3,9 @@
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
-readonly helper=${1:-"$repo_root/audio/.local/bin/cycle-audio-output"}
-readonly audio_config="$repo_root/audio/.config/noctalia/audio-actions.toml"
-readonly user_binds="$repo_root/hypr-common/.config/hypr/config/user-binds.lua"
+readonly helper=${1:-"$repo_root/home/dot_local/bin/executable_cycle-audio-output"}
+readonly audio_config="$repo_root/home/dot_config/noctalia/audio-actions.toml"
+readonly user_binds="$repo_root/home/dot_config/hypr/config/user-binds.lua"
 test_root=$(mktemp -d)
 trap 'rm -rf -- "$test_root"' EXIT
 

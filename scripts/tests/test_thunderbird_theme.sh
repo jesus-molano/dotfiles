@@ -2,14 +2,14 @@
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
-readonly host="$repo_root/hypr-common/.local/bin/thunderbird-project-atlas-theme-host"
-readonly setup="$repo_root/hypr-common/.local/bin/setup-thunderbird-project-atlas-theme"
-readonly extension_dir="$repo_root/hypr-common/.local/share/thunderbird-project-atlas-theme"
+readonly host="$repo_root/home/dot_local/bin/executable_thunderbird-project-atlas-theme-host"
+readonly setup="$repo_root/home/dot_local/bin/executable_setup-thunderbird-project-atlas-theme"
+readonly extension_dir="$repo_root/home/dot_local/share/thunderbird-project-atlas-theme"
 test_root=$(mktemp -d)
 trap 'rm -rf -- "$test_root"' EXIT
 
 mkdir -p "$test_root/config/noctalia/generated" "$test_root/home" "$test_root/state"
-cp "$repo_root/noctalia/.config/noctalia/palettes/ProjectAtlas.json" \
+cp "$repo_root/home/dot_config/noctalia/palettes/ProjectAtlas.json" \
 	"$test_root/config/noctalia/generated/active-palette.json"
 
 XDG_CONFIG_HOME="$test_root/config" "$host" --once >"$test_root/message.bin"

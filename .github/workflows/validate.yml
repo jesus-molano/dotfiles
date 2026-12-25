@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   windows_ai:
-    name: Native Windows AI copies
+    name: Native Windows AI copies (standalone + Chezmoi)
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
@@ -34,15 +34,36 @@ jobs:
         run: python -m unittest discover -s scripts/tests -p test_ai_guard.py
       - name: Skill catalog checks
         run: python -m unittest discover -s scripts/tests -p test_check_skills.py
-      - name: PowerShell deployment with spaces
+      - name: Standalone PowerShell deployment with spaces
         shell: pwsh
         run: |
           $target = Join-Path $env:RUNNER_TEMP 'AI User With Spaces'
           ./scripts/ai-setup.ps1 -Mode plan -TargetHome $target
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ./scripts/ai-setup.ps1 -Mode apply -TargetHome $target
+          ./scripts/ai-setup.ps1 -Mode apply -TargetHome $target -NonInteractive
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./scripts/ai-setup.ps1 -Mode check -TargetHome $target
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install Chezmoi on Windows
+        shell: pwsh
+        run: |
+          choco install chezmoi -y --no-progress
+          chezmoi --version
+      - name: Chezmoi AI-only deployment on Windows with spaces
+        shell: pwsh
+        run: |
+          $target = Join-Path $env:RUNNER_TEMP 'Chezmoi AI User'
+          $cfg = Join-Path $target '.config\chezmoi\chezmoi.toml'
+          $state = Join-Path $target '.local\state\chezmoi\chezmoistate.boltdb'
+          New-Item -ItemType Directory -Path $target, (Split-Path -Parent $cfg), (Split-Path -Parent $state) -Force | Out-Null
+          $env:HOME = $target
+          $env:USERPROFILE = $target
+          $env:DOTFILES_AI_CLIENTS = 'claude,antigravity'
+          chezmoi init --source "$env:GITHUB_WORKSPACE" --config $cfg --persistent-state $state --destination $target --apply --no-tty
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (Test-Path (Join-Path $target '.bashrc')) { throw 'Linux file .bashrc leaked into Windows target' }
+          if (Test-Path (Join-Path $target '.config\hypr')) { throw 'Linux dir .config/hypr leaked into Windows target' }
+          ./scripts/ai-setup.ps1 -Mode check -Clients claude,antigravity -TargetHome $target
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   reproducible:
@@ -62,7 +83,7 @@ jobs:
       - name: Install test dependencies
         run: >-
           pacman -S --noconfirm --needed
-          python stow just shellcheck fish zellij bat starship jq nodejs desktop-file-utils
+          python chezmoi gum just shellcheck fish zellij bat starship jq nodejs desktop-file-utils
 
       - name: Run as an unprivileged user
         shell: bash

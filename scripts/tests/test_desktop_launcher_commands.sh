@@ -3,7 +3,7 @@
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
-readonly launcher=${1:-"$repo_root/hypr-common/.local/bin/desktop-launcher"}
+readonly launcher=${1:-"$repo_root/home/dot_local/bin/executable_desktop-launcher"}
 test_root=$(mktemp -d)
 trap 'rm -rf -- "$test_root"' EXIT
 mkdir -p "$test_root/bin"
@@ -254,7 +254,7 @@ import tomllib
 
 root = Path(sys.argv[1])
 test_root = Path(sys.argv[2])
-with (root / "noctalia/.config/noctalia/config.toml").open("rb") as source:
+with (root / "home/dot_config/noctalia/config.toml").open("rb") as source:
     config = tomllib.load(source)
 
 entries = config["shell"]["launcher"]["dmenu"]["entry"]
@@ -289,8 +289,12 @@ sim_log.write_text("", encoding="utf-8")
 sim_cmd = entry["exec"].replace(
     "{selection}", shlex.quote("Windows and focus\tMovement, size, and layout")
 )
+launcher_link = test_root / "bin" / "desktop-launcher"
+if launcher_link.exists() or launcher_link.is_symlink():
+    launcher_link.unlink()
+launcher_link.symlink_to(root / "home/dot_local/bin/executable_desktop-launcher")
 env = os.environ.copy()
-env["PATH"] = f"{test_root / 'bin'}:{root / 'hypr-common/.local/bin'}:/usr/bin:/bin"
+env["PATH"] = f"{test_root / 'bin'}:/usr/bin:/bin"
 env["TEST_LOG"] = str(sim_log)
 subprocess.run(["/bin/sh", "-lc", sim_cmd], check=True, env=env)
 assert sim_log.read_text(encoding="utf-8").strip() == "noctalia\tmsg panel-open launcher /keys-windows"
@@ -302,7 +306,7 @@ for suffix in ("windows", "workspaces", "apps", "media", "system", "all"):
     assert child["exec"] == "true"
     assert child["glyph"] == "keyboard"
 
-helper = (root / "hypr-common/.local/bin/hypr-keybind-help").read_text(encoding="utf-8")
+helper = (root / "home/dot_local/bin/executable_hypr-keybind-help").read_text(encoding="utf-8")
 assert "panel-toggle launcher /keys" in helper
 PY
 

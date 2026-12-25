@@ -3,7 +3,7 @@
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
-readonly helper=${1:-"$repo_root/hypr-common/.local/bin/local-dictation"}
+readonly helper=${1:-"$repo_root/home/dot_local/bin/executable_local-dictation"}
 test_root=$(mktemp -d)
 zombie_holder_pid=''
 cleanup() {

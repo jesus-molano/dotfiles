@@ -11,72 +11,32 @@ gaming y un equipo de sobremesa puede omitirlo.
 
 ## Fuentes de verdad
 
-- `dotfiles.toml` declara base, bundles y condiciones por capacidad.
-- `dotfiles.toml` declara también versiones mínimas compatibles, nunca pins.
-- `scripts/dotfiles_host.py` detecta hechos de hardware y resuelve el plan.
-- `$XDG_CONFIG_HOME/dotfiles/host.toml` guarda elecciones locales con permisos
-  privados.
-- `$XDG_STATE_HOME/dotfiles/hardware/capabilities.json` y
-  `$XDG_STATE_HOME/dotfiles/generated/` contienen estado derivado y
-  reemplazable.
-- `packages.csv`, `flatpaks.csv` y `flatpak-remotes.csv` declaran paquetes y
-  procedencia.
+- `dotfiles.toml` declara base, bundles, capacidades y versiones mínimas compatibles (nunca pins).
+- `.chezmoiroot` apunta a `home/`, que contiene el árbol gestionado por Chezmoi.
+- `home/.chezmoi.toml.tmpl` resuelve los datos del equipo (`mode`, `bundles`, `gpu_nvidia`, `ai_clients`) mediante `scripts/dotfiles_host.py chezmoi-data`.
+- `home/.chezmoiignore` filtra scripts por SO, modo (`desktop` vs `ai-only`), bundles inactivos y capacidad `gpu-nvidia`.
+- `home/.chezmoiremove` retira activos históricos ya eliminados de `home/`.
+- `home/.chezmoiscripts/run_onchange_after_16-bundle-cleanup.sh.tmpl` retira archivos de bundles/capacidades desactivados (porque `.chezmoiignore` omite archivos antes de `.chezmoiremove`).
+- `scripts/dotfiles_host.py` detecta hardware de forma aislada y genera fragmentos locales de Hyprland, audio, QMD, Restic y Noctalia.
+- `$XDG_CONFIG_HOME/dotfiles/host.toml` guarda elecciones locales con permisos privados.
+- `$XDG_STATE_HOME/dotfiles/hardware/capabilities.json` y `$XDG_STATE_HOME/dotfiles/generated/` contienen estado derivado reemplazable.
+- `packages.csv`, `flatpaks.csv` y `flatpak-remotes.csv` declaran paquetes y procedencia.
 
-La detección no almacena ni exporta identidad sensible. Se ejecuta con HOME y
-directorios XDG temporales para que una consulta de hardware no genere cachés o
-estado en la sesión real. Un export de host se sanea antes de convertirse en
-candidato de configuración compartida.
+## Ciclo de vida Chezmoi (`home/.chezmoiscripts/`)
 
-El usuario y la ruta de `HOME` son dinámicos. Los módulos GNU Stow modelan
-`.config` dentro de ese HOME, por lo que el instalador exige
-`XDG_CONFIG_HOME=$HOME/.config` (o la variable sin definir). Un XDG de
-configuración distinto se rechaza antes de detectar, instalar o desplegar para
-no dividir la configuración entre dos raíces. `XDG_STATE_HOME` sí puede cambiar.
-
-Las versiones posteriores al mínimo permanecen admitidas. Antes de desplegar,
-Noctalia, Hyprland y Kanata validan la configuración real. Una versión inferior
-detiene el proceso antes de tocar HOME; la corrección es actualizar CachyOS de
-forma completa, no congelar, degradar ni actualizar paquetes aislados.
-
-Noctalia declara una transición explícita: `minimum = "5.0.0_beta.9"` aplica
-a builds beta y `stable_minimum = "5.0.0"` a releases estables. Es necesario
-porque `vercmp` ordena `5.0.0` por debajo de `5.0.0_beta.9`, aunque la release
-estable sea compatible. Un consumidor del plan debe leer ambos campos: si la
-versión contiene `_beta.`, compara contra `minimum`; en otro caso, contra
-`stable_minimum` cuando exista. `stable_minimum` es opcional, debe ser una
-versión Pacman válida y no se permiten campos desconocidos.
-
-Si falta cualquier paquete seleccionado, también uno de AUR, Shelly sincroniza
-y actualiza primero todo CachyOS. Así sus dependencias se instalan en una
-transacción coherente con Arch. Si no falta ningún paquete, aplicar dotfiles no
-provoca una actualización del sistema.
+1. `run_onchange_before_10-packages.sh.tmpl` (solo Linux `desktop`): si cambian los manifiestos o `bundles`, valida compatibilidad mínima (`vercmp`, incluyendo la transición `minimum` / `stable_minimum` de Noctalia), actualiza CachyOS completo con Shelly antes de instalar paquetes faltantes, permite reintentar o saltar un paquete AUR fallido en modo interactivo e instala Flatpaks de usuario.
+2. `run_before_15-host-generated.sh.tmpl` (solo Linux `desktop`): ejecuta `dotfiles_host.py detect` (si falta `capabilities.json`) y `resolve --write --install-staged`.
+3. Aplicación de archivos de `home/` con resolución interactiva nativa de Chezmoi.
+4. `run_onchange_after_16-bundle-cleanup.sh.tmpl` (solo Linux `desktop`): elimina rutas exactas de bundles desactivados.
+5. `run_onchange_after_20-mise.sh.tmpl` (solo Linux `desktop`): ejecuta `mise install --yes` cuando cambia `config.toml` (Node + Engram).
+6. `run_onchange_after_30-ai.sh.tmpl` / `.ps1.tmpl`: invoca `scripts/sync-ai.py` (o `scripts/ai-setup.ps1` en Windows) cuando cambian `ai/`, los scripts de sync o `ai-rules.local.md`.
+7. `run_after_40-reload.sh.tmpl` (solo Linux `desktop`): recarga systemd de usuario, reconcilia `audio-route-manager.service`, prepara el tema dinámico de Thunderbird si está instalado y recarga Hyprland si hay sesión activa.
 
 ## Resolución segura
 
-`dotf host detect` no modifica el sistema. `dotf host configure` confirma solo
-preferencias no deducibles: disposición física de pantallas, teclado, touchpad,
-bundles, ubicación/horario de Noctalia y formato del grabador. Conserva las
-secciones locales de audio, workspaces y dispositivos para que se confirmen
-por separado. La ubicación se guarda con permisos privados en `host.toml` y se
-renderiza en `$XDG_CONFIG_HOME/noctalia/zz-host-overrides.toml`; nunca forma
-parte de la configuración base ni de un export. El bundle `backup` exige un
-`backup.repository` local y tampoco lo incluye en exports. `dotf host refresh`
-compara un nuevo informe con las decisiones guardadas y no sobrescribe nada sin
-confirmación. `base` o `none` vacían los bundles de forma explícita. Si el
-asistente se ejecuta sin acceso a las pantallas de Hyprland, lo avisa y conserva
-el fallback automático.
+`dotf host detect` no modifica el sistema. `dotf host configure` usa `gum` (checkboxes, inputs con reintento y confirmaciones) o fallback de consola estándar para pantallas, teclado, touchpad, bundles, ubicación/horario de Noctalia y formato del grabador. Tras guardar `host.toml`, `dotf host configure` y `dotf host refresh` actualizan automáticamente `chezmoi.toml` con `chezmoi init --source`.
 
-Al resolver módulos, Hyprland da prioridad a los fragmentos generados, después
-al directorio desplegado, al fallback de `hypr-host` y finalmente a la base
-común. Sin configuración específica usa `preferred`, posición automática,
-escala `1`, VRR desactivado, teclado US y workspaces genéricos.
-
-El mapa de teclado común no depende del hardware detectado. Kanata conserva
-Caps como Escape al pulsar y Hyper al mantener. La composición conserva también
-Alt+H/J/K/L, Alt+Q/W/E/R/U/I/O/P y todos los bindings Hyper. Zellij permanece
-transparente hasta `Ctrl+G`, que evita capturar `Alt+Z` y `Alt+X` de Hyprland.
-Los fragmentos de host solo añaden adaptadores confirmados, como brillo, audio
-o dictado.
+Al resolver fragmentos de Hyprland, tienen prioridad los generados bajo `$XDG_STATE_HOME/dotfiles/generated/hypr`, después `$XDG_CONFIG_HOME/hypr`.
 
 ## Bundles
 
@@ -86,44 +46,11 @@ o dictado.
 | `gaming-launchers` | Heroic, Lutris, Faugus y ProtonPlus |
 | `gaming-tools` | Ludusavi, benchmark y wrappers |
 | `backup` | Restic, rclone y operaciones de copia voluntarias |
-| `local-ai` | Herramientas locales opcionales |
+| `local-ai` | Herramientas locales opcionales (dictado con Whisper) |
 | `productivity-extra` | Utilidades de productividad opcionales |
 
-La ausencia de un bundle es informativa. Si se selecciona y no funciona, el
-doctor lo trata como fallo.
+## Fronteras de seguridad
 
-## Rollback
-
-Antes de reemplazar enlaces, el instalador registra el plan, los módulos legacy,
-los archivos generados de Hyprland, audio y Noctalia, y el estado de servicios bajo
-`$XDG_STATE_HOME/dotfiles/migrations/`. Los conflictos ajenos se mueven a
-`$XDG_STATE_HOME/dotfiles/backups/`. Si falla Stow o una validación posterior,
-restaura todo desde el snapshot, incluso aunque el checkout ya no contenga los
-módulos legacy. No desinstala paquetes, Flatpaks, juegos, bibliotecas ni datos.
-Stow puede provocar una recarga automática de Hyprland durante el breve intervalo
-en que sustituye enlaces. Una instalación aplicada recarga y comprueba la sesión
-solo después de persistir el estado final; un rollback hace lo mismo después de
-persistir `rolled-back`.
-
-`dotf host rollback` previsualiza la última transacción. Solo
-`dotf host rollback --apply` modifica el sistema y se niega a sobrescribir un
-archivo generado que haya cambiado después del despliegue.
-
-La retirada de los módulos legacy requiere dos fases. El commit A conserva sus
-fuentes, se aplica desde el checkout canónico y se valida en vivo. El commit B
-puede borrarlas únicamente después de demostrar esa paridad; un host que no haya
-aplicado A no debe saltar directamente a B. La secuencia exacta está en
-[docs/RECOVERY.md](docs/RECOVERY.md#migración-desde-módulos-legacy).
-
-CHWD sigue siendo responsable de los controladores. La composición no toca
-arranque, initramfs, Btrfs, ZRAM, firmware, PWM ni `/etc`.
-
-Los módulos de `system-etc` usan otra transacción: primero simulan el destino,
-después crean un journal con preimágenes y revierten las copias parciales en
-orden inverso. No participan en `just apply` y siempre requieren confirmación
-separada.
-
-Los ajustes antiguos de Kitty y Kvantum no son módulos de la composición.
-Noctalia solo cubre la paleta de Kitty y los colores de qt5ct/qt6ct, por lo que
-sus preferencias se conservan como [referencias legacy](docs/reference/README.md)
-hasta que exista una migración con paridad comprobada.
+- `system-etc/` no participa en `chezmoi apply` ni en `dotf up`. Requiere `just check-system MODULO` y `just apply-system MODULO` con backup y confirmación explícita.
+- CHWD sigue siendo responsable de los controladores NVIDIA. La composición no toca arranque, initramfs, Btrfs, ZRAM, firmware, PWM ni `/etc`.
+- Nunca se usa el atributo `exact_` de Chezmoi sobre directorios compartidos con estado vivo de aplicaciones (`.config/noctalia`, `.config/fish`, `.config/nvim`, `.claude`, `.codex`, `.gemini`, `.local/bin`, etc.).

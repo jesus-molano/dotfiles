@@ -1,4 +1,4 @@
-# Gestión segura de dotfiles con GNU Stow.
+# Gestión de dotfiles con Chezmoi, dotf TUI y capa de IA cross-platform.
 
 dotfiles_dir := justfile_directory()
 system_packages := "sddm udev snapper systemd sysctl"
@@ -10,34 +10,41 @@ default:
 list:
     @python3 "{{ dotfiles_dir }}/scripts/dotfiles_host.py" --repo "{{ dotfiles_dir }}" show --safe-defaults
 
-# Simula la composición local contra un HOME temporal. No acepta perfiles.
+# Simula la composición local contra un HOME temporal con Chezmoi.
 check:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    "{{ dotfiles_dir }}/scripts/stow-lint.sh"
+    "{{ dotfiles_dir }}/scripts/chezmoi-lint.sh"
 
+# Actualización unificada: git pull + chezmoi apply + IA + salud rápida.
+up:
+    "{{ dotfiles_dir }}/home/dot_local/bin/executable_dotf" up
+
+# Aplica la configuración con Chezmoi (incluye scripts onchange).
 apply:
-    "{{ dotfiles_dir }}/install.sh"
+    chezmoi apply
 
-# Retira exactamente la última composición aplicada, no una detección actual.
-# También retira sus artefactos generados registrados; conserva paquetes y backups.
-remove:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    python3 "{{ dotfiles_dir }}/scripts/dotfiles_host.py" --repo "{{ dotfiles_dir }}" retire
-    printf '%s\n' 'Se retirarán solo los enlaces y generados del último plan aplicado.'
-    printf '%s\n' 'No se desinstalan paquetes ni se eliminan backups; dotf host rollback puede restaurar el estado anterior.'
-    printf 'Escribe RETIRAR: '
-    read -r confirmation
-    [[ "$confirmation" == RETIRAR ]] || { printf '%s\n' 'Cancelado sin cambios.'; exit 1; }
-    python3 "{{ dotfiles_dir }}/scripts/dotfiles_host.py" --repo "{{ dotfiles_dir }}" retire --apply
+# Alias de apply.
+install:
+    chezmoi apply
 
-# Muestra de solo lectura qué cambiaría en el host actual.
+# Muestra diferencias pendientes entre el repositorio y HOME sin escribir.
 status:
-    "{{ dotfiles_dir }}/install.sh" --check
+    @chezmoi diff || true
+    @python3 "{{ dotfiles_dir }}/scripts/sync-ai.py" plan
 
-# Diagnóstico de solo lectura de la composición local y del sistema anfitrión.
+# Alias de status.
+plan:
+    @just --justfile "{{ justfile() }}" status
+
+# Previsualiza la migración única desde GNU Stow hacia Chezmoi.
+migrate-from-stow:
+    "{{ dotfiles_dir }}/scripts/migrate-from-stow.sh" --check
+
+# Auditoría rápida del sistema vivo ya desplegado.
 doctor:
+    "{{ dotfiles_dir }}/scripts/doctor.sh" --live-only
+
+# Auditoría completa (configuración + contratos + estado vivo).
+doctor-full:
     "{{ dotfiles_dir }}/scripts/doctor.sh"
 
 # Valida la rama en un HOME temporal, sin depender del despliegue activo.
@@ -48,17 +55,13 @@ lint:
 ci:
     "{{ dotfiles_dir }}/scripts/ci-check.sh"
 
-# Simula el despliegue contra HOME sin escribir.
-plan:
-    @just --justfile "{{ justfile() }}" status
-
-# Audita solo el estado vivo del host ya desplegado.
+# Alias de doctor (compatibilidad).
 doctor-live:
     "{{ dotfiles_dir }}/scripts/doctor.sh" --live-only
 
-# Descarga de forma explícita el modelo local de dictado. No se ejecuta durante Stow.
+# Descarga de forma explícita el modelo local de dictado.
 dictation-setup model="base":
-    "{{ dotfiles_dir }}/hypr-common/.local/bin/local-dictation" setup {{ quote(model) }}
+    "{{ dotfiles_dir }}/home/dot_local/bin/executable_local-dictation" setup {{ quote(model) }}
 
 # AI clients (Claude Code, Codex and Antigravity) from the neutral source in ai/.
 # Preview the exact files and keys that ai-sync would change.
@@ -67,7 +70,7 @@ ai-plan:
 
 # Apply ai/ to all configured AI clients in one transaction with a private backup.
 ai-sync:
-    python3 "{{ dotfiles_dir }}/scripts/sync-ai.py" apply
+    python3 "{{ dotfiles_dir }}/scripts/sync-ai.py" apply --interactive
 
 # Verify the sandbox dependencies (Linux), the deployed state, generated files, skills and tests without writing.
 ai-check:
@@ -80,15 +83,15 @@ ai-check:
     python3 "{{ dotfiles_dir }}/scripts/check-skills.py" --installed-skills-root "$HOME/.gemini/config/skills"
     @if command -v claude >/dev/null; then claude plugin validate "{{ dotfiles_dir }}/ai/skills"; else echo 'claude not installed: skipped plugin validate'; fi
 
-# Measure skill routing with real runs (costs tokens; defaults: 1 run per case, $4 cap). --outcome compares with and without the skills ($4 cap).
+# Measure skill routing with real runs (costs tokens; defaults: 1 run per case, $4 cap).
 ai-eval *args:
     "{{ dotfiles_dir }}/scripts/ai-eval.sh" {{ args }}
 
-# Smoke-test skill routing on Antigravity / Gemini 4 via `agy -p` (uses your agy quota; pass --dry-run to preview).
+# Smoke-test skill routing on Antigravity / Gemini 4 via `agy -p`.
 ai-eval-antigravity *args:
     python3 "{{ dotfiles_dir }}/scripts/ai-eval-antigravity.py" {{ args }}
 
-# Static checks of the versioned skills and Codex agent files (also run by CI).
+# Static checks of the versioned skills and rendered Codex agent files.
 skills-check:
     python3 "{{ dotfiles_dir }}/scripts/check-skills.py" --required-agent reviewer-web --required-agent reviewer-standards
 
@@ -118,7 +121,7 @@ codexbar-build:
 
 # Comprueba el SDK Android local sin descargar herramientas ni aceptar licencias.
 android-check:
-    "{{ dotfiles_dir }}/android/.local/bin/android-sdk-check"
+    "{{ dotfiles_dir }}/home/dot_local/bin/executable_android-sdk-check"
 
 # Revisa los timers de usuario de backup sin activarlos.
 check-user-timers:
@@ -201,7 +204,6 @@ apply-system module:
 
     "{{ dotfiles_dir }}/scripts/system-etc-transaction.sh" --apply "$module"
 
-# No instala ni recarga otros módulos de /etc.
 # Activa únicamente el automount de backups después de aplicar system-etc.
 apply-backup-automount:
     #!/usr/bin/env bash
@@ -230,10 +232,6 @@ apply-backup-automount:
     /usr/bin/systemctl is-enabled --quiet mnt-backups.automount
     /usr/bin/systemctl is-active --quiet mnt-backups.automount
 
-# Ejecuta el instalador de la composición local.
-install:
-    "{{ dotfiles_dir }}/install.sh"
-
 # Lista, sin modificar nada, los paquetes seleccionados.
 packages:
-    @"{{ dotfiles_dir }}/install.sh" --list-packages
+    @"{{ dotfiles_dir }}/scripts/lib/install_package_ops.sh" --list --repo "{{ dotfiles_dir }}" --safe-defaults

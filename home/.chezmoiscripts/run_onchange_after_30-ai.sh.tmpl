@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# ai hash: {{ output "python3" (joinPath .chezmoi.workingTree "scripts/chezmoi-hash.py") "ai" "scripts/sync-ai.py" "scripts/ai_sources.py" "scripts/sync-codex-config.py" "--optional-file" (joinPath .chezmoi.homeDir ".config/dotfiles/ai-rules.local.md") | trim }}
+# clients: {{ .ai_clients }}
+set -euo pipefail
+
+if [[ "${DOTFILES_SKIP_AI:-0}" == 1 ]]; then
+	exit 0
+fi
+
+repo_root={{ .chezmoi.workingTree | quote }}
+mode_flag="--non-interactive"
+if [[ -t 0 && -t 1 ]]; then
+	mode_flag="--interactive"
+fi
+python3 "$repo_root/scripts/sync-ai.py" apply --clients {{ .ai_clients | quote }} "$mode_flag"

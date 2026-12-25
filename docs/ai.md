@@ -386,13 +386,11 @@ just ai-sync                   # apply with a private backup
 just ai-check                  # deployed state, generated files, skills, tests, claude plugin validate
 ```
 
-`just apply` manages the Stow composition; `ai-sync` manages all configured AI clients in
-its own transaction. Never run Stow against `ai/` or from a secondary worktree.
-When the `codex` module is selected, the Stow transaction also deploys the
-generated Codex role files through `scripts/manage-codex-agent-files.py`, so it
-can migrate agent links left by older deployments and roll them back with the
-rest of the transaction. `ai-sync` writes the same files and keeps the same
-ownership ledger, so the two never disagree.
+`chezmoi apply` (or `dotf up`) manages the desktop composition and invokes
+`sync-ai.py` via `.chezmoiscripts/run_onchange_after_30-ai.sh.tmpl`.
+`sync-ai.py` is the sole owner of `~/.codex/AGENTS.md`,
+`~/.codex/agents/*.toml`, hooks, settings, and skills on both Linux and
+Windows (the legacy `manage-codex-agent-files.py` split has been removed).
 
 The browser CLI is pinned to the vendored skill version:
 
@@ -419,53 +417,72 @@ checked 2026-10-01).
 
 ## Other Linux machines (AI layer only)
 
-`scripts/ai-setup.sh` deploys only the AI layer. It needs Git and Python 3.11
-or later, not Stow, Pacman or administrator rights:
+`bootstrap.sh` detects non-CachyOS Linux hosts automatically and installs only
+the AI layer (via Chezmoi when installed, or via `scripts/ai-setup.sh`). You can
+also run `scripts/ai-setup.sh` directly — it needs only Git and Python 3.11 or
+later, not Chezmoi, Stow, Pacman or administrator rights:
 
 ```bash
 git clone https://github.com/jesus-molano/dotfiles.git ~/.dotfiles
 ~/.dotfiles/scripts/ai-setup.sh        # plan: writes nothing
-~/.dotfiles/scripts/ai-setup.sh apply
+~/.dotfiles/scripts/ai-setup.sh apply  # interactive conflict resolution on TTY
 ~/.dotfiles/scripts/ai-setup.sh check
 ```
 
-Install the clients themselves with their official installers. Add
-`--clients claude` (or a comma-separated list) for fewer clients. Skills are
-links to the checkout, so keep the clone in place; `git pull` updates them, and
-`apply` updates the rest. macOS is not tested.
+Add `--update` to run `git pull --ff-only` before applying, `--non-interactive`
+for strict fail-closed behavior, or `--clients claude` (or a comma-separated
+list) for fewer clients. Skills are links to the checkout on Linux; `codex`
+`AGENTS.md` and `agents/*.toml` are managed directly as regular files by
+`sync-ai.py` (no Stow or `manage-codex-agent-files.py` split). macOS is not tested.
 
 ## Windows (work PC)
 
 Use the [official Claude Desktop installer](https://claude.com/download),
 native Windows, Git for Windows and Python 3.11 or later. Restart Desktop after
 changing PATH. Respect company policies; no Stow, WSL, administrator rights or
-symlinks are needed. Clone the dotfiles into a real local folder (no junction or
-redirected folder).
+symlinks are needed.
+
+**One-command bootstrap** (from a normal PowerShell or Windows Terminal, never
+from an MSIX app):
+
+```powershell
+irm https://raw.githubusercontent.com/jesus-molano/dotfiles/main/bootstrap.ps1 | iex
+```
+
+`bootstrap.ps1` offers:
+- **Chezmoi mode:** future updates in one command via `chezmoi update` (deploys
+  only the AI layer; Linux dotfiles and `.sh` scripts are ignored on Windows).
+- **Standalone mode (`-Standalone`):** zero extra binaries — only Git + Python
+  3.11+ via `scripts/ai-setup.ps1`.
+- Optional creation of `%USERPROFILE%\.config\dotfiles\ai-rules.local.md`.
+- Optional download and SHA-256 verified install of `engram.exe` into
+  `%USERPROFILE%\.local\bin\engram.exe` (`ai/runtime-sources.json`).
+
+**Standalone script usage:**
 
 ```powershell
 cd 'C:\Users\you\dotfiles'
 .\scripts\ai-setup.ps1 -Mode plan
-.\scripts\ai-setup.ps1 -Mode apply
+.\scripts\ai-setup.ps1 -Mode apply -Interactive
 .\scripts\ai-setup.ps1 -Mode check
+.\scripts\ai-setup.ps1 -InstallEngram
 ```
 
-The default deploys `claude,antigravity`; pass `-Clients all` to also keep an
-installed Codex, or `-Clients claude` / `-Clients antigravity` / `-Clients codex`
-for a single client.
-Each skill is copied and verified; a later local edit blocks its overwrite.
+Pass `-Update` to run `git pull --ff-only` before applying, `-NonInteractive`
+for strict fail-closed behavior (used in CI), or `-Clients all` to also keep an
+installed Codex (`claude,antigravity` is the default).
+Each skill is copied and verified; in `-Interactive` mode, conflicts prompt
+to adopt (when matching repo history), replace with backup, inspect a safe diff,
+keep local, or cancel instead of aborting blindly.
 Run `ai-setup.ps1` from a normal PowerShell or Windows Terminal, not from a tool
 launched by Claude Desktop or Codex: both are MSIX apps, and Windows redirects
 their writes under `AppData\Local` to a private per-app copy.
 
 If the ownership ledger is missing (lost state, a new machine that already has
-copies, or an earlier run from inside an MSIX app), the plan stops with
-"Conflict: foreign target" (older versions: "destino ajeno"). Run
-`.\scripts\ai-setup.ps1 -Mode plan -Adopt`: it adopts only
-destinations it can prove came from this repository (skill files matching a Git
-blob of `ai/` history, CRLF included; files carrying the generation header;
-role files with the role's frontmatter; historical hook versions) and prints an
-`adopt:` line for each. Anything else still stops the plan. Adoption needs the
-full Git history of the checkout, not a shallow clone.
+copies, or an earlier run from inside an MSIX app), `-Interactive` offers to
+adopt recognized destinations directly, or you can run
+`.\scripts\ai-setup.ps1 -Mode plan -Adopt`. Adoption needs the full Git history
+of the checkout, not a shallow clone.
 Hooks and the status line run with the absolute path of the Python that ran
 `ai-setup.ps1`; after moving or upgrading Python, run `-Mode apply` again.
 `cachyos-host-audit` and the Stop notification are Linux-only. In a new session
@@ -482,12 +499,11 @@ PR rules) in an optional overlay file outside Git:
   `AppData\Local`, so MSIX apps do not virtualize it)*
 
 When the file exists and is non-empty, `sync-ai.py` appends it to the generated
-`CLAUDE.md` and `AGENTS.md` files for all configured clients inside the same
-transaction. On Linux, Codex keeps `~/.codex/AGENTS.md` as the Stow link and
-receives the combined instructions in `~/.codex/AGENTS.override.md` (removed
-cleanly if the overlay file is deleted). `scripts/render-ai.py` never reads this
-file, so private rules cannot enter the versioned repository. `sync-ai.py`
-rejects symlinks, reparse points and non-regular files at that path.
+`CLAUDE.md` and `AGENTS.md` files for all configured clients (including Codex
+on both Linux and Windows) inside the same transaction. Removing the overlay
+file removes the appended block cleanly on the next sync. `scripts/render-ai.py`
+never reads this file, so private rules cannot enter the versioned repository.
+`sync-ai.py` rejects symlinks, reparse points and non-regular files at that path.
 
 ## MCP and permissions
 

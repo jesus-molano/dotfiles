@@ -13,7 +13,7 @@ from pathlib import Path
 import tomllib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ai_sources import EXPLICIT_SKILLS, IMPLICIT_SKILLS, USER_SKILLS  # noqa: E402
+from ai_sources import EXPLICIT_SKILLS, IMPLICIT_SKILLS, USER_SKILLS, roles as render_roles  # noqa: E402
 
 FRONTMATTER = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n", re.DOTALL)
 MARKDOWN_LINK = re.compile(r"!?\[[^]]*]\(([^)\s]+)(?:\s+[^)]*)?\)")
@@ -63,7 +63,10 @@ def parse_args() -> argparse.Namespace:
         "--skills-root", type=Path, default=root / "ai/skills"
     )
     parser.add_argument(
-        "--agents-root", type=Path, default=root / "codex/.codex/agents"
+        "--agents-root",
+        type=Path,
+        default=None,
+        help="directorio de agentes Codex TOML desplegados; si se omite, valida los roles renderizados desde ai/roles",
     )
     parser.add_argument(
         "--required-agent",
@@ -409,15 +412,30 @@ def main() -> int:
         check_catalog_budget(len(names), description_words)
     except ValueError as error:
         failures.append(f"catálogo: {error}")
-    agent_names: dict[str, Path] = {}
-    for agent in sorted(args.agents_root.glob("*.toml")):
-        try:
-            name = check_agent(agent)
-            if name in agent_names:
-                raise ValueError(f"name duplicado con {agent_names[name]}")
-            agent_names[name] = agent
-        except (OSError, ValueError, tomllib.TOMLDecodeError) as error:
-            failures.append(f"{agent}: TOML no válido: {error}")
+    agent_names: dict[str, str] = {}
+    if args.agents_root is not None:
+        for agent in sorted(args.agents_root.glob("*.toml")):
+            try:
+                name = check_agent(agent)
+                if name in agent_names:
+                    raise ValueError(f"name duplicado con {agent_names[name]}")
+                agent_names[name] = str(agent)
+            except (OSError, ValueError, tomllib.TOMLDecodeError) as error:
+                failures.append(f"{agent}: TOML no válido: {error}")
+    else:
+        import tempfile
+        with tempfile.TemporaryDirectory(prefix="check-skills-agents-") as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            for filename, content in render_roles("codex", "linux").items():
+                agent = tmp_path / filename
+                agent.write_text(content, encoding="utf-8")
+                try:
+                    name = check_agent(agent)
+                    if name in agent_names:
+                        raise ValueError(f"name duplicado con {agent_names[name]}")
+                    agent_names[name] = f"ai/roles/{filename}"
+                except (OSError, ValueError, tomllib.TOMLDecodeError) as error:
+                    failures.append(f"ai/roles/{filename}: TOML no válido: {error}")
     missing_agents = set(args.required_agent) - set(agent_names)
     if missing_agents:
         failures.append(

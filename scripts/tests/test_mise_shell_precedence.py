@@ -16,7 +16,7 @@ def assert_after(path: str, activation: str, path_changes: tuple[str, ...]) -> N
 
 
 assert_after(
-    "fish/.config/fish/config.fish",
+    "home/dot_config/fish/config.fish",
     "mise activate fish",
     (
         'fish_add_path -g "$PNPM_HOME"',
@@ -24,7 +24,7 @@ assert_after(
     ),
 )
 assert_after(
-    "shell/.bashrc",
+    "home/dot_bashrc",
     "mise activate bash",
     (
         'export PATH="$PNPM_HOME:$PATH"',
@@ -32,7 +32,7 @@ assert_after(
     ),
 )
 assert_after(
-    "shell/.zshrc",
+    "home/dot_zshrc",
     "mise activate zsh",
     (
         'export PATH="$PNPM_HOME:$PATH"',

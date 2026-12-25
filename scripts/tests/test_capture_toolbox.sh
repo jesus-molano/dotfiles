@@ -3,9 +3,9 @@
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
-qr=${1:-"$repo_root/hypr-common/.local/bin/capture-qr"}
-convert=${2:-"$repo_root/hypr-common/.local/bin/media-convert"}
-capsule=${3:-"$repo_root/hypr-common/.local/bin/bug-capsule"}
+qr=${1:-"$repo_root/home/dot_local/bin/executable_capture-qr"}
+convert=${2:-"$repo_root/home/dot_local/bin/executable_media-convert"}
+capsule=${3:-"$repo_root/home/dot_local/bin/executable_bug-capsule"}
 test_root=$(mktemp -d)
 cleanup() {
 	status=$?

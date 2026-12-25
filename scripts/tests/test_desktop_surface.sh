@@ -2,13 +2,13 @@
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
-fish_config="$repo_root/fish/.config/fish/config.fish"
-noctalia="$repo_root/noctalia/.config/noctalia/config.toml"
-productivity="$repo_root/productivity-extra/.config/noctalia/zz-productivity-extra.toml"
-common_binds="$repo_root/hypr-common/.config/hypr/config/user-binds.lua"
-timer_service="$repo_root/noctalia/.local/share/noctalia/plugins/timer/service.luau"
-timer_manifest="$repo_root/noctalia/.local/share/noctalia/plugins/timer/plugin.toml"
-dap_configs="$repo_root/nvim/.config/nvim/lua/plugins/dap-configs.lua"
+fish_config="$repo_root/home/dot_config/fish/config.fish"
+noctalia="$repo_root/home/dot_config/noctalia/config.toml"
+productivity="$repo_root/home/dot_config/noctalia/zz-productivity-extra.toml"
+common_binds="$repo_root/home/dot_config/hypr/config/user-binds.lua"
+timer_service="$repo_root/home/dot_local/share/noctalia/plugins/timer/service.luau"
+timer_manifest="$repo_root/home/dot_local/share/noctalia/plugins/timer/plugin.toml"
+dap_configs="$repo_root/home/dot_config/nvim/lua/plugins/dap-configs.lua"
 sddm_theme="$repo_root/system-etc/sddm/themes/project-atlas/theme.conf"
 sddm_qml="$repo_root/system-etc/sddm/themes/project-atlas/Main.qml"
 sddm_metadata="$repo_root/system-etc/sddm/themes/project-atlas/metadata.desktop"
@@ -143,7 +143,7 @@ if command -v noctalia >/dev/null 2>&1; then
 			XDG_STATE_HOME="$test_root/state" XDG_DATA_HOME="$test_root/data" \
 			XDG_CACHE_HOME="$test_root/cache" noctalia config export merged
 	)
-	noctalia plugins lint "$repo_root/noctalia/.local/share/noctalia/plugins/ai-hub" >/dev/null
+	noctalia plugins lint "$repo_root/home/dot_local/share/noctalia/plugins/ai-hub" >/dev/null
 	python3 -c '
 import sys, tomllib
 config = tomllib.loads(sys.stdin.read())
@@ -208,7 +208,7 @@ grep -Fq 'plugin_api = 20' "$timer_manifest"
 grep -Fq 'name = "Vite: dev server (Brave)"' "$dap_configs"
 grep -Fq 'runtimeExecutable = brave ~= "" and brave or "/usr/bin/brave"' "$dap_configs"
 
-[[ ! -e "$repo_root/hypr-common/.local/bin/dev-pulse-status" ]]
-[[ ! -e "$repo_root/noctalia/.local/share/noctalia/plugins/dev-pulse/plugin.toml" ]]
+[[ ! -e "$repo_root/home/dot_local/bin/executable_dev-pulse-status" ]]
+[[ ! -e "$repo_root/home/dot_local/share/noctalia/plugins/dev-pulse/plugin.toml" ]]
 
 printf '%s\n' 'PASS: barra útil, sesión coherente, login neutral y paneles T/A/[ ]/R estables'

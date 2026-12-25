@@ -2,9 +2,9 @@
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
-readonly launcher=${1:-"$repo_root/hypr-common/.local/bin/desktop-launcher"}
-readonly stremio=${2:-"$repo_root/hypr-common/.local/bin/hypr-stremio"}
-readonly youtube_music=${3:-"$repo_root/hypr-common/.local/bin/hypr-youtube-music"}
+readonly launcher=${1:-"$repo_root/home/dot_local/bin/executable_desktop-launcher"}
+readonly stremio=${2:-"$repo_root/home/dot_local/bin/executable_hypr-stremio"}
+readonly youtube_music=${3:-"$repo_root/home/dot_local/bin/executable_hypr-youtube-music"}
 test_root=$(mktemp -d)
 trap 'rm -rf -- "$test_root"' EXIT
 mkdir -p "$test_root/bin"

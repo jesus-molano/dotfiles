@@ -3,9 +3,9 @@
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
-readonly project_session=${1:-"$repo_root/hypr-common/.local/bin/project-session"}
-readonly project_task="$repo_root/hypr-common/.local/bin/project-task"
-readonly project_preview="$repo_root/hypr-common/.local/bin/project-preview"
+readonly project_session=${1:-"$repo_root/home/dot_local/bin/executable_project-session"}
+readonly project_task="$repo_root/home/dot_local/bin/executable_project-task"
+readonly project_preview="$repo_root/home/dot_local/bin/executable_project-preview"
 test_root=$(mktemp -d)
 trap 'rm -rf -- "$test_root"' EXIT
 

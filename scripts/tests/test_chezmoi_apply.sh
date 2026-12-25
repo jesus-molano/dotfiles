@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# Hermetic tests for Chezmoi init/apply across desktop bundles, gpu-nvidia, removal, and ai-only mode.
+set -euo pipefail
+
+repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+command -v chezmoi >/dev/null 2>&1 || {
+	printf 'FAIL: chezmoi no está instalado.\n' >&2
+	exit 1
+}
+
+work="$(mktemp -d)"
+trap 'rm -rf -- "$work"' EXIT
+
+run_chezmoi_case() {
+	local name=$1 mode=$2 host_toml=$3 caps_json=$4
+	local case_dir="$work/$name"
+	mkdir -p "$case_dir/home" "$case_dir/config/chezmoi" "$case_dir/config/dotfiles" "$case_dir/state/dotfiles" "$case_dir/cache" "$case_dir/data" "$case_dir/runtime"
+	chmod 700 "$case_dir/runtime"
+	if [[ -n "$host_toml" ]]; then
+		printf '%s\n' "$host_toml" >"$case_dir/config/dotfiles/host.toml"
+	fi
+	printf '%s\n' "$caps_json" >"$case_dir/caps.json"
+	local -a env_vars=(
+		HOME="$case_dir/home"
+		XDG_CONFIG_HOME="$case_dir/config"
+		XDG_STATE_HOME="$case_dir/state"
+		XDG_CACHE_HOME="$case_dir/cache"
+		XDG_DATA_HOME="$case_dir/data"
+		XDG_RUNTIME_DIR="$case_dir/runtime"
+		DOTFILES_MODE="$mode"
+		DOTFILES_SKIP_PACKAGES=1
+		DOTFILES_SKIP_AI=1
+		DOTFILES_SKIP_RELOAD=1
+		DOTFILES_SAFE_DEFAULTS=1
+		DOTFILES_CAPABILITIES_JSON="$case_dir/caps.json"
+	)
+	if [[ -n "$host_toml" ]]; then
+		env_vars+=(DOTFILES_HOST_CONFIG="$case_dir/config/dotfiles/host.toml")
+	fi
+	env "${env_vars[@]}" chezmoi init \
+		--source "$repo_root" \
+		--config "$case_dir/config/chezmoi/chezmoi.toml" \
+		--persistent-state "$case_dir/state/chezmoi/chezmoistate.boltdb" \
+		--destination "$case_dir/home" \
+		--apply --no-tty
+}
+
+# 1. Base desktop (no optional bundles, no nvidia)
+run_chezmoi_case base desktop '' '{"schema":1,"gpu_vendors":["amd"],"monitors":[],"backlights":[],"inputs":[]}'
+[[ -f "$work/base/home/.config/hypr/hyprland.lua" ]]
+[[ -x "$work/base/home/.local/bin/dotf" ]]
+[[ ! -e "$work/base/home/.config/hypr/config/gaming.lua" ]]
+# One-shot skip flags must never be persisted into chezmoi.toml.
+if grep -q 'skip_packages' "$work/base/config/chezmoi/chezmoi.toml"; then exit 1; fi
+if grep -q 'skip_ai' "$work/base/config/chezmoi/chezmoi.toml"; then exit 1; fi
+[[ ! -e "$work/base/home/.local/bin/game-run" ]]
+[[ ! -e "$work/base/home/.config/fish/functions/dgpu.fish" ]]
+[[ ! -e "$work/base/home/.config/restic/dotfiles.paths" ]]
+[[ ! -e "$work/base/home/.config/noctalia/zz-productivity-extra.toml" ]]
+
+# 2. Desktop with gaming-core, backup, productivity-extra, and nvidia
+run_chezmoi_case full desktop \
+	'schema = 1
+bundles = ["gaming-core", "backup", "productivity-extra"]
+
+[backup]
+repository = "/tmp/restic-test"
+' \
+	'{"schema":1,"gpu_vendors":["nvidia"],"monitors":[],"backlights":[],"inputs":[]}'
+[[ -f "$work/full/home/.config/hypr/config/gaming.lua" ]]
+[[ -x "$work/full/home/.local/bin/game-run" ]]
+[[ -f "$work/full/home/.config/fish/functions/dgpu.fish" ]]
+[[ -f "$work/full/home/.config/restic/dotfiles.paths" ]]
+[[ -f "$work/full/home/.config/noctalia/zz-productivity-extra.toml" ]]
+[[ -f "$work/full/config/restic/repository" ]]
+[[ -f "$work/full/config/qmd/index.yml" ]]
+
+# 3. Deselecting gaming-core removes its managed files via .chezmoiremove.tmpl
+printf '%s\n' 'schema = 1' 'bundles = ["backup"]' '' '[backup]' 'repository = "/tmp/restic-test"' >"$work/full/config/dotfiles/host.toml"
+env \
+	HOME="$work/full/home" \
+	XDG_CONFIG_HOME="$work/full/config" \
+	XDG_STATE_HOME="$work/full/state" \
+	XDG_CACHE_HOME="$work/full/cache" \
+	XDG_DATA_HOME="$work/full/data" \
+	XDG_RUNTIME_DIR="$work/full/runtime" \
+	DOTFILES_MODE=desktop \
+	DOTFILES_SKIP_PACKAGES=1 \
+	DOTFILES_SKIP_AI=1 \
+	DOTFILES_SKIP_RELOAD=1 \
+	DOTFILES_SAFE_DEFAULTS=1 \
+	DOTFILES_HOST_CONFIG="$work/full/config/dotfiles/host.toml" \
+	DOTFILES_CAPABILITIES_JSON="$work/full/caps.json" \
+	chezmoi init \
+		--source "$repo_root" \
+		--config "$work/full/config/chezmoi/chezmoi.toml" \
+		--persistent-state "$work/full/state/chezmoi/chezmoistate.boltdb" \
+		--destination "$work/full/home" \
+		--apply --no-tty --force
+[[ ! -e "$work/full/home/.config/hypr/config/gaming.lua" ]]
+[[ ! -e "$work/full/home/.local/bin/game-run" ]]
+[[ ! -e "$work/full/config/qmd/index.yml" ]]
+[[ -f "$work/full/home/.config/restic/dotfiles.paths" ]]
+
+# 4. Linux ai-only mode deploys zero desktop files
+run_chezmoi_case ai_only ai-only '' '{"schema":1,"gpu_vendors":[],"monitors":[],"backlights":[],"inputs":[]}'
+[[ ! -e "$work/ai_only/home/.bashrc" ]]
+[[ ! -e "$work/ai_only/home/.config/hypr/hyprland.lua" ]]
+[[ ! -e "$work/ai_only/home/.local/bin/dotf" ]]
+
+# 5. Full hermetic lint (including Hyprland/Noctalia/Kanata validators when installed)
+DOTFILES_CAPABILITIES_JSON="$work/base/caps.json" "$repo_root/scripts/chezmoi-lint.sh"
+
+printf '%s\n' 'PASS: Chezmoi apply hermético (base, bundles, remove, ai-only, lint)'

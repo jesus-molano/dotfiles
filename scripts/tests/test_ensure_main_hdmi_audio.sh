@@ -3,7 +3,7 @@
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
-readonly helper=${1:-"$repo_root/audio/.local/bin/ensure-configured-audio"}
+readonly helper=${1:-"$repo_root/home/dot_local/bin/executable_ensure-configured-audio"}
 test_root=$(mktemp -d)
 trap 'rm -rf -- "$test_root"' EXIT
 

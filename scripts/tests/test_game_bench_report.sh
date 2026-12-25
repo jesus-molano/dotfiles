@@ -3,7 +3,7 @@
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
-readonly report=${1:-"$repo_root/gaming-tools/.local/bin/game-bench-report"}
+readonly report=${1:-"$repo_root/home/dot_local/bin/executable_game-bench-report"}
 test_root=$(mktemp -d)
 cleanup() { rm -rf -- "$test_root"; }
 trap cleanup EXIT

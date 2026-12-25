@@ -3,8 +3,8 @@ set -euo pipefail
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 units=(
-	"$repo_root"/backup/.config/systemd/user/*.service
-	"$repo_root"/backup/.config/systemd/user/*.timer
+	"$repo_root"/home/dot_config/systemd/user/restic-*.service
+	"$repo_root"/home/dot_config/systemd/user/restic-*.timer
 )
 
 output=''

@@ -1,0 +1,300 @@
+#!/usr/bin/env bash
+# Unified CLI and interactive TUI (with gum) for Chezmoi-managed dotfiles.
+set -euo pipefail
+
+config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
+registry="$config_home/dotfiles/repo"
+
+resolve_repo() {
+	local candidate=""
+	if [[ -r "$registry" ]]; then
+		IFS= read -r candidate <"$registry" || true
+	fi
+	if [[ "$candidate" == /* && -f "$candidate/justfile" ]]; then
+		printf '%s\n' "$candidate"
+		return 0
+	fi
+	if command -v chezmoi >/dev/null 2>&1; then
+		candidate="$(chezmoi source-path 2>/dev/null || true)"
+		if [[ "$candidate" == /* && -f "$candidate/justfile" ]]; then
+			printf '%s\n' "$candidate"
+			return 0
+		fi
+	fi
+	if [[ -f "$HOME/.dotfiles/justfile" ]]; then
+		printf '%s\n' "$HOME/.dotfiles"
+		return 0
+	fi
+	return 1
+}
+
+DOTFILES_DIR="$(resolve_repo || true)"
+if [[ -z "$DOTFILES_DIR" ]]; then
+	printf 'No se encontró el checkout de dotfiles (esperado en %s o ~/.dotfiles).\n' "$registry" >&2
+	exit 1
+fi
+
+HOST_CLI="$DOTFILES_DIR/scripts/dotfiles_host.py"
+JUSTFILE="$DOTFILES_DIR/justfile"
+
+has_gum() {
+	command -v gum >/dev/null 2>&1 && [[ -t 0 && -t 1 ]]
+}
+
+usage() {
+	cat <<'EOF'
+Uso: dotf [comando]
+
+Sin argumentos en una terminal interactiva abre la TUI guiada.
+
+Comandos:
+  up, update         Pull seguro + chezmoi apply + IA + salud rápida
+  apply, a           Aplica cambios con Chezmoi
+  diff, status       Muestra cambios pendientes (Chezmoi + IA)
+  check, c           Simulación hermética completa (just check)
+  doctor             Auditoría rápida del sistema vivo
+  packages           Lista paquetes nativos, AUR y Flatpak del plan
+  host <subcmd>      detect | configure | show | refresh | export
+  ai <subcmd>        plan | sync | check | rules
+  system             Submenú de extras (/etc, timers Restic, dictado Whisper)
+  edit, e            Abre el checkout canónico en $EDITOR
+EOF
+}
+
+ensure_clean_git_for_update() {
+	[[ -d "$DOTFILES_DIR/.git" ]] || return 0
+	if [[ -z "$(git -C "$DOTFILES_DIR" status --porcelain)" ]]; then
+		return 0
+	fi
+	if [[ -t 0 && -t 1 ]]; then
+		local action=""
+		if has_gum; then
+			action="$(gum choose --header "Hay cambios locales sin commitear en $DOTFILES_DIR:" \
+				"Guardar en stash y actualizar" "Ver git status/diff" "Cancelar")" || action="Cancelar"
+		else
+			printf 'Hay cambios locales en %s.\n  [s] Guardar en stash y actualizar\n  [d] Ver status\n  [c] Cancelar\nOpción [c]: ' "$DOTFILES_DIR"
+			read -r action || action='c'
+			case "${action,,}" in
+			s) action="Guardar en stash y actualizar" ;;
+			d) action="Ver git status/diff" ;;
+			*) action="Cancelar" ;;
+			esac
+		fi
+		case "$action" in
+		"Guardar en stash y actualizar")
+			git -C "$DOTFILES_DIR" stash push -u -m "dotf-up-$(date +%Y%m%d-%H%M%S)"
+			;;
+		"Ver git status/diff")
+			git -C "$DOTFILES_DIR" status --short --branch
+			git -C "$DOTFILES_DIR" diff --stat
+			return 1
+			;;
+		*)
+			printf 'Actualización cancelada.\n'
+			return 1
+			;;
+		esac
+	else
+		printf 'ERROR: %s tiene cambios locales sin commitear.\n' "$DOTFILES_DIR" >&2
+		return 1
+	fi
+}
+
+cmd_up() {
+	command -v chezmoi >/dev/null 2>&1 || { printf 'Falta chezmoi.\n' >&2; exit 1; }
+	if [[ -d "$DOTFILES_DIR/.git" ]]; then
+		local branch
+		branch="$(git -C "$DOTFILES_DIR" branch --show-current)"
+		if [[ "$branch" != main ]]; then
+			printf 'ERROR: dotf up solo despliega desde main (rama actual: %s).\n' "${branch:-detached}" >&2
+			exit 1
+		fi
+	fi
+	ensure_clean_git_for_update || exit 1
+	git -C "$DOTFILES_DIR" fetch --prune origin
+	git -C "$DOTFILES_DIR" pull --ff-only
+	chezmoi apply
+	printf '\n'
+	"$DOTFILES_DIR/scripts/doctor.sh" --live-only || true
+}
+
+cmd_ai() {
+	local sub=${1:-}
+	if [[ -z "$sub" ]] && has_gum; then
+		sub="$(gum choose --header "Capa de IA:" "plan" "sync" "check" "rules")" || return 0
+	fi
+	case "$sub" in
+	plan) python3 "$DOTFILES_DIR/scripts/sync-ai.py" plan ;;
+	sync | apply)
+		if [[ -t 0 && -t 1 ]]; then
+			python3 "$DOTFILES_DIR/scripts/sync-ai.py" apply --interactive
+		else
+			python3 "$DOTFILES_DIR/scripts/sync-ai.py" apply --non-interactive
+		fi
+		;;
+	check) just --justfile "$JUSTFILE" ai-check ;;
+	rules)
+		local rules_file="$config_home/dotfiles/ai-rules.local.md"
+		mkdir -p "$(dirname "$rules_file")"
+		[[ -f "$rules_file" ]] || printf '# Reglas locales de este equipo (fuera de Git)\n' >"$rules_file"
+		"${EDITOR:-micro}" "$rules_file"
+		;;
+	*)
+		printf 'Uso: dotf ai {plan|sync|check|rules}\n' >&2
+		exit 2
+		;;
+	esac
+}
+
+cmd_system() {
+	if ! has_gum; then
+		printf 'Extras del sistema disponibles via just:\n'
+		printf '  just check-system <sddm|udev|snapper|systemd|sysctl>\n'
+		printf '  just apply-system <modulo>\n'
+		printf '  just check-user-timers | just apply-user-timers\n'
+		printf '  just check-maintenance | just apply-maintenance\n'
+		printf '  just dictation-setup\n'
+		return 0
+	fi
+	local choice
+	choice="$(gum choose --header "Extras del sistema (con confirmación explícita):" \
+		"check-system (sddm/udev/snapper/systemd/sysctl)" \
+		"apply-system (sddm/udev/snapper/systemd/sysctl)" \
+		"timers Restic (check / apply)" \
+		"mantenimiento Btrfs/SMART (check / apply)" \
+		"dictado local Whisper (setup)" \
+		"volver")" || return 0
+	case "$choice" in
+	"check-system"*)
+		local mod
+		mod="$(gum choose sddm udev snapper systemd sysctl)" || return 0
+		just --justfile "$JUSTFILE" check-system "$mod"
+		;;
+	"apply-system"*)
+		local mod
+		mod="$(gum choose sddm udev snapper systemd sysctl)" || return 0
+		just --justfile "$JUSTFILE" apply-system "$mod"
+		;;
+	"timers Restic"*)
+		just --justfile "$JUSTFILE" check-user-timers
+		if gum confirm "¿Activar timers Restic ahora?"; then
+			just --justfile "$JUSTFILE" apply-user-timers
+		fi
+		;;
+	"mantenimiento Btrfs/SMART"*)
+		just --justfile "$JUSTFILE" check-maintenance
+		if gum confirm "¿Activar mantenimiento Btrfs/SMART ahora?"; then
+			just --justfile "$JUSTFILE" apply-maintenance
+		fi
+		;;
+	"dictado local Whisper"*)
+		just --justfile "$JUSTFILE" dictation-setup
+		;;
+	esac
+}
+
+cmd_host() {
+	local sub=${1:-}
+	python3 "$HOST_CLI" --repo "$DOTFILES_DIR" "$@"
+	if [[ "$sub" == configure || "$sub" == refresh ]] && command -v chezmoi >/dev/null 2>&1; then
+		chezmoi init --source "$DOTFILES_DIR"
+	fi
+}
+
+cmd_tui() {
+	if ! has_gum; then
+		usage
+		return 0
+	fi
+	local choice
+	choice="$(gum choose --header "Dotfiles ($DOTFILES_DIR)" \
+		"Actualizar todo (pull + paquetes + dotfiles + IA)" \
+		"Configurar este equipo (bundles, teclado, monitores, Noctalia)" \
+		"Ver cambios pendientes (diff + IA)" \
+		"Estado y salud rápida (doctor)" \
+		"Gestionar IA (sync, reglas locales)" \
+		"Extras del sistema (/etc, Restic, Whisper)" \
+		"Abrir checkout en editor" \
+		"Salir")" || return 0
+	case "$choice" in
+	"Actualizar todo"*) cmd_up ;;
+	"Configurar este equipo"*)
+		cmd_host configure
+		if gum confirm "¿Aplicar la nueva configuración ahora?"; then
+			chezmoi apply
+		fi
+		;;
+	"Ver cambios pendientes"*)
+		chezmoi diff || true
+		python3 "$DOTFILES_DIR/scripts/sync-ai.py" plan || true
+		;;
+	"Estado y salud rápida"*) "$DOTFILES_DIR/scripts/doctor.sh" --live-only ;;
+	"Gestionar IA"*) cmd_ai ;;
+	"Extras del sistema"*) cmd_system ;;
+	"Abrir checkout en editor"*)
+		cd "$DOTFILES_DIR"
+		exec "${EDITOR:-micro}" .
+		;;
+	esac
+}
+
+if (($# == 0)); then
+	cmd_tui
+	exit 0
+fi
+
+case "$1" in
+up | update)
+	shift
+	cmd_up "$@"
+	;;
+apply | a)
+	shift
+	chezmoi apply "$@"
+	;;
+diff | status)
+	shift
+	chezmoi diff "$@" || true
+	python3 "$DOTFILES_DIR/scripts/sync-ai.py" plan || true
+	;;
+check | c)
+	shift
+	just --justfile "$JUSTFILE" check "$@"
+	;;
+doctor)
+	shift
+	"$DOTFILES_DIR/scripts/doctor.sh" --live-only "$@"
+	;;
+packages)
+	shift
+	just --justfile "$JUSTFILE" packages "$@"
+	;;
+host)
+	shift
+	cmd_host "$@"
+	;;
+ai)
+	shift
+	cmd_ai "$@"
+	;;
+system)
+	shift
+	cmd_system "$@"
+	;;
+edit | e)
+	cd "$DOTFILES_DIR"
+	exec "${EDITOR:-micro}" .
+	;;
+list | l)
+	shift
+	just --justfile "$JUSTFILE" list "$@"
+	;;
+-h | --help | help)
+	usage
+	;;
+*)
+	printf 'Comando desconocido: %s\n\n' "$1" >&2
+	usage >&2
+	exit 2
+	;;
+esac

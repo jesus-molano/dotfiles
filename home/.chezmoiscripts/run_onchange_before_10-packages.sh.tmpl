@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# packages.csv hash: {{ output "python3" (joinPath .chezmoi.workingTree "scripts/chezmoi-hash.py") "packages.csv" "flatpaks.csv" "flatpak-remotes.csv" "dotfiles.toml" | trim }}
+# bundles: {{ .bundles | toJson }}
+set -euo pipefail
+
+if [[ "${DOTFILES_SKIP_PACKAGES:-0}" == 1 ]]; then
+	exit 0
+fi
+
+repo_root={{ .chezmoi.workingTree | quote }}
+args=(--apply --repo "$repo_root")
+if [[ ! -f "${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/host.toml" ]]; then
+	args+=(--safe-defaults)
+fi
+exec bash "$repo_root/scripts/lib/install_package_ops.sh" "${args[@]}"

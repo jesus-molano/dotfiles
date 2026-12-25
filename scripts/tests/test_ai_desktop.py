@@ -7,9 +7,9 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-PROVIDER = ROOT / 'shell/.local/bin/ai-provider'
-APP = ROOT / 'hypr-common/.local/bin/hypr-ai'
-HUB_STATUS = ROOT / 'hypr-common/.local/bin/ai-hub-status'
+PROVIDER = ROOT / 'home/dot_local/bin/executable_ai-provider'
+APP = ROOT / 'home/dot_local/bin/executable_hypr-ai'
+HUB_STATUS = ROOT / 'home/dot_local/bin/executable_ai-hub-status'
 
 
 @unittest.skipIf(os.name == 'nt', 'Hyprland Linux adapter')

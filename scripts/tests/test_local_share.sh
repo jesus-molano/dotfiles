@@ -2,8 +2,8 @@
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
-readonly share=${1:-"$repo_root/hypr-common/.local/bin/local-share"}
-readonly launcher=${2:-"$repo_root/hypr-common/.local/bin/desktop-launcher"}
+readonly share=${1:-"$repo_root/home/dot_local/bin/executable_local-share"}
+readonly launcher=${2:-"$repo_root/home/dot_local/bin/executable_desktop-launcher"}
 test_root=$(mktemp -d)
 trap 'rm -rf -- "$test_root"' EXIT
 mkdir -p "$test_root/bin" "$test_root/runtime"
@@ -89,14 +89,14 @@ import sys
 import tomllib
 
 root = Path(sys.argv[1])
-with (root / "noctalia/.config/noctalia/config.toml").open("rb") as source:
+with (root / "home/dot_config/noctalia/config.toml").open("rb") as source:
     entry = tomllib.load(source)["shell"]["launcher"]["dmenu"]["entry"]["share"]
 assert entry["prefix"] == "share"
 assert entry["label"] == "Share"
 assert entry["glyph"] == "share-2"
 assert entry["exec"] == "desktop-launcher run share {selection}"
 
-service = root / "hypr-common/.local/share/kio/servicemenus/localsend.desktop"
+service = root / "home/dot_local/share/kio/servicemenus/executable_localsend.desktop"
 assert service.stat().st_mode & 0o111
 text = service.read_text(encoding="utf-8")
 assert "MimeType=all/allfiles;inode/directory;" in text

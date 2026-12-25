@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "${DOTFILES_SKIP_RELOAD:-0}" == 1 ]]; then
+	exit 0
+fi
+
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles"
+plan_file="$state_dir/plans/resolved.json"
+skipped_log="$state_dir/last-skipped-packages.txt"
+
+if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
+	systemctl --user daemon-reload || printf '[AVISO] No se pudo recargar systemd de usuario.\n' >&2
+	if command -v jq >/dev/null 2>&1 && [[ -f "$plan_file" ]]; then
+		if jq -e '.audio.auto_route == true' "$plan_file" >/dev/null 2>&1; then
+			systemctl --user restart audio-route-manager.service || printf '[AVISO] No se pudo reiniciar audio-route-manager.service.\n' >&2
+		else
+			systemctl --user stop audio-route-manager.service >/dev/null 2>&1 || true
+		fi
+	fi
+fi
+
+if command -v thunderbird >/dev/null 2>&1 && [[ -x "$HOME/.local/bin/setup-thunderbird-project-atlas-theme" ]]; then
+	if "$HOME/.local/bin/setup-thunderbird-project-atlas-theme" >/dev/null 2>&1; then
+		generated_policy="$state_dir/thunderbird/policies.json"
+		installed_policy=/etc/thunderbird/policies/policies.json
+		if [[ -f "$generated_policy" ]] && ! cmp -s -- "$generated_policy" "$installed_policy"; then
+			printf '[AVISO] Política de tema de Thunderbird pendiente: pkexec install -D -m 644 %q %q\n' "$generated_policy" "$installed_policy"
+		fi
+	else
+		printf '[AVISO] No se pudo preparar el tema dinámico de Thunderbird.\n' >&2
+	fi
+fi
+
+if command -v hyprctl >/dev/null 2>&1 && [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
+	hyprctl reload >/dev/null 2>&1 || printf '[AVISO] No se pudo recargar Hyprland.\n' >&2
+	config_errors="$(hyprctl configerrors 2>/dev/null || true)"
+	if [[ -n "${config_errors//[[:space:]]/}" ]]; then
+		printf '[AVISO] Hyprland informó errores de configuración:\n%s\n' "$config_errors" >&2
+	fi
+fi
+
+if [[ -s "$skipped_log" ]]; then
+	printf '[AVISO] Paquetes AUR saltados en este ciclo: %s\n' "$(paste -sd' ' "$skipped_log")"
+fi

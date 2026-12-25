@@ -2,7 +2,7 @@
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
-readonly setup_source=${1:-"$repo_root/hypr-common/.local/bin/setup-brave-project-atlas-policy"}
+readonly setup_source=${1:-"$repo_root/home/dot_local/bin/executable_setup-brave-project-atlas-policy"}
 test_root=$(mktemp -d)
 trap 'rm -rf -- "$test_root"' EXIT
 readonly setup="$test_root/setup-brave-project-atlas-policy-test"
@@ -53,7 +53,7 @@ sed \
 	-e "s|^readonly install_state_dir=.*|readonly install_state_dir='$test_root/var/lib/project-atlas-brave-policy'|" \
 	-e "s|^readonly pkexec_cmd=.*|readonly pkexec_cmd='$test_root/bin/pkexec'|" \
 	-e "s|^readonly systemctl_cmd=.*|readonly systemctl_cmd='$test_root/bin/systemctl'|" \
-	-e "s|^readonly helper_source=.*|readonly helper_source='$repo_root/hypr-common/.local/libexec/project-atlas-brave-policy-sync'|" \
+	-e "s|^readonly helper_source=.*|readonly helper_source='$repo_root/home/dot_local/libexec/executable_project-atlas-brave-policy-sync'|" \
 	"$setup_source" >"$setup"
 chmod +x "$setup"
 
@@ -88,7 +88,7 @@ fi
 # Una revisión propia anterior se actualiza gracias al marcador root.
 printf '%s\n' 'version anterior' >"$test_root/usr/local/libexec/project-atlas-brave-policy-sync"
 run --install >/dev/null
-cmp -s "$repo_root/hypr-common/.local/libexec/project-atlas-brave-policy-sync" \
+cmp -s "$repo_root/home/dot_local/libexec/executable_project-atlas-brave-policy-sync" \
 	"$test_root/usr/local/libexec/project-atlas-brave-policy-sync"
 
 # El rollback sigue disponible si desaparece la fuente mutable.
@@ -99,7 +99,7 @@ run --remove >/dev/null
 
 # Una instalación parcial marcada se puede retirar.
 mkdir -p "$test_root/usr/local/libexec"
-cp -- "$repo_root/hypr-common/.local/libexec/project-atlas-brave-policy-sync" \
+cp -- "$repo_root/home/dot_local/libexec/executable_project-atlas-brave-policy-sync" \
 	"$test_root/usr/local/libexec/project-atlas-brave-policy-sync"
 mkdir -p "$test_root/var/lib/project-atlas-brave-policy"
 printf '%s\n' 'project-atlas-brave-policy:v1' \

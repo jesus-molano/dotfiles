@@ -351,12 +351,14 @@ def json_text(value: dict) -> str:
 
 
 class Sync:
-    def __init__(self, home: Path, platform: str, clients="both", root=ROOT, adopt=False):
+    def __init__(self, home: Path, platform: str, clients="both", root=ROOT, adopt=False, interactive=False):
         self.home = Path(os.path.abspath(home))
         # Adopt copies left by an earlier deployment of this repository when the
         # ownership ledger is missing (lost state, another machine, a virtualized
         # AppData). Only provably generated or historical content is adopted.
         self.adopt = adopt
+        self.interactive = interactive
+        self.skipped = []
         self.adopted = []
         self._history = None
         self.root = root.resolve()
@@ -383,6 +385,58 @@ class Sync:
         self.baselines = {}
         self.migration = read_json(self.root / "ai/migration.json")
 
+    def _safe_text_diff(self, path: Path, current: dict, desired: dict) -> str:
+        """Return a bounded unified diff only for regular non-secret text files."""
+        import difflib
+        if current.get("kind") != "file" or desired.get("kind") != "file":
+            return f"({current.get('kind')} -> {desired.get('kind')})"
+        try:
+            old_text = base64.b64decode(current["data"]).decode("utf-8-sig").splitlines(keepends=True)
+            new_text = base64.b64decode(desired["data"]).decode("utf-8-sig").splitlines(keepends=True)
+        except (UnicodeDecodeError, KeyError, ValueError):
+            return "(archivo binario o no UTF-8)"
+        lines = list(difflib.unified_diff(old_text, new_text, fromfile=f"local:{path.name}", tofile=f"repo:{path.name}", n=2))
+        if len(lines) > 80:
+            lines = lines[:80] + [f"... ({len(lines) - 80} líneas más)\n"]
+        return "".join(lines) or "(sin diferencias de texto)"
+
+    def _resolve_asset_conflict(self, path: Path, current: dict, desired: dict, reason: str, is_recognized: bool) -> str:
+        """Prompt user for asset conflict resolution. Returns 'adopt', 'replace', or 'skip'."""
+        print(f"\n[CONFLICTO] {reason}: {path}", file=sys.stderr)
+        if is_recognized:
+            while True:
+                choice = input("  Parece venir de este repo. ¿[a]doptar y actualizar / [k] conservar local / [q] cancelar? [a]: ").strip().lower()
+                if choice in ("", "a", "adoptar"):
+                    return "adopt"
+                if choice in ("k", "saltar", "conservar"):
+                    return "skip"
+                if choice in ("q", "cancelar"):
+                    raise ValueError(f"{reason}: {path}")
+        while True:
+            extra = " / [d] ver diff" if current.get("kind") == "file" and desired.get("kind") == "file" else ""
+            choice = input(f"  ¿[r] usar versión del repo (con backup) / [k] conservar local{extra} / [q] cancelar? [k]: ").strip().lower()
+            if choice == "d" and extra:
+                print(self._safe_text_diff(path, current, desired), file=sys.stderr)
+                continue
+            if choice in ("r", "reemplazar", "repo"):
+                return "replace"
+            if choice in ("", "k", "saltar", "conservar"):
+                return "skip"
+            if choice in ("q", "cancelar"):
+                raise ValueError(f"{reason}: {path}")
+
+    def _resolve_key_conflict(self, path: Path, route: tuple, reason: str) -> str:
+        """Prompt user for a single JSON/TOML key conflict without printing secret values."""
+        print(f"\n[CONFLICTO] {reason}: {path} ({'.'.join(map(str, route))})", file=sys.stderr)
+        while True:
+            choice = input("  ¿[r] usar valor del repo (con backup) / [k] conservar local / [q] cancelar? [k]: ").strip().lower()
+            if choice in ("r", "reemplazar", "repo"):
+                return "replace"
+            if choice in ("", "k", "saltar", "conservar"):
+                return "skip"
+            if choice in ("q", "cancelar"):
+                raise ValueError(f"{reason}: {path} ({'.'.join(map(str, route))})")
+
     def observe(self, path):
         safe_path(path, self.home)
         current = snapshot(path)
@@ -406,12 +460,28 @@ class Sync:
         key = str(path.relative_to(self.home))
         previous = self.state.get(key)
         if previous and not equivalent(current, previous["value"]) and not equivalent(current, desired):
-            raise ValueError(f"Conflict: managed file modified: {path}")
+            if self.interactive:
+                action = self._resolve_asset_conflict(path, current, desired, "Conflict: managed file modified", False)
+                if action == "skip":
+                    self.skipped.append(str(path))
+                    self.next_state[key] = previous
+                    return
+            else:
+                raise ValueError(f"Conflict: managed file modified: {path}")
         empty_container = current == {"kind": "dir", "entries": {}} and desired["kind"] == "dir"
         if not previous and current["kind"] != "absent" and not empty_container and not equivalent(current, desired) and not legacy:
-            if not (self.adopt and self.recognized(path, current)):
+            is_recognized = self.recognized(path, current)
+            if self.adopt and is_recognized:
+                self.adopted.append(str(path))
+            elif self.interactive:
+                action = self._resolve_asset_conflict(path, current, desired, "Conflict: foreign target", is_recognized)
+                if action == "adopt":
+                    self.adopted.append(str(path))
+                elif action == "skip":
+                    self.skipped.append(str(path))
+                    return
+            else:
                 raise ValueError(f"Conflict: foreign target: {path}")
-            self.adopted.append(str(path))
         self.next_state[key] = {"value": desired}
         self.asset_expected[str(path)] = desired
         if not equivalent(current, desired):
@@ -450,11 +520,32 @@ class Sync:
             value = get(data, route)
             return implicit[route] if value == MISSING and route in implicit else value
 
+        kept_local_routes: dict[tuple, object] = {}
         for item in previous:
             route = tuple(item["path"])
             # Unrelated JSON/TOML fields may change freely; managed fields may not.
             if effective(original, route) != item["value"] and get(original, route) != get(desired, route):
-                raise ValueError(f"Conflict: managed key modified: {path} ({'.'.join(route)})")
+                if self.interactive:
+                    action = self._resolve_key_conflict(path, route, "Conflict: managed key modified")
+                    if action == "skip":
+                        self.skipped.append(f"{path} ({'.'.join(map(str, route))})")
+                        kept_local_routes[route] = item["value"]
+                        if route in keys:
+                            local_val = get(original, route)
+                            if local_val != MISSING:
+                                put(desired, route, local_val)
+                            else:
+                                node = desired
+                                for part in route[:-1]:
+                                    if not isinstance(node, dict) or part not in node:
+                                        node = None
+                                        break
+                                    node = node[part]
+                                if isinstance(node, dict):
+                                    node.pop(route[-1], None)
+                        continue
+                else:
+                    raise ValueError(f"Conflict: managed key modified: {path} ({'.'.join(route)})")
         owned = {tuple(item["path"]) for item in previous}
         for route in keys:
             # Adopting a key the user already set to something else would erase their choice;
@@ -462,13 +553,35 @@ class Sync:
             adopt = self.adopt and not previous and route[0] not in SECURITY_KEYS
             if (route not in owned and not adopt and get(desired, route) != MISSING
                     and get(original, route) not in (MISSING, get(desired, route))):
-                raise ValueError(f"Conflict: new key already has a different local value: {path} ({'.'.join(map(str, route))})")
-        projection = [{"path": list(route), "value": effective(desired, route)} for route in keys]
+                if self.interactive:
+                    action = self._resolve_key_conflict(path, route, "Conflict: new key already has a different local value")
+                    if action == "skip":
+                        self.skipped.append(f"{path} ({'.'.join(map(str, route))})")
+                        put(desired, route, get(original, route))
+                        kept_local_routes[route] = MISSING
+                        continue
+                else:
+                    raise ValueError(f"Conflict: new key already has a different local value: {path} ({'.'.join(map(str, route))})")
+        if original != desired and kept_local_routes and path.suffix == ".toml":
+            print(f"[AVISO] Se conserva {path} íntegro por clave omitida interactivamente.", file=sys.stderr)
+            return
+        projection = [
+            {"path": list(route), "value": effective(desired, route)}
+            for route in keys
+            if route not in kept_local_routes
+        ]
+        for route, old_value in kept_local_routes.items():
+            if old_value != MISSING:
+                projection.append({"path": list(route), "value": old_value})
         self.next_state[key] = {"keys": projection}
         if original != desired:
             after = file_value(text)
             if current["kind"] == "file":
                 after["mode"] = current["mode"]
+            if kept_local_routes and path.suffix == ".json":
+                after = file_value(json_text(desired))
+                if current["kind"] == "file":
+                    after["mode"] = current["mode"]
             self.operations.append({"path": str(path), "before": current, "after": after})
 
     def managed_entries(self, path: Path, original: dict, desired: dict, wanted: list) -> list:
@@ -481,14 +594,24 @@ class Sync:
         owned = [(tuple(route), entry) for route, entry in previous.get("entries", [])]
         if previous.get("notify") or self.adopt and not previous:
             owned.append((("hooks", "Stop"), LEGACY_NOTIFY))
+        skipped_entries = []
         for route, entry in owned:
             current = get(original, route)
             present = isinstance(current, list) and entry in current
             if (route, entry) in wanted and not present:
-                raise ValueError(f"Conflict: managed entry removed: {path} ({'.'.join(route)})")
+                if self.interactive:
+                    action = self._resolve_key_conflict(path, route, "Conflict: managed entry removed")
+                    if action == "skip":
+                        self.skipped.append(f"{path} ({'.'.join(map(str, route))})")
+                        skipped_entries.append((route, entry))
+                        continue
+                else:
+                    raise ValueError(f"Conflict: managed entry removed: {path} ({'.'.join(route)})")
             if (route, entry) not in wanted and present:
                 get(desired, route).remove(entry)
         for route, entry in wanted:
+            if (route, entry) in skipped_entries:
+                continue
             items = get(desired, route)
             if items == MISSING:
                 put(desired, route, [])
@@ -497,7 +620,7 @@ class Sync:
                 raise ValueError(f"Expected a list: {path} ({'.'.join(route)})")
             if entry not in items:
                 items.append(copy.deepcopy(entry))
-        return [[list(route), entry] for route, entry in wanted]
+        return [[list(route), entry] for route, entry in wanted if (route, entry) not in skipped_entries]
 
     def history_blobs(self) -> set[str]:
         """Git blob ids of every version of ai/ and the old Codex skill folder."""
@@ -697,28 +820,29 @@ class Sync:
         self.skills("claude")
 
     def codex(self):
+        # Single owner across Linux and Windows: AGENTS.md and agents/*.toml are
+        # always written as regular files with local_rules merged in directly.
         base = self.home / ".codex"
         local_rules = self.local_rules()
-        source = self.root / "codex/.codex/AGENTS.md"
-        if self.platform == "linux":
-            desired = {"kind": "link", "target": str(source)}
-            # Stow owns this link. Keep its lexical (normally relative) target.
-            if (base / "AGENTS.md").is_symlink() and (base / "AGENTS.md").resolve() == source.resolve():
-                desired = snapshot(base / "AGENTS.md")
-            self.asset(base / "AGENTS.md", desired, self.known_legacy_file(base / "AGENTS.md", source))
-            override = base / "AGENTS.override.md"
-            override_rel = str(override.relative_to(self.home))
-            if local_rules:
-                self.asset(override, file_value(instructions("codex", "linux", self.root, local_rules)))
-            elif self.state.get(override_rel, {}).get("value", {}).get("kind", "absent") != "absent":
-                self.asset(override, {"kind": "absent"})
-        else:
-            desired = file_value(instructions("codex", self.platform, self.root, local_rules))
-            self.asset(base / "AGENTS.md", desired, self.known_legacy_file(base / "AGENTS.md", source))
+        legacy_agents_md = self.root / "codex/.codex/AGENTS.md"
+        agents_target = base / "AGENTS.md"
+        agents_legacy = self.known_legacy_file(agents_target, legacy_agents_md) or (
+            agents_target.is_symlink() and agents_target.resolve() == legacy_agents_md.resolve()
+        )
+        desired = file_value(instructions("codex", self.platform, self.root, local_rules))
+        self.asset(agents_target, desired, agents_legacy)
+        override = base / "AGENTS.override.md"
+        override_rel = str(override.relative_to(self.home))
+        if override_rel in self.state and self.state[override_rel].get("value", {}).get("kind", "absent") != "absent":
+            self.asset(override, {"kind": "absent"})
         role_files = roles("codex", self.platform, self.root)
         for name, text in role_files.items():
-            source = self.root / "codex/.codex/agents" / name
-            self.asset(base / "agents" / name, file_value(text), self.known_legacy_file(base / "agents" / name, source))
+            legacy_role = self.root / "codex/.codex/agents" / name
+            target_role = base / "agents" / name
+            role_legacy = self.known_legacy_file(target_role, legacy_role) or (
+                target_role.is_symlink() and target_role.resolve() == legacy_role.resolve()
+            )
+            self.asset(target_role, file_value(text), role_legacy)
         for name in sorted(RETIRED_ROLES):
             target = base / "agents" / f"{name}.toml"
             rel = str(target.relative_to(self.home))
@@ -726,20 +850,6 @@ class Sync:
             legacy = target.is_symlink() and target.resolve() == source.resolve()
             if rel in self.state or legacy:
                 self.asset(target, {"kind": "absent"}, legacy)
-        if self.platform == "linux":
-            # Keep the existing Codex manager's ownership ledger in this transaction.
-            path = self.home / ".local/state/dotfiles/codex-agents/managed.json"
-            _, original_meta = self.read_config(path)
-            desired_meta = copy.deepcopy(original_meta)
-            metadata_keys = {}
-            for name, content in role_files.items():
-                route = ("destinations", str(base / "agents"), name)
-                metadata_keys[route] = hashlib.sha256(content.encode()).hexdigest()
-                put(desired_meta, route, metadata_keys[route])
-            for name in sorted(RETIRED_ROLES):
-                desired_meta.get("destinations", {}).get(str(base / "agents"), {}).pop(f"{name}.toml", None)
-                metadata_keys[("destinations", str(base / "agents"), f"{name}.toml")] = MISSING
-            self.merged(path, original_meta, desired_meta, metadata_keys, json_text(desired_meta))
         # Same guard as Claude: Codex hooks.json uses the same schema and stdin
         # contract. Codex runs a new user hook only after it is trusted in /hooks.
         guard_script = hook_scripts(self.root)["ai-guard.py"]
@@ -1062,8 +1172,13 @@ def main():
     parser.add_argument("--backup", type=Path)
     parser.add_argument("--adopt", action="store_true",
                         help="Adopt copies from an earlier deployment of this repo when the ledger is missing")
+    parser.add_argument("--interactive", action="store_true",
+                        help="Resolve conflicts interactively instead of aborting")
+    parser.add_argument("--non-interactive", action="store_true",
+                        help="Fail closed on any conflict without prompting")
     args = parser.parse_args()
-    sync = Sync(args.home, args.platform, args.clients, adopt=args.adopt)
+    interactive = args.interactive and not args.non_interactive and args.mode == "apply" and sys.stdin.isatty()
+    sync = Sync(args.home, args.platform, args.clients, adopt=args.adopt, interactive=interactive)
     lock = None
     try:
         if args.mode in {"apply", "rollback"}:
@@ -1072,7 +1187,7 @@ def main():
             fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
             lock = lock_path
             os.close(fd)
-            sync = Sync(args.home, args.platform, args.clients, adopt=args.adopt)
+            sync = Sync(args.home, args.platform, args.clients, adopt=args.adopt, interactive=interactive)
         if args.mode == "rollback":
             if not args.backup:
                 raise ValueError("rollback needs --backup")
@@ -1084,6 +1199,8 @@ def main():
             print(f"state: ledger carried over from {sync.state_source}")
         for adopted in sync.adopted:
             print(f"adopt: {adopted}")
+        for skipped in sync.skipped:
+            print(f"skip: {skipped}")
         for operation in operations:
             print(f"{operation['before']['kind']} -> {operation['after']['kind']}: {operation['path']}")
         if args.mode == "apply":

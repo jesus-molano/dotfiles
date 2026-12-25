@@ -1,0 +1,81 @@
+# Always ignore platform-mismatched scripts.
+# Note: Chezmoi matches scripts by their target name (without run_*/onchange_*/before_*/after_* or .tmpl).
+{{- if ne .chezmoi.os "windows" }}
+.chezmoiscripts/*.ps1
+{{- end }}
+{{- if ne .chezmoi.os "linux" }}
+.chezmoiscripts/*.sh
+{{- end }}
+
+# Legacy or local secret paths are never deployed.
+**/.env
+**/.env.*
+.local/bin/btrfs-snapshots
+
+{{- if ne .mode "desktop" }}
+# AI-only mode (Windows or non-CachyOS Linux): deploy only AI sync script.
+# One-shot skips use runtime env vars (DOTFILES_SKIP_PACKAGES, DOTFILES_SKIP_AI,
+# DOTFILES_SKIP_RELOAD) inside the scripts so they are never baked into chezmoi.toml.
+.bashrc
+.zshrc
+.gitconfig
+.gitignore_global
+.npmrc
+.ssh/**
+.config/**
+.codex/**
+.local/**
+.vscode/**
+.vscode-oss/**
+.chezmoiscripts/10-packages.sh
+.chezmoiscripts/15-host-generated.sh
+.chezmoiscripts/16-bundle-cleanup.sh
+.chezmoiscripts/20-mise.sh
+.chezmoiscripts/40-reload.sh
+{{- else }}
+# Linux desktop mode: optional bundles and gpu-nvidia are toggled here.
+# Deselected bundle files are removed by .chezmoiscripts/run_onchange_after_16-bundle-cleanup.sh.tmpl.
+
+{{- if not (has "gaming-core" .bundles) }}
+.config/hypr/config/gaming.lua
+.config/MangoHud/MangoHud.conf
+.local/bin/game-run
+.local/bin/hypr-gaming
+{{- end }}
+
+{{- if not (has "gaming-launchers" .bundles) }}
+.config/noctalia/gaming.toml
+.local/bin/gaming-launcher
+{{- end }}
+
+{{- if not (has "gaming-tools" .bundles) }}
+.local/bin/game-bench-report
+{{- end }}
+
+{{- if not (has "backup" .bundles) }}
+.config/restic/dotfiles.excludes
+.config/restic/dotfiles.paths
+.config/systemd/user/restic-backup.service
+.config/systemd/user/restic-backup.timer
+.config/systemd/user/restic-maintenance.service
+.config/systemd/user/restic-maintenance.timer
+.local/lib/dotfiles/restic-env.sh
+.local/bin/desktop-backup
+.local/bin/desktop-backup-credential-init
+.local/bin/desktop-backup-init
+.local/bin/desktop-backup-maintenance
+.local/bin/dotfiles-backup
+.local/bin/dotfiles-backup-credential-init
+.local/bin/dotfiles-backup-init
+.local/bin/dotfiles-backup-maintenance
+{{- end }}
+
+{{- if not (has "productivity-extra" .bundles) }}
+.config/noctalia/zz-productivity-extra.toml
+{{- end }}
+
+{{- if not .gpu_nvidia }}
+.config/environment.d/90-nvidia-game-cache.conf
+.config/fish/functions/dgpu.fish
+{{- end }}
+{{- end }}
