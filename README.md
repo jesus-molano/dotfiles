@@ -40,8 +40,8 @@ composición y `just packages` muestra los paquetes efectivos.
   **Zellij** (modo `locked` con prefijo `Ctrl+G`), **Yazi**, **Mise**,
   **Atuin**, **Zoxide**, **Television**, **Delta**, **Difftastic** y **Lazygit**.
 - **Apps y editores:** **Neovim (LazyVim)** sincronizado con la paleta activa de
-  Noctalia, VS Code / VSCodium, **Brave** (navegador principal con política
-  Project Atlas), **Google Chrome** (AUR, canal estable), **Dolphin** y
+  Noctalia, VS Code / VSCodium, **Google Chrome** (navegador principal, AUR,
+  canal estable), **Brave** (secundario, con política Project Atlas), **Dolphin** y
   **1Password** (con agente SSH).
 - **Flujo IA multi-proveedor:** **Antigravity**, **Claude** y **Codex**
   gestionados con `ai-provider`, `hypr-ai`, `start-ai-background` y la fuente

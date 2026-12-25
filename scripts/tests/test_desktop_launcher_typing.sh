@@ -51,7 +51,7 @@ uwsm	app -- ghostty -e ttyper -l english1000 -w 100
 uwsm	app -- ghostty -e ttyper -l python -w 30
 uwsm	app -- ghostty -e ttyper -l javascript -w 30
 uwsm	app -- ghostty -e ttyper -l rust -w 30
-uwsm	app -- /usr/bin/brave --app=https://www.keybr.com/
+uwsm	app -- /usr/bin/google-chrome-stable --app=https://www.keybr.com/
 EOF
 )
 [[ $(<"$log") == "$expected" ]] || {

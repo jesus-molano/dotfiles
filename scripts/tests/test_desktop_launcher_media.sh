@@ -39,8 +39,8 @@ while IFS= read -r selection; do
 done <<<"$media"
 expected=$(cat <<'EOF'
 stremio
-uwsm	app -- brave https://www.youtube.com/
-uwsm	app -- brave https://www.youtube.com/feed/subscriptions
+uwsm	app -- google-chrome-stable https://www.youtube.com/
+uwsm	app -- google-chrome-stable https://www.youtube.com/feed/subscriptions
 youtube-music
 spotify
 EOF
