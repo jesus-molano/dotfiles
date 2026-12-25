@@ -3,7 +3,7 @@
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
-readonly dev_ports=${1:-"$repo_root/hypr-common/.local/bin/dev-ports"}
+readonly dev_ports=${1:-"$repo_root/home/dot_local/bin/executable_dev-ports"}
 test_root=$(mktemp -d)
 trap 'rm -rf -- "$test_root"' EXIT
 mkdir -p "$test_root/proc/101" "$test_root/proc/202" "$test_root/proc/303" "$test_root/bin" "$test_root/worktree/.git"

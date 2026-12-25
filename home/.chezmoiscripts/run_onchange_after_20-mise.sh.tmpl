@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# mise config hash: {{ include "dot_config/mise/config.toml" | sha256sum }}
+set -euo pipefail
+
+if [[ "${DOTFILES_SKIP_PACKAGES:-0}" == 1 ]]; then
+	exit 0
+fi
+
+if ! command -v mise >/dev/null 2>&1; then
+	printf '[AVISO] mise no está disponible aún; omite instalación de herramientas.\n' >&2
+	exit 0
+fi
+
+if ! mise install --yes; then
+	printf '[AVISO] mise install falló (posible corte de red). Puedes reintentarlo luego con: mise install\n' >&2
+fi

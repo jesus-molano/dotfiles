@@ -1,0 +1,460 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+	printf '%s\n' 'Uso: bar-style-switch [--dry-run] {list|current|apply <id>|sync-hypr|next|previous}'
+}
+
+fail() {
+	printf 'bar-style-switch: %s\n' "$1" >&2
+	exit "${2:-1}"
+}
+
+readonly config_home=${XDG_CONFIG_HOME:-"$HOME/.config"}
+readonly state_home=${XDG_STATE_HOME:-"$HOME/.local/state"}
+readonly styles_dir=${BAR_STYLE_DIR:-"$config_home/noctalia/bar-styles"}
+readonly catalog_path=${BAR_STYLE_CATALOG:-"$styles_dir/catalog.tsv"}
+readonly output_path=${BAR_STYLE_OUTPUT:-"$config_home/noctalia/zz-bar-style.toml"}
+readonly settings_path=${BAR_STYLE_SETTINGS:-"$state_home/noctalia/settings.toml"}
+readonly state_dir="$state_home/dotfiles/bar-style"
+readonly state_file="$state_dir/current"
+readonly hypr_state_file=${BAR_STYLE_HYPR_STATE:-"$state_dir/hyprland.lua"}
+readonly lock_file="$state_dir/lock"
+readonly lock_timeout=${BAR_STYLE_LOCK_TIMEOUT:-15}
+
+declare -a style_ids=()
+declare -A style_labels=()
+declare -A style_descriptions=()
+declare -A style_hypr_batches=()
+declare -A style_workspace_labels=()
+
+valid_id() {
+	[[ $1 =~ ^[a-z0-9][a-z0-9-]*$ ]]
+}
+
+load_catalog() {
+	[[ -r $catalog_path ]] || fail "no se puede leer el catálogo de barras: $catalog_path"
+
+	local id label description hypr_batch ws_labels line_number=0
+	while IFS=$'\t' read -r id label description hypr_batch ws_labels; do
+		line_number=$((line_number + 1))
+		[[ -z $id || $id == \#* ]] && continue
+		[[ -n $label ]] || fail "etiqueta vacía en catálogo de barras línea $line_number"
+		valid_id "$id" || fail "ID inválido en catálogo de barras: $id"
+		[[ -z ${style_labels[$id]+present} ]] || fail "ID duplicado en catálogo de barras: $id"
+		style_ids+=("$id")
+		style_labels[$id]=$label
+		style_descriptions[$id]=${description:-}
+		style_hypr_batches[$id]=${hypr_batch:-}
+		style_workspace_labels[$id]=${ws_labels:-}
+	done <"$catalog_path"
+
+	((${#style_ids[@]} > 0)) || fail 'el catálogo de barras está vacío'
+}
+
+current_id() {
+	local id
+	if [[ -r $state_file ]]; then
+		IFS= read -r id <"$state_file" || true
+		if valid_id "$id" && [[ -n ${style_labels[$id]+present} ]]; then
+			printf '%s\n' "$id"
+			return
+		fi
+	fi
+	printf '%s\n' "${style_ids[0]}"
+}
+
+write_current_id() {
+	local id=$1 tmp
+	install -d -m 700 -- "$state_dir"
+	tmp=$(mktemp "$state_dir/current.XXXXXX")
+	(umask 077; printf '%s\n' "$id" >"$tmp")
+	mv -f -- "$tmp" "$state_file"
+}
+
+acquire_lock() {
+	install -d -m 700 -- "$state_dir"
+	exec 9>"$lock_file"
+	# flock interpreta -w con LC_NUMERIC; con es_ES rechaza "0.1". Fija la locale C.
+	LC_ALL=C flock -w "$lock_timeout" 9 || fail 'otra operación de estilo de barra sigue activa.' 75
+}
+
+require_noctalia() {
+	command -v noctalia >/dev/null 2>&1 || fail 'noctalia no está disponible.' 127
+}
+
+sanitize_settings() {
+	# Exit codes: 0 = modified, 10 = already clean (or absent), 1 = error.
+	[[ -f $settings_path ]] || return 10
+	python3 - "$settings_path" <<'PY'
+import os
+import re
+import sys
+import tempfile
+import tomllib
+from pathlib import Path
+
+path = Path(sys.argv[1])
+original = path.read_text(encoding="utf-8")
+
+SHADOWED_SECTIONS = {"shell.screen_corners", "widget.workspaces", "widget.clock"}
+SHADOWED_SECTION_KEYS = {
+    "shell": {"font_family", "corner_radius_scale", "screen_corners"},
+    "shell.panel": {"control_center_placement", "wallpaper_placement"},
+    "widget.special_workspaces": {
+        "capsule",
+        "capsule_radius",
+        "capsule_padding",
+        "capsule_min_width",
+        "max_label_chars",
+    },
+    "widget.tray": {"capsule"},
+}
+
+def normalize_section(name: str) -> str:
+    return ".".join(part.strip().strip('"').strip("'") for part in name.split("."))
+
+def is_shadowed_section(name: str) -> bool:
+    parts = [part.strip().strip('"').strip("'") for part in name.split(".")]
+    if len(parts) >= 2 and parts[0] == "bar" and parts[1] == "default":
+        return True
+    if len(parts) >= 2 and parts[0] == "shell" and parts[1] == "screen_corners":
+        return True
+    if len(parts) >= 2 and parts[0] == "widget" and parts[1] in {"workspaces", "clock"}:
+        return True
+    return False
+
+header_re = re.compile(r"^\s*(?:\[\[([^\]]+)\]\]|\[([^\]]+)\])\s*(?:#.*)?$")
+key_re = re.compile(r"^\s*([A-Za-z0-9_.\"-]+)\s*=")
+
+out_lines: list[str] = []
+current_section = ""
+changed = False
+
+for line in original.splitlines(keepends=True):
+    m = header_re.match(line)
+    if m:
+        current_section = (m.group(1) or m.group(2)).strip()
+        if is_shadowed_section(current_section):
+            changed = True
+            continue
+        out_lines.append(line)
+        continue
+    if is_shadowed_section(current_section):
+        changed = True
+        continue
+    shadowed_keys = SHADOWED_SECTION_KEYS.get(normalize_section(current_section))
+    if shadowed_keys:
+        km = key_re.match(line)
+        if km and km.group(1).strip('"') in shadowed_keys:
+            changed = True
+            continue
+    out_lines.append(line)
+
+if not changed:
+    sys.exit(10)
+
+candidate = "".join(out_lines)
+tomllib.loads(candidate)
+
+fd, tmp_name = tempfile.mkstemp(prefix=".settings.", dir=str(path.parent))
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(candidate)
+    os.chmod(tmp_name, path.stat().st_mode & 0o777)
+    os.replace(tmp_name, path)
+except Exception:
+    try:
+        os.unlink(tmp_name)
+    except OSError:
+        pass
+    raise
+PY
+}
+
+atomic_install_toml() {
+	local src=$1 dst=$2 parent tmp mode=644
+	parent=$(dirname -- "$dst")
+	[[ -d $parent ]] || install -d -m 700 -- "$parent"
+	if [[ -f $dst ]]; then
+		mode=$(stat -c '%a' -- "$dst" 2>/dev/null || printf '%s' 644)
+	fi
+	tmp=$(mktemp "$parent/.bar-style.XXXXXX")
+	if ! cp -- "$src" "$tmp"; then
+		rm -f -- "$tmp"
+		fail "no se pudo preparar $dst"
+	fi
+	chmod "$mode" -- "$tmp"
+	if ! mv -f -- "$tmp" "$dst"; then
+		rm -f -- "$tmp"
+		fail "no se pudo instalar $dst"
+	fi
+}
+
+cleanup_backups() {
+	[[ -z ${bar_backup:-} ]] || rm -f -- "$bar_backup"
+	[[ -z ${settings_backup:-} ]] || rm -f -- "$settings_backup"
+}
+
+build_hyprland_lua() {
+	local id=$1 mode=${2:-eval} batch ws_labels
+	batch=${style_hypr_batches[$id]:-}
+	ws_labels=${style_workspace_labels[$id]:-}
+	if [[ $mode == eval && -z $batch && -z $ws_labels ]]; then
+		return 0
+	fi
+	python3 - "$id" "$mode" "$batch" "$ws_labels" <<'PY'
+import sys
+
+style_id, mode, batch, ws_labels = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+
+def lua_str(value: str) -> str:
+    escaped = (
+        value.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+        .replace("\t", "\\t")
+        .replace("\0", "\\0")
+    )
+    return f'"{escaped}"'
+
+def parse_scalar(raw: str):
+    if raw in ("true", "false"):
+        return raw
+    try:
+        return str(int(raw))
+    except ValueError:
+        pass
+    try:
+        return str(float(raw))
+    except ValueError:
+        pass
+    return lua_str(raw)
+
+def format_table(mapping: dict) -> str:
+    parts = []
+    for key, value in mapping.items():
+        if isinstance(value, dict):
+            parts.append(f"{key} = {format_table(value)}")
+        else:
+            parts.append(f"{key} = {value}")
+    return "{ " + ", ".join(parts) + " }"
+
+config: dict = {}
+for item in batch.split(";"):
+    tokens = item.strip().split()
+    if len(tokens) == 3 and tokens[0] == "keyword":
+        node = config
+        path = tokens[1].split(":")
+        for part in path[:-1]:
+            node = node.setdefault(part, {})
+        node[path[-1]] = parse_scalar(tokens[2])
+
+labels = ws_labels.split()
+
+if mode == "state":
+    labels_lua = ", ".join(lua_str(label) for label in labels)
+    config_lua = format_table(config) if config else "{}"
+    print(
+        "-- Generated by bar-style-switch; do not edit manually.\n"
+        "return {\n"
+        f"    style = {lua_str(style_id)},\n"
+        f"    config = {config_lua},\n"
+        f"    workspace_labels = {{ {labels_lua} }},\n"
+        "}"
+    )
+else:
+    lines = []
+    if config:
+        lines.append(f"hl.config({format_table(config)})")
+    for idx, label in enumerate(labels, start=1):
+        lines.append(
+            f"hl.dispatch(hl.dsp.workspace.rename({{ workspace = {idx}, name = {lua_str(label)} }}))"
+        )
+    print("\n".join(lines))
+PY
+}
+
+write_hyprland_state() {
+	local id=$1 parent tmp
+	parent=$(dirname -- "$hypr_state_file")
+	install -d -m 700 -- "$parent"
+	tmp=$(mktemp "$parent/hyprland.lua.XXXXXX")
+	if ! (umask 077; build_hyprland_lua "$id" state >"$tmp"); then
+		rm -f -- "$tmp"
+		fail "no se pudo generar el estado Hyprland de $id"
+	fi
+	mv -f -- "$tmp" "$hypr_state_file"
+}
+
+sync_hypr() {
+	local active lua_code
+	active=$(current_id)
+	if ((dry_run)); then
+		lua_code=$(build_hyprland_lua "$active" eval)
+		printf 'hypr-state %q\n' "$hypr_state_file"
+		[[ -z $lua_code ]] || printf 'hyprctl eval %q\n' "$lua_code"
+		printf 'state %q\n' "$active"
+		return
+	fi
+	write_hyprland_state "$active"
+	apply_hyprland_keywords "$active"
+	printf '%s\n' "$active"
+}
+
+apply_hyprland_keywords() {
+	local id=$1 lua_code hyprctl_bin
+	lua_code=$(build_hyprland_lua "$id")
+	[[ -n $lua_code ]] || return 0
+	if [[ -n ${BAR_STYLE_HYPRCTL:-} ]]; then
+		hyprctl_bin=$BAR_STYLE_HYPRCTL
+	elif [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] && command -v hyprctl >/dev/null 2>&1; then
+		hyprctl_bin=hyprctl
+	else
+		return 0
+	fi
+	# Hyprland 0.57 Lua mode rejects legacy `dispatch renameworkspace`; use `eval`.
+	if ! "$hyprctl_bin" eval "$lua_code" >/dev/null; then
+		printf 'bar-style-switch: aviso: hyprctl eval falló para %s\n' "$id" >&2
+	fi
+}
+
+apply_style() {
+	local id=$1 src had_output=0 need_reload=0 sanitize_rc=0 settings_modified=0
+	bar_backup=''
+	settings_backup=''
+	trap cleanup_backups RETURN
+	[[ -n ${style_labels[$id]+present} ]] || fail "ID de estilo desconocido: $id" 2
+	src="$styles_dir/$id.toml"
+	[[ -r $src ]] || fail "falta el archivo de estilo: $src"
+
+	if ((dry_run)); then
+		local lua_code
+		lua_code=$(build_hyprland_lua "$id")
+		printf 'install %q -> %q\n' "$src" "$output_path"
+		printf 'sanitize %q\n' "$settings_path"
+		printf '%s\n' 'noctalia msg config-reload'
+		printf 'hypr-state %q\n' "$hypr_state_file"
+		[[ -z $lua_code ]] || printf 'hyprctl eval %q\n' "$lua_code"
+		printf 'state %q\n' "$id"
+		return
+	fi
+
+	require_noctalia
+	if [[ -f $output_path ]]; then
+		had_output=1
+		if ! cmp -s -- "$src" "$output_path"; then
+			need_reload=1
+		fi
+	else
+		need_reload=1
+	fi
+
+	if ((need_reload)) && ((had_output)); then
+		bar_backup=$(mktemp "${TMPDIR:-/tmp}/bar-style-backup.XXXXXX")
+		cp -p -- "$output_path" "$bar_backup"
+	fi
+	if [[ -f $settings_path ]]; then
+		settings_backup=$(mktemp "${TMPDIR:-/tmp}/bar-settings-backup.XXXXXX")
+		cp -p -- "$settings_path" "$settings_backup"
+	fi
+
+	if ((need_reload)); then
+		atomic_install_toml "$src" "$output_path"
+	fi
+
+	if sanitize_settings; then
+		need_reload=1
+		settings_modified=1
+	else
+		sanitize_rc=$?
+		if ((sanitize_rc != 10)); then
+			if ((had_output)) && [[ -n $bar_backup ]]; then
+				atomic_install_toml "$bar_backup" "$output_path"
+			elif ((!had_output)) && ((need_reload)); then
+				rm -f -- "$output_path"
+			fi
+			fail "no se pudo limpiar claves sombreadas en $settings_path"
+		fi
+	fi
+
+	if ((need_reload)); then
+		if ! noctalia msg config-reload >/dev/null; then
+			if ((had_output)) && [[ -n $bar_backup ]]; then
+				atomic_install_toml "$bar_backup" "$output_path"
+			elif ((!had_output)); then
+				rm -f -- "$output_path"
+			fi
+			if ((settings_modified)) && [[ -n $settings_backup ]]; then
+				atomic_install_toml "$settings_backup" "$settings_path"
+			fi
+			noctalia msg config-reload >/dev/null 2>&1 || true
+			fail "Noctalia rechazó la recarga del estilo $id"
+		fi
+	fi
+
+	write_hyprland_state "$id"
+	apply_hyprland_keywords "$id"
+	write_current_id "$id"
+	printf '%s\n' "$id"
+}
+
+cycle_style() {
+	local direction=$1 active index=0 next_index
+	active=$(current_id)
+	for index in "${!style_ids[@]}"; do
+		[[ ${style_ids[$index]} == "$active" ]] && break
+	done
+	case "$direction" in
+	next) next_index=$(((index + 1) % ${#style_ids[@]})) ;;
+	previous) next_index=$(((index - 1 + ${#style_ids[@]}) % ${#style_ids[@]})) ;;
+	*) fail "dirección inválida: $direction" ;;
+	esac
+	apply_style "${style_ids[$next_index]}"
+}
+
+dry_run=0
+if [[ ${1:-} == --dry-run ]]; then
+	dry_run=1
+	shift
+fi
+
+load_catalog
+action=${1:-}
+case "$action" in
+list)
+	[[ $# -eq 1 ]] || { usage >&2; exit 2; }
+	for id in "${style_ids[@]}"; do
+		printf '%s\t%s\t%s\n' "$id" "${style_labels[$id]}" "${style_descriptions[$id]}"
+	done
+	;;
+current)
+	[[ $# -eq 1 ]] || { usage >&2; exit 2; }
+	current_id
+	;;
+apply)
+	[[ $# -eq 2 ]] || { usage >&2; exit 2; }
+	valid_id "$2" || fail "ID de estilo inválido: $2" 2
+	((dry_run)) || acquire_lock
+	apply_style "$2"
+	;;
+sync-hypr)
+	[[ $# -eq 1 ]] || { usage >&2; exit 2; }
+	((dry_run)) || acquire_lock
+	sync_hypr
+	;;
+next | previous)
+	[[ $# -eq 1 ]] || { usage >&2; exit 2; }
+	((dry_run)) || acquire_lock
+	cycle_style "$action"
+	;;
+--help | -h)
+	[[ $# -eq 1 ]] || { usage >&2; exit 2; }
+	usage
+	;;
+*)
+	usage >&2
+	exit 2
+	;;
+esac

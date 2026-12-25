@@ -2,18 +2,18 @@
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
-kanata="$repo_root/kanata/.config/kanata/config.kbd"
-kanata_service="$repo_root/kanata/.config/systemd/user/kanata.service"
-kanata_watcher_service="$repo_root/kanata/.config/systemd/user/kanata-device-watcher.service"
-kanata_watcher="$repo_root/kanata/.local/bin/kanata-device-watcher"
-user_binds="$repo_root/hypr-common/.config/hypr/config/user-binds.lua"
-host_binds="$repo_root/hypr-host/.config/hypr/config/hardware-binds.lua"
-host_inputs="$repo_root/hypr-host/.config/hypr/config/inputs.lua"
-host_user_inputs="$repo_root/hypr-host/.config/hypr/config/user-inputs.lua"
-host_monitors="$repo_root/hypr-host/.config/hypr/config/monitors.lua"
+kanata="$repo_root/home/dot_config/kanata/config.kbd"
+kanata_service="$repo_root/home/dot_config/systemd/user/kanata.service"
+kanata_watcher_service="$repo_root/home/dot_config/systemd/user/kanata-device-watcher.service"
+kanata_watcher="$repo_root/home/dot_local/bin/executable_kanata-device-watcher"
+user_binds="$repo_root/home/dot_config/hypr/config/user-binds.lua"
+host_binds="$repo_root/home/dot_config/hypr/config/hardware-binds.lua"
+host_inputs="$repo_root/home/dot_config/hypr/config/inputs.lua"
+host_user_inputs="$repo_root/home/dot_config/hypr/config/user-inputs.lua"
+host_monitors="$repo_root/home/dot_config/hypr/config/monitors.lua"
 generated_host="$repo_root/scripts/dotfiles_host.py"
-gaming_binds="$repo_root/gaming-core/.config/hypr/config/gaming.lua"
-audio_compat="$repo_root/audio/.local/bin/cycle-desktop-audio-output"
+gaming_binds="$repo_root/home/dot_config/hypr/config/gaming.lua"
+audio_compat="$repo_root/home/dot_local/bin/executable_cycle-desktop-audio-output"
 
 require_text() {
     local file=$1 text=$2
@@ -62,8 +62,8 @@ require_text "$user_binds" 'hl.dsp.window.move({ workspace = workspace })'
 # Alt+Z belongs to Hyprland's logs scratchpad. Zellij uses a Control-only
 # prefix so Hyprland does not intercept either action.
 require_text "$user_binds" 'bind(alt .. " + Z", hl.dsp.workspace.toggle_special("logs")'
-require_text "$repo_root/zellij/.config/zellij/config.kdl" 'bind "Ctrl g" { SwitchToMode "normal"; }'
-if grep -Eq 'bind "Alt (x|z)"' "$repo_root/zellij/.config/zellij/config.kdl"; then
+require_text "$repo_root/home/dot_config/zellij/config.kdl" 'bind "Ctrl g" { SwitchToMode "normal"; }'
+if grep -Eq 'bind "Alt (x|z)"' "$repo_root/home/dot_config/zellij/config.kdl"; then
     printf '%s\n' 'FAIL: Zellij no puede reservar Alt+X ni Alt+Z de Hyprland.' >&2
     exit 1
 fi

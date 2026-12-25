@@ -50,7 +50,8 @@ bundle:gaming-tools,gaming,ludusavi-bin,aur
 base,keyboard,kanata-bin,aur
 base,development,git,native
 base,development,base-devel,native
-base,development,stow,native
+base,development,chezmoi,native
+base,development,gum,native
 base,development,just,native
 base,development,github-cli,native
 base,development,neovim,native

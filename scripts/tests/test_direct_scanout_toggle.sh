@@ -2,7 +2,7 @@
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
-readonly helper=${1:-"$repo_root/hypr-common/.local/bin/direct-scanout-toggle"}
+readonly helper=${1:-"$repo_root/home/dot_local/bin/executable_direct-scanout-toggle"}
 test_root=$(mktemp -d)
 trap 'rm -rf -- "$test_root"' EXIT
 

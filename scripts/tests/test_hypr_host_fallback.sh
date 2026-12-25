@@ -2,8 +2,8 @@
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
-common="$repo_root/hypr-common/.config/hypr"
-host="$repo_root/hypr-host/.config/hypr"
+common="$repo_root/home/dot_config/hypr"
+host="$repo_root/home/dot_config/hypr"
 
 for fragment in inputs user-inputs hardware-binds monitors; do
     test -f "$host/config/$fragment.lua"

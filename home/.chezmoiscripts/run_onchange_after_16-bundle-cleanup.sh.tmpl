@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# bundles: {{ .bundles | toJson }}
+# gpu_nvidia: {{ .gpu_nvidia }}
+# Remove managed optional bundle / capability files when deselected (since
+# .chezmoiignore skips them before .chezmoiremove runs).
+set -euo pipefail
+
+paths=()
+{{- if not (has "gaming-core" .bundles) }}
+paths+=(
+	".config/hypr/config/gaming.lua"
+	".config/MangoHud/MangoHud.conf"
+	".local/bin/game-run"
+	".local/bin/hypr-gaming"
+)
+{{- end }}
+{{- if not (has "gaming-launchers" .bundles) }}
+paths+=(
+	".config/noctalia/gaming.toml"
+	".local/bin/gaming-launcher"
+)
+{{- end }}
+{{- if not (has "gaming-tools" .bundles) }}
+paths+=(
+	".local/bin/game-bench-report"
+)
+{{- end }}
+{{- if not (has "backup" .bundles) }}
+paths+=(
+	".config/restic/dotfiles.excludes"
+	".config/restic/dotfiles.paths"
+	".config/systemd/user/restic-backup.service"
+	".config/systemd/user/restic-backup.timer"
+	".config/systemd/user/restic-maintenance.service"
+	".config/systemd/user/restic-maintenance.timer"
+	".local/lib/dotfiles/restic-env.sh"
+	".local/bin/desktop-backup"
+	".local/bin/desktop-backup-credential-init"
+	".local/bin/desktop-backup-init"
+	".local/bin/desktop-backup-maintenance"
+	".local/bin/dotfiles-backup"
+	".local/bin/dotfiles-backup-credential-init"
+	".local/bin/dotfiles-backup-init"
+	".local/bin/dotfiles-backup-maintenance"
+)
+{{- end }}
+{{- if not (has "productivity-extra" .bundles) }}
+paths+=(
+	".config/noctalia/zz-productivity-extra.toml"
+)
+{{- end }}
+{{- if not .gpu_nvidia }}
+paths+=(
+	".config/environment.d/90-nvidia-game-cache.conf"
+	".config/fish/functions/dgpu.fish"
+)
+{{- end }}
+
+for rel in "${paths[@]}"; do
+	target="$HOME/$rel"
+	if [[ -f "$target" || -L "$target" ]]; then
+		rm -f -- "$target"
+	fi
+done

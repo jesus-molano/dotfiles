@@ -94,7 +94,7 @@ check_backup() {
   systemctl --user is-enabled --quiet restic-backup.timer restic-maintenance.timer 2>/dev/null && ok 'Timers Restic habilitados' || info 'Timers Restic no habilitados'
 }
 check_android() {
-  if "$repo_root/android/.local/bin/android-sdk-check" >/dev/null 2>&1; then
+  if "$repo_root/home/dot_local/bin/executable_android-sdk-check" >/dev/null 2>&1; then
     ok 'SDK Android CLI y emulador disponibles'
   else
     warn 'SDK Android externo incompleto; ejecuta just android-check'
@@ -106,7 +106,8 @@ check_base_workflows() {
 	check 'Resolución y generación del host' env PYTHONDONTWRITEBYTECODE=1 python "$repo_root/scripts/tests/test_dotfiles_host.py"
 	check 'Versiones mínimas sin pins' "$repo_root/scripts/tests/test_runtime_compatibility.sh"
 	check 'CLI dotf sin perfiles' "$repo_root/scripts/tests/test_dotf_function.sh"
-	check 'Migración y rollback transaccional' "$repo_root/scripts/tests/test_install_transaction.sh"
+	check 'Migración desde Stow' "$repo_root/scripts/tests/test_migrate_from_stow.sh"
+	check 'Chezmoi apply hermético' "$repo_root/scripts/tests/test_chezmoi_apply.sh"
 	check 'Superficie y atajos portables' "$repo_root/scripts/tests/test_desktop_surface.sh"
   check 'Captura OCR a contexto' "$repo_root/scripts/tests/test_capture_context.sh"
   check 'Modo foco y demo reversible' "$repo_root/scripts/tests/test_desktop_focus_mode.sh"
@@ -129,14 +130,14 @@ check_base_workflows() {
   check 'Anchos de ventana' "$repo_root/scripts/tests/test_window_width.sh"
   check 'Migración de enlaces retirados' "$repo_root/scripts/tests/test_migrate_retired_desktop_links.sh"
   check 'Direct scanout reversible' "$repo_root/scripts/tests/test_direct_scanout_toggle.sh"
-  check 'Kanata' kanata --check -c "$repo_root/kanata/.config/kanata/config.kbd"
+  check 'Kanata' kanata --check -c "$repo_root/home/dot_config/kanata/config.kbd"
 }
 check_optional_config() {
   if has bundles gaming-core; then
     check 'Sesión gaming sin notificaciones' "$repo_root/scripts/tests/test_game_run_dnd.sh"
   else info 'Checks gaming-core no seleccionados'; fi
   if has bundles gaming-launchers; then
-    check 'Noctalia gaming' noctalia config validate "$repo_root/gaming-launchers/.config/noctalia/gaming.toml"
+    check 'Noctalia gaming' noctalia config validate "$repo_root/home/dot_config/noctalia/gaming.toml"
     check 'Launcher gaming por bundles' "$repo_root/scripts/tests/test_gaming_launcher.sh"
   else info 'Checks gaming-launchers no seleccionados'; fi
   if has bundles gaming-tools; then
@@ -319,18 +320,18 @@ check_audio_runtime() {
 if [[ "$mode" != live ]]; then
   printf 'Configuración reproducible\n'
   check_command 'Python 3 para resolver el host' python3
-  check_command 'GNU Stow disponible' stow
+  check_command 'Chezmoi disponible' chezmoi
   check_command 'Hyprland disponible' Hyprland
   check_command 'Noctalia disponible' noctalia
   check_minimum_versions
   if command -v noctalia >/dev/null 2>&1; then
-    noctalia config validate "$repo_root/noctalia/.config/noctalia/config.toml" >/dev/null 2>&1 && ok 'Noctalia base válido' || fail 'Noctalia base inválido'
+    noctalia config validate "$repo_root/home/dot_config/noctalia/config.toml" >/dev/null 2>&1 && ok 'Noctalia base válido' || fail 'Noctalia base inválido'
   fi
 	check 'Hyprland host genérico' env \
-		HYPR_HOST_DIR="$repo_root/hypr-host/.config/hypr" \
-		DOTFILES_DEPLOYED_HYPR_DIR="$repo_root/hypr-host/.config/hypr" \
-		DOTFILES_GENERATED_HYPR_DIR="$repo_root/hypr-host/.config/hypr" \
-		Hyprland --verify-config -c "$repo_root/hypr-common/.config/hypr/hyprland.lua"
+		HYPR_HOST_DIR="$repo_root/home/dot_config/hypr" \
+		DOTFILES_DEPLOYED_HYPR_DIR="$repo_root/home/dot_config/hypr" \
+		DOTFILES_GENERATED_HYPR_DIR="$repo_root/home/dot_config/hypr" \
+		Hyprland --verify-config -c "$repo_root/home/dot_config/hypr/hyprland.lua"
 	check_base_workflows
 	check_optional_config
   for bundle in gaming-core gaming-launchers gaming-tools backup local-ai productivity-extra; do check_bundle_packages "$bundle"; done
@@ -339,14 +340,14 @@ if [[ "$mode" != live ]]; then
   else info 'Capacidad gpu-nvidia no seleccionada'
   fi
   "$repo_root/scripts/tests/test_qmd_template.sh" && ok 'Plantilla QMD portable' || fail 'Plantilla QMD no portable'
-	check 'Stow hermético resuelto' "$repo_root/scripts/stow-lint.sh"
+	check 'Chezmoi hermético resuelto' "$repo_root/scripts/chezmoi-lint.sh"
   git -C "$repo_root" diff --check && ok 'Whitespace Git' || fail 'Whitespace Git'
 fi
 
 if [[ "$mode" != config ]]; then
   printf '\nHost vivo\n'
   check_snapshot
-	check 'Base CachyOS' "$repo_root/hypr-common/.local/bin/hypr-check-cachyos-base"
+	check 'Base CachyOS' "$repo_root/home/dot_local/bin/executable_hypr-check-cachyos-base"
 	if command -v noctalia >/dev/null 2>&1; then
 		noctalia_config="${XDG_CONFIG_HOME:-$HOME/.config}/noctalia"
 		if [[ -d "$noctalia_config" ]]; then

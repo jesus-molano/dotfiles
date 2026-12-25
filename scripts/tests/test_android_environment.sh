@@ -3,9 +3,9 @@
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
-environment="$repo_root/android/.config/environment.d/80-android-sdk.conf"
-fish_config="$repo_root/android/.config/fish/conf.d/android.fish"
-checker="$repo_root/android/.local/bin/android-sdk-check"
+environment="$repo_root/home/dot_config/environment.d/80-android-sdk.conf"
+fish_config="$repo_root/home/dot_config/fish/conf.d/android.fish"
+checker="$repo_root/home/dot_local/bin/executable_android-sdk-check"
 
 grep -Fqx 'ANDROID_HOME=${HOME}/.local/share/android-sdk' "$environment"
 grep -Fqx 'ANDROID_SDK_ROOT=${HOME}/.local/share/android-sdk' "$environment"

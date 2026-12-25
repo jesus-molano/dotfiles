@@ -2,7 +2,7 @@
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
-readonly helper=${1:-"$repo_root/hypr-common/.local/bin/appearance-switch"}
+readonly helper=${1:-"$repo_root/home/dot_local/bin/executable_appearance-switch"}
 test_root=$(mktemp -d)
 trap 'rm -rf -- "$test_root"' EXIT
 
@@ -339,9 +339,9 @@ import sys
 import tomllib
 
 root = Path(sys.argv[1])
-asset_root = root / 'noctalia/.local/share/wallpapers/noctalia-themes'
-catalog_path = root / 'noctalia/.config/noctalia/appearances/catalog.tsv'
-config_path = root / 'noctalia/.config/noctalia/config.toml'
+asset_root = root / 'home/dot_local/share/wallpapers/noctalia-themes'
+catalog_path = root / 'home/dot_config/noctalia/appearances/catalog.tsv'
+config_path = root / 'home/dot_config/noctalia/config.toml'
 sources_path = asset_root / 'SOURCES.md'
 with catalog_path.open(encoding='utf-8', newline='') as source:
     catalog = [row for row in csv.reader(source, delimiter='\t') if row and not row[0].startswith('#')]
@@ -352,7 +352,7 @@ ready_template = config['theme']['templates']['user']['appearance_ready']
 assert ready_template['index'] == 10000
 assert ready_template['output_path'] == '$XDG_STATE_HOME/dotfiles/appearance-switch/rendered-theme.json'
 assert ready_template['post_hook'].endswith('/appearance-switch template-ready')
-assert (root / 'noctalia/.config/noctalia/templates/appearance-ready.json').is_file()
+assert (root / 'home/dot_config/noctalia/templates/appearance-ready.json').is_file()
 
 assert wallpaper_config['directory'].endswith('/.local/state/dotfiles/appearance-switch/visible')
 assert len(catalog) == 9
@@ -372,13 +372,13 @@ def contrast_ratio(first, second):
     lighter, darker = sorted((relative_luminance(first), relative_luminance(second)), reverse=True)
     return (lighter + 0.05) / (darker + 0.05)
 
-with (root / 'noctalia/.config/noctalia/palettes/ProjectAtlas.json').open(encoding='utf-8') as source:
+with (root / 'home/dot_config/noctalia/palettes/ProjectAtlas.json').open(encoding='utf-8') as source:
     atlas_term = json.load(source)['dark']['terminal']
 for ansi in ('red', 'green', 'yellow', 'blue', 'magenta', 'cyan'):
     assert atlas_term['bright'][ansi] != atlas_term['normal'][ansi], f'ProjectAtlas bright.{ansi} debe distinguirse'
 
 for custom_name in ('FieldInstrument', 'MeridianIslands', 'SumiInk', 'WashiPaper', 'JadeTerrace', 'KuroiCarbon'):
-    with (root / f'noctalia/.config/noctalia/palettes/{custom_name}.json').open(encoding='utf-8') as source:
+    with (root / f'home/dot_config/noctalia/palettes/{custom_name}.json').open(encoding='utf-8') as source:
         payload = json.load(source)
     for variant in ('dark', 'light'):
         block = payload[variant]
@@ -399,14 +399,14 @@ for custom_name in ('FieldInstrument', 'MeridianIslands', 'SumiInk', 'WashiPaper
     assert relative_luminance(payload['light']['mSurface']) > 0.5
     assert relative_luminance(payload['dark']['mSurface']) < 0.2
 
-with (root / 'noctalia/.config/noctalia/palettes/ObsidianAmber.json').open(encoding='utf-8') as source:
+with (root / 'home/dot_config/noctalia/palettes/ObsidianAmber.json').open(encoding='utf-8') as source:
     obsidian_amber = json.load(source)['dark']
 assert obsidian_amber['mPrimary'] == '#ffc857'
 assert obsidian_amber['mSecondary'] == '#ff9f1c'
 assert obsidian_amber['mSurface'] == '#0a0907'
 assert obsidian_amber['terminal']['background'] == '#070604'
 
-with (root / 'noctalia/.config/noctalia/palettes/ViceAfterglow.json').open(encoding='utf-8') as source:
+with (root / 'home/dot_config/noctalia/palettes/ViceAfterglow.json').open(encoding='utf-8') as source:
     vice_afterglow = json.load(source)['dark']
 assert vice_afterglow['mPrimary'] == '#f77e9c'
 assert vice_afterglow['mSecondary'] == '#9b89f5'

@@ -1,0 +1,32 @@
+# Chezmoi configuration template for CachyOS desktop, AI-only Linux, and Windows.
+{{- $workingTree := .chezmoi.workingTree }}
+{{- $os := .chezmoi.os }}
+{{- if eq $os "windows" }}
+{{-   $aiClients := env "DOTFILES_AI_CLIENTS" }}
+{{-   if not $aiClients }}
+{{-     if stdinIsATTY }}
+{{-       $aiClients = promptStringOnce . "ai_clients" "AI clients to configure (claude,antigravity | all | claude | antigravity | codex)" "claude,antigravity" }}
+{{-     else }}
+{{-       $aiClients = "claude,antigravity" }}
+{{-     end }}
+{{-   end }}
+sourceDir = {{ $workingTree | quote }}
+
+[data]
+  mode = "ai-only"
+  bundles = []
+  gpu_nvidia = false
+  ai_clients = {{ $aiClients | quote }}
+{{- else }}
+{{-   $aiClientsEnv := env "DOTFILES_AI_CLIENTS" }}
+{{-   $rawJson := output "python3" (joinPath $workingTree "scripts/dotfiles_host.py") "--repo" $workingTree "chezmoi-data" "--safe-defaults" }}
+{{-   $raw := $rawJson | fromJson }}
+{{-   $aiClients := $aiClientsEnv | default $raw.ai_clients }}
+sourceDir = {{ $workingTree | quote }}
+
+[data]
+  mode = {{ $raw.mode | quote }}
+  bundles = {{ $raw.bundles | toJson }}
+  gpu_nvidia = {{ $raw.gpu_nvidia }}
+  ai_clients = {{ $aiClients | quote }}
+{{ end }}

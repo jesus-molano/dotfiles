@@ -3,7 +3,7 @@
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
-readonly helper=${1:-"$repo_root/hypr-common/.local/bin/demo-studio"}
+readonly helper=${1:-"$repo_root/home/dot_local/bin/executable_demo-studio"}
 test_root=$(mktemp -d)
 cleanup() { pkill -P "$$" 2>/dev/null || true; rm -rf -- "$test_root"; }
 trap cleanup EXIT

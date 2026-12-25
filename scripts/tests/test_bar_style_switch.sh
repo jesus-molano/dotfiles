@@ -2,9 +2,9 @@
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
-readonly helper=${1:-"$repo_root/hypr-common/.local/bin/bar-style-switch"}
-readonly styles_dir="$repo_root/noctalia/.config/noctalia/bar-styles"
-readonly base_config="$repo_root/noctalia/.config/noctalia/config.toml"
+readonly helper=${1:-"$repo_root/home/dot_local/bin/executable_bar-style-switch"}
+readonly styles_dir="$repo_root/home/dot_config/noctalia/bar-styles"
+readonly base_config="$repo_root/home/dot_config/noctalia/config.toml"
 test_root=$(mktemp -d)
 trap 'rm -rf -- "$test_root"' EXIT
 
@@ -203,7 +203,7 @@ if command -v hyprland >/dev/null 2>&1; then
 	mkdir -p "$verify_home/.local/state/dotfiles/bar-style"
 	cp -- "$hypr_state_lua" "$verify_home/.local/state/dotfiles/bar-style/hyprland.lua"
 	if ! BAR_STYLE_HYPR_STATE="$verify_home/.local/state/dotfiles/bar-style/hyprland.lua" \
-		hyprland --verify-config -c "$repo_root/hypr-common/.config/hypr/hyprland.lua" >/dev/null 2>&1; then
+		hyprland --verify-config -c "$repo_root/home/dot_config/hypr/hyprland.lua" >/dev/null 2>&1; then
 		rm -rf -- "$verify_home"
 		printf '%s\n' 'FAIL: hyprland --verify-config rechazó hyprland.lua generado.' >&2
 		exit 1
@@ -259,7 +259,7 @@ fi
 flock -u 8
 
 # Validate all 8 TOML fragments merged with base config.toml via noctalia config validate.
-python3 - "$styles_dir" "$repo_root/noctalia/.local/share/noctalia/plugins" "$base_config" <<'PY'
+python3 - "$styles_dir" "$repo_root/home/dot_local/share/noctalia/plugins" "$base_config" <<'PY'
 import sys
 import tomllib
 from pathlib import Path
@@ -340,7 +340,7 @@ if command -v noctalia >/dev/null 2>&1; then
 		rm -rf -- "$val_dir"
 	done
 	for plugin in ai-hub timer; do
-		if ! out=$(noctalia plugins lint "$repo_root/noctalia/.local/share/noctalia/plugins/$plugin" 2>&1); then
+		if ! out=$(noctalia plugins lint "$repo_root/home/dot_local/share/noctalia/plugins/$plugin" 2>&1); then
 			printf 'FAIL: noctalia plugins lint falló para %s:\n%s\n' "$plugin" "$out" >&2
 			exit 1
 		fi

@@ -12,11 +12,11 @@ import tomllib
 
 
 ROOT = Path(__file__).resolve().parents[2]
-NOCTALIA_CONFIG = ROOT / "noctalia/.config/noctalia/config.toml"
-STARSHIP_BASE = ROOT / "starship/.config/starship.toml"
-STARSHIP_TEMPLATE = ROOT / "noctalia/.config/noctalia/templates/project-atlas-starship.toml"
-BAT_TEMPLATE = ROOT / "noctalia/.config/noctalia/templates/project-atlas.tmTheme"
-MICRO_TEMPLATE = ROOT / "noctalia/.config/noctalia/templates/project-atlas.micro"
+NOCTALIA_CONFIG = ROOT / "home/dot_config/noctalia/config.toml"
+STARSHIP_BASE = ROOT / "home/dot_config/starship.toml"
+STARSHIP_TEMPLATE = ROOT / "home/dot_config/noctalia/templates/project-atlas-starship.toml"
+BAT_TEMPLATE = ROOT / "home/dot_config/noctalia/templates/project-atlas.tmTheme"
+MICRO_TEMPLATE = ROOT / "home/dot_config/noctalia/templates/project-atlas.micro"
 LEGACY_THEME_MODULES = ("gtk", "kitty", "kvantum", "micro")
 LEGACY_THEME_REFERENCES = (
     ROOT / "docs/reference/legacy-kitty.conf",
@@ -71,7 +71,7 @@ def main() -> None:
         generated_bat.write_text(render(BAT_TEMPLATE), encoding="utf-8")
         generated_micro.write_text(render(MICRO_TEMPLATE), encoding="utf-8")
         (config_home / "bat/config").write_text(
-            (ROOT / "shell/.config/bat/config").read_text(encoding="utf-8"),
+            (ROOT / "home/dot_config/bat/config").read_text(encoding="utf-8"),
             encoding="utf-8",
         )
 
@@ -96,16 +96,16 @@ def main() -> None:
         preview = run("bat", "--paging=never", "--style=plain", str(STARSHIP_BASE), env=env)
         assert "palette = \"project_atlas\"" in preview.stdout
 
-    assert (ROOT / "shell/.config/bat/config").read_text(encoding="utf-8") == '--theme="project-atlas"\n'
-    for shell in ("fish/.config/fish/config.fish", "shell/.bashrc", "shell/.zshrc"):
+    assert (ROOT / "home/dot_config/bat/config").read_text(encoding="utf-8") == '--theme="project-atlas"\n'
+    for shell in ("home/dot_config/fish/config.fish", "home/dot_bashrc", "home/dot_zshrc"):
         content = (ROOT / shell).read_text(encoding="utf-8")
         assert "noctalia/generated/starship.toml" in content
         assert "BAT_THEME" in content
-    assert "syntax-theme = project-atlas" in (ROOT / "git/.gitconfig").read_text(encoding="utf-8")
+    assert "syntax-theme = project-atlas" in (ROOT / "home/dot_gitconfig").read_text(encoding="utf-8")
 
     # Verify VS Code theme type flips atomically between dark and light.
     import json
-    helper = ROOT / "hypr-common/.local/bin/project-atlas-theme-settings"
+    helper = ROOT / "home/dot_local/bin/executable_project-atlas-theme-settings"
     with tempfile.TemporaryDirectory() as temporary:
         theme_file = Path(temporary) / "project-atlas-color-theme.json"
         env_vsc = os.environ | {"VSCODE_THEME_PATH": str(theme_file)}

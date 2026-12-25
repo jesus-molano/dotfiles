@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root={{ .chezmoi.workingTree | quote }}
+host_tool="$repo_root/scripts/dotfiles_host.py"
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles"
+caps_file="$state_dir/hardware/capabilities.json"
+host_file="${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/host.toml"
+
+if [[ ! -f "$caps_file" ]]; then
+	python3 "$host_tool" --repo "$repo_root" detect --write >/dev/null
+fi
+
+args=(--repo "$repo_root" resolve --write --install-staged --capabilities "$caps_file")
+if [[ ! -f "$host_file" ]]; then
+	args+=(--safe-defaults)
+fi
+python3 "$host_tool" "${args[@]}" >/dev/null

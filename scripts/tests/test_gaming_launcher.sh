@@ -3,7 +3,7 @@
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
-readonly launcher=${1:-"$repo_root/gaming-launchers/.local/bin/gaming-launcher"}
+readonly launcher=${1:-"$repo_root/home/dot_local/bin/executable_gaming-launcher"}
 test_root=$(mktemp -d)
 trap 'rm -rf -- "$test_root"' EXIT
 mkdir -p "$test_root/bin" "$test_root/state/gaming/benchmarks/demo/run-1"
@@ -62,14 +62,14 @@ import sys
 import tomllib
 
 root = Path(sys.argv[1])
-with (root / "gaming-launchers/.config/noctalia/gaming.toml").open("rb") as source:
+with (root / "home/dot_config/noctalia/gaming.toml").open("rb") as source:
     entry = tomllib.load(source)["shell"]["launcher"]["dmenu"]["entry"]["games"]
 assert entry["label"] == "Games"
 assert entry["glyph"] == "device-gamepad-2"
 assert entry["exec"] == "gaming-launcher run {selection}"
 
-gaming = (root / "gaming-core/.config/hypr/config/gaming.lua").read_text(encoding="utf-8")
-launcher = (root / "gaming-launchers/.local/bin/gaming-launcher").read_text(encoding="utf-8")
+gaming = (root / "home/dot_config/hypr/config/gaming.lua").read_text(encoding="utf-8")
+launcher = (root / "home/dot_local/bin/executable_gaming-launcher").read_text(encoding="utf-8")
 assert "command -v hypr-gaming" in launcher
 assert "exec uwsm app -- steam" in launcher
 assert 'match = { content = "game" }' in gaming

@@ -2,9 +2,9 @@
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
-readonly helper=${1:-"$repo_root/hypr-common/.local/bin/ensure-1password-tray"}
-readonly dropin="$repo_root/hypr-common/.config/systemd/user/app-1password@autostart.service.d/10-noctalia-ready.conf"
-readonly autostart="$repo_root/hypr-common/.config/hypr/config/autostart.lua"
+readonly helper=${1:-"$repo_root/home/dot_local/bin/executable_ensure-1password-tray"}
+readonly dropin="$repo_root/home/dot_config/systemd/user/app-1password@autostart.service.d/10-noctalia-ready.conf"
+readonly autostart="$repo_root/home/dot_config/hypr/config/autostart.lua"
 test_root=$(mktemp -d)
 trap 'rm -rf -- "$test_root"' EXIT
 mkdir -p "$test_root/bin"

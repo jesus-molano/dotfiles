@@ -1,60 +1,50 @@
-# Recuperación y rollback
+# Recuperación y backups
 
 Hay tres ámbitos distintos. No mezcles sus mecanismos:
 
 | Ámbito | Mecanismo |
 |---|---|
-| HOME, enlaces Stow, generados y servicios de usuario gestionados | transacción de `install.sh` |
-| Paquetes Pacman/AUR y Flatpaks | estado del gestor de paquetes; no se revierte automáticamente |
-| `/etc` | journal y preimágenes de `system-etc-transaction.sh` |
+| HOME y archivos gestionados | Chezmoi (`chezmoi diff`, `chezmoi apply`, historial Git) |
+| Capa de IA (`~/.claude`, `~/.codex`, `~/.gemini`) | Backups privados transaccionales de `sync-ai.py` |
+| Paquetes Pacman/AUR y Flatpaks | Estado del gestor de paquetes; no se revierte automáticamente |
+| `/etc` | Journal y preimágenes de `system-etc-transaction.sh` |
 
-## Rollback de un despliegue HOME
+## Recuperación en HOME (Chezmoi)
 
-Cada aplicación crea un snapshot bajo
-`$XDG_STATE_HOME/dotfiles/migrations/`. Antes de aplicar:
+Chezmoi nunca sobrescribe cambios locales en silencio: muestra el diff y pregunta qué hacer. Si quieres deshacer un cambio tras un `git pull`:
 
-~~~bash
-dotf host rollback
-~~~
+```bash
+chezmoi diff
+git -C ~/.dotfiles log -n 10 --oneline
+git -C ~/.dotfiles revert <commit>
+chezmoi apply
+```
 
-Este comando solo previsualiza la última transacción. Para restaurarla:
+Si la migración inicial desde GNU Stow falló o necesitas inspeccionar qué symlinks se retiraron, el listado exacto queda guardado en:
 
-~~~bash
-dotf host rollback --apply
-~~~
+```text
+$XDG_STATE_HOME/dotfiles/stow-migration-backup-YYYYMMDD-HHMMSS.tsv
+```
 
-El rollback se niega a sobrescribir un generado modificado después del
-despliegue. Si no puede completar una restauración, conserva el snapshot y marca
-`rollback-incomplete`. Corrige primero esa condición antes de volver a aplicar.
+## Recuperación de la capa de IA
 
-Si Fish todavía no está desplegado, usa el CLI directo desde el checkout:
+Cada ejecución de `sync-ai.py apply` con cambios guarda un journal y snapshot privado en:
 
-~~~bash
-./scripts/dotfiles_host.py rollback
-./scripts/dotfiles_host.py rollback --apply
-~~~
+```text
+$XDG_STATE_HOME/dotfiles/ai/backups/<timestamp>/transaction.json
+```
 
-Los paquetes, Flatpaks, juegos, librerías y backups permanecen instalados. Esta
-decisión evita desinstalar dependencias que ya usaba el equipo antes del apply.
+Para revertir esa transacción:
 
-## Retirar la composición aplicada
-
-~~~bash
-just remove
-~~~
-
-La receta simula, exige `RETIRAR` y retira exactamente los enlaces y generados
-del último plan aplicado. No vuelve a resolver el hardware actual para adivinar
-qué retirar.
+```bash
+python3 ~/.dotfiles/scripts/sync-ai.py rollback --backup <ruta-del-backup>
+```
 
 ## Recuperación de /etc
 
-Cada `just apply-system MODULO` guarda `journal.tsv` y `preimages/` bajo
-`$XDG_STATE_HOME/dotfiles/system-backups/`. Un fallo, `INT` o `TERM` durante la
-copia activa el rollback automático.
+Cada `just apply-system MODULO` guarda `journal.tsv` y `preimages/` bajo `$XDG_STATE_HOME/dotfiles/system-backups/`. Un fallo, `INT` o `TERM` durante la copia activa el rollback automático.
 
-Una aplicación correcta no tiene todavía una orden `rollback-system`. Para una
-restauración posterior:
+Para una restauración posterior:
 
 1. Lee `$XDG_STATE_HOME/dotfiles/last-system-backup`.
 2. Abre el `journal.tsv` de ese snapshot.
@@ -62,24 +52,8 @@ restauración posterior:
 4. Restaura solo los destinos confirmados con Polkit.
 5. Ejecuta la recarga específica del subsistema afectado.
 
-No copies a ciegas todo `preimages/` sobre `/etc`. Consulta
-[SYSTEM-ETC.md](SYSTEM-ETC.md).
-
-## Migración desde módulos legacy
-
-La retirada de módulos legacy requiere dos commits:
-
-1. El commit A añade la composición nueva y conserva las fuentes antiguas.
-2. Aplica A desde el checkout canónico y valida configuración, teclado, audio,
-   Noctalia y los bundles seleccionados.
-3. El commit B retira módulos, aliases y documentación antiguos.
-4. Conserva el snapshot de A hasta demostrar que B funciona en vivo.
-
-No combines ambas fases. Un host que no haya aplicado A no debe saltar a B.
+No copies a ciegas todo `preimages/` sobre `/etc`. Consulta [SYSTEM-ETC.md](SYSTEM-ETC.md).
 
 ## Recuperación desde Restic
 
-Restaura primero en un directorio vacío y verifica el contenido. El backup
-incluye el checkout canónico con objetos Git y la configuración privada del
-host. Sigue [BACKUP-AND-SECRETS.md](BACKUP-AND-SECRETS.md) para seleccionar el
-host y el snapshot exactos.
+Restaura primero en un directorio vacío y verifica el contenido. El backup incluye el checkout canónico con objetos Git y la configuración privada del host. Sigue [BACKUP-AND-SECRETS.md](BACKUP-AND-SECRETS.md) para seleccionar el host y el snapshot exactos.

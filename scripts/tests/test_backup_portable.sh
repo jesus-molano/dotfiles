@@ -2,8 +2,8 @@
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
-backup_helper="$repo_root/backup/.local/bin/dotfiles-backup"
-maintenance_helper="$repo_root/backup/.local/bin/dotfiles-backup-maintenance"
+backup_helper="$repo_root/home/dot_local/bin/executable_dotfiles-backup"
+maintenance_helper="$repo_root/home/dot_local/bin/executable_dotfiles-backup-maintenance"
 test_root=$(mktemp -d)
 trap 'rm -rf -- "$test_root"' EXIT
 mkdir -p "$test_root/bin" "$test_root/config/restic" "$test_root/config/dotfiles" \
@@ -15,7 +15,7 @@ printf '%s/%s\n' '~' dev >>"$test_root/config/restic/dotfiles.paths"
 : >"$test_root/config/restic/dotfiles.excludes"
 printf '%s\n' "$test_root/alternate-checkout" >"$test_root/config/dotfiles/repo"
 printf '%s\n' '/mnt/backups/restic-desktop' >"$test_root/config/restic/repository"
-cp -- "$repo_root/backup/.local/lib/dotfiles/restic-env.sh" \
+cp -- "$repo_root/home/dot_local/lib/dotfiles/restic-env.sh" \
 	"$test_root/home/.local/lib/dotfiles/restic-env.sh"
 
 cat >"$test_root/bin/restic" <<'EOF'
@@ -116,12 +116,12 @@ grep -Fxq "$test_root/home/dev" "$test_root/paths"
 grep -Fxq "$test_root/config/dotfiles" "$test_root/paths"
 if grep -Fq "$test_root/alternate-checkout" "$test_root/output"; then exit 1; fi
 grep -Fxq '/mnt/backups/restic-desktop' "$test_root/config/restic/repository"
-if grep -Fq '.dotfiles' "$repo_root/backup/.config/restic/dotfiles.paths"; then exit 1; fi
+if grep -Fq '.dotfiles' "$repo_root/home/dot_config/restic/dotfiles.paths"; then exit 1; fi
 dev_entry=$(printf '%s/%s' '~' dev)
-grep -Fxq "$dev_entry" "$repo_root/backup/.config/restic/dotfiles.paths"
-if grep -Fq '.git/objects' "$repo_root/backup/.config/restic/dotfiles.excludes"; then exit 1; fi
-if grep -Fq 'RESTIC_REPOSITORY=' "$repo_root/backup/.config/systemd/user/restic-backup.service"; then exit 1; fi
-if grep -Fq 'RESTIC_REPOSITORY=' "$repo_root/backup/.config/systemd/user/restic-maintenance.service"; then exit 1; fi
+grep -Fxq "$dev_entry" "$repo_root/home/dot_config/restic/dotfiles.paths"
+if grep -Fq '.git/objects' "$repo_root/home/dot_config/restic/dotfiles.excludes"; then exit 1; fi
+if grep -Fq 'RESTIC_REPOSITORY=' "$repo_root/home/dot_config/systemd/user/restic-backup.service"; then exit 1; fi
+if grep -Fq 'RESTIC_REPOSITORY=' "$repo_root/home/dot_config/systemd/user/restic-maintenance.service"; then exit 1; fi
 canary="$test_root/state/dotfiles-backup/canary.txt"
 [[ -f "$canary" && ! -L "$canary" ]]
 [[ $(stat -c '%a' "$canary") == 600 ]]

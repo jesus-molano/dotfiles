@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
-helper="$repo_root/shell/.local/bin/desktop-notify"
+helper="$repo_root/home/dot_local/bin/executable_desktop-notify"
 test_root=$(mktemp -d)
 trap 'rm -rf -- "$test_root"' EXIT
 mkdir -p "$test_root/bin"
@@ -25,7 +25,7 @@ grep -Fxq 'noctalia:msg notification-show Backup -- Error' "$TEST_LOG"
 # Antigravity Stop hook notifies via desktop-notify and emits {"decision":"stop"}.
 mkdir -p "$test_root/home/.local/bin"
 ln -s "$helper" "$test_root/home/.local/bin/desktop-notify"
-stop_out=$(HOME="$test_root/home" PATH="$test_root/bin:$PATH" "$repo_root/shell/.local/bin/antigravity-notify" <<<'{"prompt":"secret"}')
+stop_out=$(HOME="$test_root/home" PATH="$test_root/bin:$PATH" "$repo_root/home/dot_local/bin/executable_antigravity-notify" <<<'{"prompt":"secret"}')
 [[ "$stop_out" == '{"decision":"stop"}' ]]
 grep -Fxq 'Antigravity' "$TEST_LOG"
 grep -Fxq 'Turno completado' "$TEST_LOG"

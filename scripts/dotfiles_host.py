@@ -845,6 +845,133 @@ def cmd_detect(args: argparse.Namespace) -> int:
     return 0
 
 
+def gum_available() -> bool:
+    return shutil.which("gum") is not None and sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def prompt_confirm(message: str, default: bool = False) -> bool:
+    if gum_available():
+        cmd = ["gum", "confirm", "--default=" + ("true" if default else "false"), message]
+        res = subprocess.run(cmd, check=False)
+        return res.returncode == 0
+    suffix = "S/n" if default else "s/N"
+    while True:
+        answer = input(f"{message} [{suffix}]: ").strip().lower()
+        if answer == "":
+            return default
+        if answer in ("s", "si", "sí", "y", "yes"):
+            return True
+        if answer in ("n", "no"):
+            return False
+        print("Respuesta inválida. Usa s o n.", file=sys.stderr)
+
+
+def prompt_input(label: str, default: str = "") -> str:
+    if gum_available():
+        cmd = ["gum", "input", "--prompt", f"{label}: ", f"--value={default}"]
+        res = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, check=False)
+        if res.returncode != 0:
+            raise ValueError("Configuración cancelada por el usuario.")
+        return res.stdout.rstrip("\n")
+    suffix = f" [{default}]" if default else ""
+    answer = input(f"{label}{suffix}: ").strip()
+    return answer if answer else default
+
+
+def prompt_bundles(available: list[str], current: list[str]) -> list[str]:
+    if gum_available():
+        cmd = ["gum", "choose", "--no-limit", "--header", "Bundles opcionales (Espacio para marcar, Enter para confirmar):"]
+        for item in current:
+            if item in available:
+                cmd.extend(["--selected", item])
+        cmd.extend(available)
+        res = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, check=False)
+        if res.returncode != 0:
+            raise ValueError("Configuración cancelada por el usuario.")
+        chosen = [line.strip() for line in res.stdout.splitlines() if line.strip()]
+        return string_list(chosen, "bundles")
+    known = ", ".join(available)
+    current_label = ",".join(current) or "base"
+    while True:
+        answer = input(
+            f"Bundles disponibles: {known}\n"
+            f"Bundles separados por comas; usa base/none para ninguno [{current_label}]: "
+        ).strip()
+        if not answer:
+            return list(current)
+        if answer.lower() in ("base", "none"):
+            return []
+        try:
+            chosen = string_list([item.strip() for item in answer.split(",") if item.strip()], "bundles")
+            unknown = sorted(set(chosen) - set(available))
+            if unknown:
+                print(f"Bundles desconocidos: {', '.join(unknown)}", file=sys.stderr)
+                continue
+            return chosen
+        except ValueError as error:
+            print(str(error), file=sys.stderr)
+
+
+def staged_manifest_path() -> Path:
+    return state_root() / "generated-manifest.json"
+
+
+def staged_targets() -> dict[str, tuple[Path, Path]]:
+    config = xdg_path("XDG_CONFIG_HOME", "~/.config")
+    staged = state_root() / "staged"
+    return {
+        "qmd": (staged / "qmd" / "index.yml", config / "qmd" / "index.yml"),
+        "restic": (staged / "restic" / "repository", config / "restic" / "repository"),
+        "noctalia": (staged / "noctalia" / "zz-host-overrides.toml", config / "noctalia" / "zz-host-overrides.toml"),
+    }
+
+
+def install_staged_configs(plan: dict[str, Any]) -> None:
+    """Install generated host configs atomically into XDG_CONFIG_HOME and clean deselected ones."""
+    manifest_file = staged_manifest_path()
+    previous: dict[str, str] = {}
+    if manifest_file.is_file():
+        try:
+            loaded = json.loads(manifest_file.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                previous = {str(k): str(v) for k, v in loaded.items()}
+        except (OSError, json.JSONDecodeError):
+            previous = {}
+    selected = {
+        "qmd": "productivity-extra" in plan.get("bundles", []),
+        "restic": "backup" in plan.get("bundles", []),
+        "noctalia": plan.get("noctalia_configured") is True,
+    }
+    current: dict[str, str] = {}
+    for key, (source, target) in staged_targets().items():
+        if selected.get(key) and source.is_file():
+            if target.is_dir() and not target.is_symlink():
+                raise ValueError(f"El destino generado es un directorio: {target}")
+            contents = source.read_text(encoding="utf-8")
+            write_private(target, contents)
+            current[key] = hashlib.sha256(contents.encode("utf-8")).hexdigest()
+        elif key in previous and target.is_file() and not target.is_symlink():
+            actual = hashlib.sha256(target.read_bytes()).hexdigest()
+            if actual == previous[key]:
+                target.unlink()
+    write_private(manifest_file, json.dumps(current, indent=2, sort_keys=True) + "\n")
+
+
+def detect_desktop_mode() -> str:
+    """Return 'desktop' on Arch/CachyOS with CachyOS repos configured, else 'ai-only'."""
+    if not shutil.which("pacman"):
+        return "ai-only"
+    pacman_conf = Path("/etc/pacman.conf")
+    if pacman_conf.is_file():
+        try:
+            text = pacman_conf.read_text(encoding="utf-8", errors="ignore")
+            if "[cachyos" in text:
+                return "desktop"
+        except OSError:
+            pass
+    return "ai-only"
+
+
 def cmd_configure(args: argparse.Namespace) -> int:
     repo = repository(args.repo)
     path = host_path(args.host_config)
@@ -862,72 +989,64 @@ def cmd_configure(args: argparse.Namespace) -> int:
         raise ValueError("--interactive requiere una terminal")
     interactive = sys.stdin.isatty()
     if interactive:
-        known = ", ".join(load_contract(repo).get("bundles", {}).keys())
-        current = ",".join(host["bundles"]) or "base"
-        answer = input(
-            f"Bundles disponibles: {known}\n"
-            f"Bundles separados por comas; usa base/none para ninguno [{current}]: "
-        ).strip()
-        if answer:
-            if answer.lower() in ("base", "none"):
-                host["bundles"] = []
-            else:
-                host["bundles"] = string_list(
-                    [item.strip() for item in answer.split(",") if item.strip()], "bundles"
-                )
+        available_bundles = list(load_contract(repo).get("bundles", {}).keys())
+        host["bundles"] = prompt_bundles(available_bundles, host["bundles"])
+
         input_config = host.setdefault("input", {})
         if not isinstance(input_config, dict):
             raise ValueError("input debe ser una tabla")
         current_layouts = input_config.get("keyboard_layouts", ["us"])
-        layout_answer = input("Layouts de teclado, en orden [" + ",".join(current_layouts) + "]: ").strip()
-        if layout_answer:
+        while True:
+            layout_answer = prompt_input("Layouts de teclado, en orden", ",".join(current_layouts))
             keyboard_layouts = [item.strip() for item in layout_answer.split(",") if item.strip()]
-            if not keyboard_layouts or not all(re.fullmatch(r"[a-z]{2}", item) for item in keyboard_layouts):
-                raise ValueError("Layouts de teclado inválidos")
-            input_config["keyboard_layouts"] = keyboard_layouts
+            if keyboard_layouts and all(re.fullmatch(r"[a-z]{2}", item) for item in keyboard_layouts):
+                input_config["keyboard_layouts"] = keyboard_layouts
+                break
+            print("Layouts inválidos. Usa códigos de 2 letras separados por comas (ej. es,us).", file=sys.stderr)
+
         noctalia_defaults = normalize_noctalia_preferences(host.get("noctalia", {}))
         location = noctalia_defaults["location"]
         recorder = noctalia_defaults["screen_recorder"]
-        automatic_answer = input(
-            "Localización automática de Noctalia "
-            f"[{'S/n' if location['auto_locate'] else 's/N'}]: "
-        ).strip().lower()
-        if automatic_answer not in ("", "s", "si", "sí", "n", "no"):
-            raise ValueError("Respuesta de localización automática inválida")
-        if automatic_answer:
-            location["auto_locate"] = automatic_answer in ("s", "si", "sí")
+        location["auto_locate"] = prompt_confirm("¿Localización automática de Noctalia?", default=location["auto_locate"])
         if location["auto_locate"]:
             location["latitude"], location["longitude"] = 0.0, 0.0
         else:
-            for key, label in (("latitude", "Latitud"), ("longitude", "Longitud")):
-                answer = input(f"{label} local [{location[key]}]: ").strip()
-                if answer:
+            for key, label, minimum, maximum in (("latitude", "Latitud", -90, 90), ("longitude", "Longitud", -180, 180)):
+                while True:
+                    answer = prompt_input(f"{label} local", str(location[key]))
                     try:
-                        location[key] = float(answer)
-                    except ValueError as error:
-                        raise ValueError(f"{label} local inválida") from error
-        schedule_answer = input(
-            "Horario nocturno personalizado "
-            f"[{'S/n' if location['custom_schedule'] else 's/N'}]: "
-        ).strip().lower()
-        if schedule_answer not in ("", "s", "si", "sí", "n", "no"):
-            raise ValueError("Respuesta de horario nocturno inválida")
-        if schedule_answer:
-            location["custom_schedule"] = schedule_answer in ("s", "si", "sí")
+                        value = float(answer)
+                        if minimum <= value <= maximum:
+                            location[key] = value
+                            break
+                    except ValueError:
+                        pass
+                    print(f"{label} inválida (rango {minimum}..{maximum}).", file=sys.stderr)
+        location["custom_schedule"] = prompt_confirm("¿Horario nocturno personalizado?", default=location["custom_schedule"])
         if location["custom_schedule"]:
-            for key, label in (("sunrise", "Amanecer"), ("sunset", "Anochecer")):
-                answer = input(f"{label}, HH:MM [{location[key]}]: ").strip()
-                if answer:
-                    location[key] = answer
-        resolution_answer = input(f"Resolución de grabación [{recorder['resolution']}]: ").strip()
-        if resolution_answer:
-            recorder["resolution"] = resolution_answer
-        frame_rate_answer = input(f"FPS de grabación [{recorder['frame_rate']}]: ").strip()
-        if frame_rate_answer:
+            for key, label in (("sunrise", "Amanecer (HH:MM)"), ("sunset", "Anochecer (HH:MM)")):
+                while True:
+                    answer = prompt_input(label, str(location[key]))
+                    if re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", answer):
+                        location[key] = answer
+                        break
+                    print("Formato inválido. Usa HH:MM (ej. 07:30).", file=sys.stderr)
+        while True:
+            resolution_answer = prompt_input("Resolución de grabación", str(recorder["resolution"]))
+            if re.fullmatch(r"[1-9][0-9]{2,4}x[1-9][0-9]{2,4}", resolution_answer):
+                recorder["resolution"] = resolution_answer
+                break
+            print("Formato inválido. Usa ANCHOxALTO (ej. 1920x1080).", file=sys.stderr)
+        while True:
+            frame_rate_answer = prompt_input("FPS de grabación", str(recorder["frame_rate"]))
             try:
-                recorder["frame_rate"] = int(frame_rate_answer)
-            except ValueError as error:
-                raise ValueError("FPS de grabación inválidos") from error
+                fps = int(frame_rate_answer)
+                if 1 <= fps <= 240:
+                    recorder["frame_rate"] = fps
+                    break
+            except ValueError:
+                pass
+            print("FPS inválidos (1..240).", file=sys.stderr)
         host["noctalia"] = {"location": location, "screen_recorder": recorder}
         normalize_noctalia_preferences(host["noctalia"])
     touchpad = any(item.get("class") == "touchpad" for item in detected.get("inputs", []) if isinstance(item, dict))
@@ -947,15 +1066,16 @@ def cmd_configure(args: argparse.Namespace) -> int:
         if not isinstance(backup_config.get("repository"), str) or not backup_config["repository"].strip():
             if not interactive:
                 raise ValueError("El bundle backup requiere backup.repository")
-            repository_answer = input("Repositorio Restic de este equipo: ").strip()
-            if not repository_answer:
-                raise ValueError("El bundle backup requiere backup.repository")
-            backup_config["repository"] = repository_answer
+            while True:
+                repository_answer = prompt_input("Repositorio Restic de este equipo")
+                if repository_answer.strip():
+                    backup_config["repository"] = repository_answer.strip()
+                    break
+                print("El bundle backup requiere un repositorio Restic.", file=sys.stderr)
     if interactive and touchpad and "natural_scroll" not in input_config.get("touchpad", {}):
-        natural_answer = input("Scroll natural del touchpad [s/N]: ").strip().lower()
-        if natural_answer not in ("", "s", "si", "sí", "n", "no"):
-            raise ValueError("Respuesta de scroll natural inválida")
-        input_config.setdefault("touchpad", {})["natural_scroll"] = natural_answer in ("s", "si", "sí")
+        input_config.setdefault("touchpad", {})["natural_scroll"] = prompt_confirm(
+            "¿Activar scroll natural en el touchpad?", default=False
+        )
     if touchpad:
         touchpad_config = input_config.setdefault("touchpad", {})
         if not isinstance(touchpad_config, dict):
@@ -984,23 +1104,23 @@ def cmd_configure(args: argparse.Namespace) -> int:
         if isinstance(monitor, dict) and SAFE_NAME.fullmatch(str(monitor.get("name", ""))) and monitor["name"] not in known_displays:
             position, scale, vrr = "auto", 1.0, False
             if interactive:
-                position_answer = input(f"Posición de {monitor['name']} [auto]: ").strip()
-                scale_answer = input(f"Escala de {monitor['name']} [1]: ").strip()
-                vrr_answer = input(f"VRR de {monitor['name']} [s/N]: ").strip().lower()
-                if position_answer:
-                    if not re.fullmatch(r"-?[0-9]{1,5}x-?[0-9]{1,5}", position_answer):
-                        raise ValueError(f"Posición inválida para {monitor['name']}")
-                    position = position_answer
-                if scale_answer:
+                while True:
+                    position_answer = prompt_input(f"Posición de {monitor['name']}", "auto")
+                    if position_answer == "auto" or re.fullmatch(r"-?[0-9]{1,5}x-?[0-9]{1,5}", position_answer):
+                        position = position_answer
+                        break
+                    print("Posición inválida. Usa auto o XxY (ej. 0x0).", file=sys.stderr)
+                while True:
+                    scale_answer = prompt_input(f"Escala de {monitor['name']}", "1")
                     try:
-                        scale = float(scale_answer)
-                    except ValueError as error:
-                        raise ValueError(f"Escala inválida para {monitor['name']}") from error
-                    if not 0.5 <= scale <= 4:
-                        raise ValueError(f"Escala inválida para {monitor['name']}")
-                if vrr_answer not in ("", "s", "si", "sí", "n", "no"):
-                    raise ValueError(f"Respuesta VRR inválida para {monitor['name']}")
-                vrr = vrr_answer in ("s", "si", "sí")
+                        parsed_scale = float(scale_answer)
+                        if 0.5 <= parsed_scale <= 4:
+                            scale = parsed_scale
+                            break
+                    except ValueError:
+                        pass
+                    print("Escala inválida (0.5..4).", file=sys.stderr)
+                vrr = prompt_confirm(f"¿Activar VRR en {monitor['name']}?", default=False)
             displays.append({"name": monitor["name"], "mode": "preferred", "position": position, "scale": scale, "vrr": vrr})
     plan = resolve(repo, host, detected, safe_defaults=True)
     generated_hypr(plan)
@@ -1021,6 +1141,8 @@ def cmd_resolve(args: argparse.Namespace) -> int:
     if args.write:
         write_plan_and_hypr(plan)
         write_private(repo_registry_path(), str(repo) + "\n")
+        if getattr(args, "install_staged", False):
+            install_staged_configs(plan)
     print(json.dumps(plan, indent=2, sort_keys=True))
     return 0
 
@@ -1033,18 +1155,71 @@ def cmd_refresh(args: argparse.Namespace) -> int:
     detected = detect()
     previous = read_capabilities()
     if previous and previous.get("fingerprint") != detected.get("fingerprint"):
-        keys = ("gpu_vendors", "monitors", "has_internal_panel", "backlights", "batteries", "inputs", "audio")
-        changes = {key: {"before": previous.get(key), "after": detected.get(key)} for key in keys if previous.get(key) != detected.get(key)}
-        print("Cambios detectados (host.toml no se modifica):\n" + json.dumps(changes, indent=2, ensure_ascii=False), file=sys.stderr)
-        if not args.yes:
-            if not sys.stdin.isatty():
-                raise ValueError("El snapshot cambió; revisa el diff y repite con --yes")
-            print("Escribe ACTUALIZAR para guardar el snapshot: ", end="", file=sys.stderr)
-            if input().strip() != "ACTUALIZAR":
-                return 1
+        meaningful_keys = ("gpu_vendors", "monitors", "has_internal_panel", "backlights")
+        meaningful_changes = {
+            key: {"before": previous.get(key), "after": detected.get(key)}
+            for key in meaningful_keys
+            if previous.get(key) != detected.get(key)
+        }
+        if meaningful_changes:
+            print(
+                "Cambios de hardware detectados (host.toml no se modifica):\n"
+                + json.dumps(meaningful_changes, indent=2, ensure_ascii=False),
+                file=sys.stderr,
+            )
+            if not args.yes and sys.stdin.isatty():
+                if not prompt_confirm("¿Actualizar el snapshot de hardware con estos cambios?", default=True):
+                    return 1
     write_private(capabilities_path(), json.dumps(detected, indent=2, sort_keys=True) + "\n")
     args.capabilities = str(capabilities_path())
     return cmd_resolve(args)
+
+
+def cmd_chezmoi_data(args: argparse.Namespace) -> int:
+    repo = repository(args.repo)
+    mode = args.mode or os.environ.get("DOTFILES_MODE") or detect_desktop_mode()
+    if mode not in ("desktop", "ai-only"):
+        raise ValueError(f"Modo inválido: {mode}")
+    host_config_arg = args.host_config or os.environ.get("DOTFILES_HOST_CONFIG") or None
+    caps_arg = args.capabilities or os.environ.get("DOTFILES_CAPABILITIES_JSON") or None
+    safe_defaults = bool(args.safe_defaults or os.environ.get("DOTFILES_SAFE_DEFAULTS") == "1")
+    configured_host = host_path(host_config_arg)
+    if (
+        mode == "desktop"
+        and not configured_host.is_file()
+        and not safe_defaults
+        and sys.stdin.isatty()
+    ):
+        print("Primera instalación: se abrirá el asistente de configuración del equipo.", file=sys.stderr)
+        configure_args = argparse.Namespace(
+            repo=str(repo),
+            host_config=host_config_arg,
+            bundle=None,
+            interactive=True,
+        )
+        cmd_configure(configure_args)
+    caps_file = Path(caps_arg) if caps_arg else None
+    caps = read_capabilities(caps_file)
+    if mode == "desktop" and not caps and not caps_arg:
+        caps = detect()
+    host = load_toml(configured_host)
+    if not host and mode == "desktop" and not safe_defaults:
+        raise ValueError("Falta host.toml; ejecuta dotf host configure o usa --safe-defaults")
+    plan = resolve(repo, host, caps, safe_defaults=True) if mode == "desktop" else {
+        "bundles": [],
+        "capabilities": [],
+        "package_scopes": [],
+    }
+    ai_clients = "all" if mode == "desktop" or sys.platform != "win32" else "claude,antigravity"
+    payload = {
+        "mode": mode,
+        "bundles": plan["bundles"],
+        "gpu_nvidia": "gpu-nvidia" in plan["capabilities"],
+        "ai_clients": ai_clients,
+        "package_scopes": plan["package_scopes"],
+    }
+    print(json.dumps(payload, sort_keys=True))
+    return 0
 
 
 def cmd_export(args: argparse.Namespace) -> int:
@@ -1091,914 +1266,6 @@ def cmd_export(args: argparse.Namespace) -> int:
     print(destination)
     return 0
 
-
-def migration_target(requested: str | None) -> Path:
-    root = state_root() / "migrations"
-    if requested:
-        if "/" in requested or requested in (".", ".."):
-            raise ValueError("Identificador de migración inválido")
-        target = (root / requested).resolve()
-    else:
-        last = state_root() / "last-migration"
-        if not last.is_file():
-            raise ValueError("No existe una migración para restaurar")
-        target = Path(last.read_text(encoding="utf-8").strip()).resolve()
-    root_resolved = root.resolve()
-    if target.parent != root_resolved or not (target / "plan.json").is_file() or not (target / "legacy-modules").is_file():
-        raise ValueError("Migración fuera del directorio seguro o incompleta")
-    return target
-
-
-def verify_migration_checksums(target: Path) -> None:
-    checksums = target / "SHA256SUMS"
-    if not checksums.is_file():
-        raise ValueError("La migración no tiene SHA256SUMS")
-    for line in checksums.read_text(encoding="utf-8").splitlines():
-        match = re.fullmatch(r"([0-9a-f]{64})\s+\*?(.+)", line)
-        if not match:
-            raise ValueError("SHA256SUMS inválido")
-        expected, relative = match.groups()
-        candidate = (target / relative).resolve()
-        if candidate != target and target not in candidate.parents or not candidate.is_file():
-            raise ValueError("SHA256SUMS referencia una ruta insegura")
-        actual = hashlib.sha256(candidate.read_bytes()).hexdigest()
-        if actual != expected:
-            raise ValueError(f"Checksum inválido: {relative}")
-
-
-def rewrite_migration_checksums(target: Path) -> None:
-    checksum_lines = []
-    for path in sorted(item for item in target.rglob("*") if item.is_file() and not item.is_symlink() and item.name not in ("SHA256SUMS", "status")):
-        checksum_lines.append(hashlib.sha256(path.read_bytes()).hexdigest() + "  " + str(path.relative_to(target)))
-    write_private(target / "SHA256SUMS", "\n".join(checksum_lines) + "\n")
-
-
-def fsync_path(path: Path) -> None:
-    flags = os.O_RDONLY
-    if path.is_dir():
-        flags |= getattr(os, "O_DIRECTORY", 0)
-    try:
-        descriptor = os.open(path, flags)
-    except OSError as error:
-        raise ValueError(f"No se pudo abrir el checkpoint durable: {path}") from error
-    try:
-        os.fsync(descriptor)
-    except OSError as error:
-        raise ValueError(f"No se pudo sincronizar el checkpoint durable: {path}") from error
-    finally:
-        os.close(descriptor)
-
-
-def persist_migration_checkpoint(target: Path) -> None:
-    """Flush the newest journal and checksum before a Python-side mutation."""
-    rewrite_migration_checksums(target)
-    for path in sorted(item for item in target.rglob("*") if item.is_file() and not item.is_symlink()):
-        fsync_path(path)
-    fsync_path(target)
-    fsync_path(target.parent)
-
-
-def valid_link_relative(relative: str) -> bool:
-    """Return true only for a normalized lexical descendant of HOME."""
-    return (
-        bool(relative)
-        and not relative.startswith("/")
-        and not relative.endswith("/")
-        and "//" not in relative
-        and "\x00" not in relative
-        and "\n" not in relative
-        and "\t" not in relative
-        and all(part not in ("", ".", "..") for part in relative.split("/"))
-    )
-
-
-def read_link_manifest(path: Path, label: str) -> list[tuple[str, str]]:
-    if not path.is_file():
-        raise ValueError(f"Falta {label}; esta migración no tiene un rollback seguro")
-    entries: list[tuple[str, str]] = []
-    seen: set[str] = set()
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if not line:
-            continue
-        parts = line.split("\t")
-        if len(parts) != 2:
-            raise ValueError(f"{label} inválido")
-        relative, link = parts
-        if (not valid_link_relative(relative) or "\x00" in link or not link or relative in seen):
-            raise ValueError(f"{label} inválido")
-        seen.add(relative)
-        entries.append((relative, link))
-    return entries
-
-
-def link_path(home: Path, relative: str) -> Path:
-    if not valid_link_relative(relative):
-        raise ValueError("Destino de enlace fuera de HOME")
-    path = home / relative
-    if home not in path.parents:
-        raise ValueError("Destino de enlace fuera de HOME")
-    return path
-
-
-def preflight_remove_links(home: Path, entries: list[tuple[str, str]], *, allow_absent: bool = False) -> None:
-    for relative, link in entries:
-        destination = link_path(home, relative)
-        if allow_absent and not destination.exists() and not destination.is_symlink():
-            continue
-        if not destination.is_symlink() or os.readlink(destination) != link:
-            raise ValueError(f"El enlace gestionado cambió y no se puede retirar: {destination}")
-
-
-def remove_links(home: Path, entries: list[tuple[str, str]], *, allow_absent: bool = False) -> None:
-    for relative, expected in entries:
-        destination = link_path(home, relative)
-        if allow_absent and not destination.exists() and not destination.is_symlink():
-            continue
-        if not destination.is_symlink() or os.readlink(destination) != expected:
-            raise ValueError(f"El enlace cambió durante la retirada: {destination}")
-        destination.unlink()
-
-
-def preflight_restore_links(home: Path, entries: list[tuple[str, str]], removable: set[Path]) -> None:
-    for relative, _ in entries:
-        destination = link_path(home, relative)
-        if (destination.exists() or destination.is_symlink()) and destination not in removable:
-            raise ValueError(f"Destino de enlace ocupado: {destination}")
-
-
-def restore_links(home: Path, entries: list[tuple[str, str]]) -> None:
-    for relative, link in entries:
-        destination = link_path(home, relative)
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        os.symlink(link, destination)
-
-
-def write_restored_active_links(target: Path, previous: list[tuple[str, str]], legacy: list[tuple[str, str]], checkpoint: list[tuple[str, str]] | None = None) -> None:
-    entries = [*previous, *legacy, *(checkpoint or [])]
-    if len({relative for relative, _ in entries}) != len(entries):
-        raise ValueError("Los enlaces restaurados se solapan")
-    write_private(target / "restored-active-links.tsv", "".join(f"{relative}\t{link}\n" for relative, link in sorted(entries)))
-
-
-def write_restored_snapshot_links(target: Path, previous: list[tuple[str, str]], legacy: list[tuple[str, str]], checkpoint: list[tuple[str, str]] | None = None) -> None:
-    """Persist only private referents for a retry after this rollback.
-
-    The active manifest can intentionally retain an unmodified legacy or
-    previous link when failure happened before removal.  It must therefore not
-    become the source for a later rollback; this separate manifest always uses
-    the snapshots captured by the transaction.
-    """
-    entries = [*previous, *legacy, *(checkpoint or [])]
-    if len({relative for relative, _ in entries}) != len(entries):
-        raise ValueError("Los snapshots de enlaces restaurados se solapan")
-    preflight_snapshot_links(entries)
-    write_private(target / "restored-snapshot-links.tsv", "".join(f"{relative}\t{link}\n" for relative, link in sorted(entries)))
-
-
-def preflight_snapshot_links(entries: list[tuple[str, str]]) -> None:
-    migrations = (state_root() / "migrations").resolve()
-    for _, referent in entries:
-        snapshot = Path(referent).resolve()
-        if migrations not in snapshot.parents or not snapshot.is_file():
-            raise ValueError(f"El snapshot de enlace no es privado o falta: {referent}")
-
-
-def read_stow_before(path: Path, intents: dict[str, str]) -> dict[str, tuple[str, str]]:
-    if not path.is_file():
-        raise ValueError("Falta stow-before.tsv; el checkpoint Stow no es recuperable")
-    entries: dict[str, tuple[str, str]] = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if not line:
-            continue
-        parts = line.split("\t")
-        if len(parts) != 3:
-            raise ValueError("stow-before.tsv inválido")
-        relative, kind, destination = parts
-        if (not valid_link_relative(relative)
-                or relative not in intents or relative in entries or kind not in ("absent", "link")):
-            raise ValueError("stow-before.tsv inválido")
-        if kind == "link" and not destination:
-            raise ValueError("stow-before.tsv inválido")
-        if "\x00" in destination:
-            raise ValueError("stow-before.tsv inválido")
-        if kind == "link" and destination != intents[relative]:
-            # Only an exact lexical Stow link can be a pre-existing common
-            # entry.  Treat an older/corrupt checkpoint that captured another
-            # symlink as unsafe rather than promoting it to the live manifest.
-            raise ValueError("stow-before.tsv contiene un enlace previo ajeno")
-        entries[relative] = (kind, destination)
-    if set(entries) != set(intents):
-        raise ValueError("stow-before.tsv no cubre la intención Stow")
-    return entries
-
-
-def stow_checkpoint_actions(
-    target: Path, home: Path, ignored_relatives: set[str] | None = None
-) -> tuple[list[tuple[str, str]], list[tuple[str, str]]] | None:
-    """Return exact owned-link removals and private pre-Stow restorations.
-
-    The checkpoint is written and checksummed before the real Stow invocation.
-    It therefore remains sufficient after a power cut even if applied-links.tsv
-    was never finished.  An exact link that already existed before Stow is not
-    an owned removal, while a changed source link is restored from its private
-    referent rather than from the checkout.
-    """
-    checkpoint = target / "stow-checkpoint"
-    format_marker = target / "stow-checkpoint-format"
-    if not checkpoint.is_file():
-        if format_marker.exists() or format_marker.is_symlink():
-            if format_marker.is_symlink() or not format_marker.is_file() or format_marker.read_text(encoding="utf-8") != "v1\n":
-                raise ValueError("El marcador de formato del checkpoint Stow no es válido")
-            # The marker is written durably in begin_migration. Without the
-            # later checkpoint, prepare_stow_checkpoint may have left a partial
-            # applied-links.tsv, but the real Stow command was never reached.
-            # Returning an empty authoritative checkpoint prevents the legacy
-            # fallback from deleting a pre-existing common link.
-            return [], []
-        return None
-    intents = dict(read_link_manifest(target / "stow-intent.tsv", "stow-intent.tsv"))
-    before = read_stow_before(target / "stow-before.tsv", intents)
-    snapshots = dict(read_link_manifest(target / "pre-stow-restore-links.tsv", "pre-stow-restore-links.tsv"))
-    required_snapshots = {relative for relative, (kind, _) in before.items() if kind == "link"}
-    if set(snapshots) != required_snapshots:
-        raise ValueError("pre-stow-restore-links.tsv no cubre el estado previo Stow")
-    preflight_snapshot_links(list(snapshots.items()))
-    ignored_relatives = ignored_relatives or set()
-    removals: list[tuple[str, str]] = []
-    restorations: list[tuple[str, str]] = []
-    for relative, expected in intents.items():
-        if relative in ignored_relatives:
-            continue
-        kind, previous = before[relative]
-        destination = link_path(home, relative)
-        exists = destination.exists() or destination.is_symlink()
-        current = os.readlink(destination) if destination.is_symlink() else None
-        if kind == "absent":
-            if current == expected:
-                removals.append((relative, expected))
-            elif exists:
-                raise ValueError(f"No se retira un enlace/archivo ajeno de carrera: {destination}")
-            continue
-        if current == previous or (current == expected and previous == expected):
-            continue
-        if current == expected:
-            removals.append((relative, expected))
-            restorations.append((relative, snapshots[relative]))
-        elif not exists:
-            restorations.append((relative, snapshots[relative]))
-        else:
-            raise ValueError(f"No se sobrescribe un enlace/archivo ajeno de carrera: {destination}")
-    return removals, restorations
-
-
-def checkpoint_restored_entries(
-    target: Path, home: Path, ignored_relatives: set[str] | None = None
-) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
-    """Record active/recovery manifests for pre-existing links after rollback."""
-    if not (target / "stow-checkpoint").is_file():
-        return [], []
-    intents = dict(read_link_manifest(target / "stow-intent.tsv", "stow-intent.tsv"))
-    before = read_stow_before(target / "stow-before.tsv", intents)
-    snapshots = dict(read_link_manifest(target / "pre-stow-restore-links.tsv", "pre-stow-restore-links.tsv"))
-    ignored_relatives = ignored_relatives or set()
-    active: list[tuple[str, str]] = []
-    restored_snapshots: list[tuple[str, str]] = []
-    for relative, (kind, previous) in before.items():
-        if relative in ignored_relatives:
-            continue
-        if kind != "link":
-            continue
-        destination = link_path(home, relative)
-        if not destination.is_symlink():
-            raise ValueError(f"El enlace previo Stow no sobrevivió al rollback: {destination}")
-        current = os.readlink(destination)
-        snapshot = snapshots[relative]
-        if current not in (previous, snapshot):
-            raise ValueError(f"El enlace previo Stow cambió durante el rollback: {destination}")
-        active.append((relative, current))
-        restored_snapshots.append((relative, snapshot))
-    return active, restored_snapshots
-
-
-def removal_intent_actions(
-    home: Path,
-    live: list[tuple[str, str]],
-    snapshots: list[tuple[str, str]],
-    *,
-    completed: bool,
-    removable: set[Path] | None = None,
-) -> list[tuple[str, str]]:
-    """Return missing links to restore after a durable removal intent.
-
-    The completion marker is only written after the all-or-nothing unlink
-    loop.  Before it exists, an unmatched live target can be an edit that made
-    the preflight fail, so preserve it and do not call it transaction-owned.
-    """
-    live_map = dict(live)
-    snapshot_map = dict(snapshots)
-    if set(live_map) != set(snapshot_map) or len(live_map) != len(live) or len(snapshot_map) != len(snapshots):
-        raise ValueError("Los manifiestos de retirada no cubren la misma composición")
-    preflight_snapshot_links(snapshots)
-    removable = removable or set()
-    restore: list[tuple[str, str]] = []
-    for relative, expected in live:
-        destination = link_path(home, relative)
-        # A previous/legacy target can be occupied by an exact link from this
-        # transaction.  ``stow_removals`` was preflighted separately and will
-        # free it before restoration.  Treat it as a missing former link here;
-        # otherwise the all-or-nothing rollback would reject normal module
-        # replacement as though it were an unrelated race.
-        if destination in removable:
-            restore.append((relative, snapshot_map[relative]))
-            continue
-        exists = destination.exists() or destination.is_symlink()
-        if not exists:
-            restore.append((relative, snapshot_map[relative]))
-            continue
-        if destination.is_symlink() and os.readlink(destination) in (expected, snapshot_map[relative]):
-            continue
-        if completed:
-            raise ValueError(f"No se sobrescribe un enlace/archivo ajeno durante el rollback: {destination}")
-    return restore
-
-
-def removal_active_entries(
-    home: Path,
-    live: list[tuple[str, str]],
-    snapshots: list[tuple[str, str]],
-    *,
-    completed: bool,
-) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
-    """Keep only known-live links and their private snapshot referents."""
-    live_map = dict(live)
-    snapshot_map = dict(snapshots)
-    if set(live_map) != set(snapshot_map):
-        raise ValueError("Los manifiestos de retirada no cubren la misma composición")
-    active: list[tuple[str, str]] = []
-    active_snapshots: list[tuple[str, str]] = []
-    for relative, expected in live:
-        destination = link_path(home, relative)
-        if destination.is_symlink() and os.readlink(destination) in (expected, snapshot_map[relative]):
-            active.append((relative, os.readlink(destination)))
-            active_snapshots.append((relative, snapshot_map[relative]))
-        elif completed:
-            raise ValueError(f"El enlace retirado no se restauró: {destination}")
-    return active, active_snapshots
-
-
-def write_restored_active_generated(target: Path, generated: dict[str, tuple[Path, str]]) -> None:
-    previous = target / "previous-generated-installed.tsv"
-    if not previous.is_file():
-        write_private(target / "restored-active-generated.tsv", "")
-        return
-    entries: list[str] = []
-    for line in previous.read_text(encoding="utf-8").splitlines():
-        key, digest = line.split("\t", 1)
-        if key == "rgb" and re.fullmatch(r"[0-9a-f]{64}", digest):
-            continue
-        if key not in generated or not re.fullmatch(r"[0-9a-f]{64}", digest):
-            raise ValueError("previous-generated-installed.tsv inválido")
-        destination = generated[key][0]
-        if destination.is_file() and not destination.is_symlink() and hashlib.sha256(destination.read_bytes()).hexdigest() == digest:
-            entries.append(f"{key}\t{digest}\n")
-    write_private(target / "restored-active-generated.tsv", "".join(sorted(entries)))
-
-
-def generated_entries(target: Path) -> tuple[dict[str, tuple[Path, str]], dict[str, str], dict[str, str], dict[str, str]]:
-    generated: dict[str, tuple[Path, str]] = {
-        "qmd": (xdg_path("XDG_CONFIG_HOME", "~/.config") / "qmd" / "index.yml", "qmd"),
-        "restic": (xdg_path("XDG_CONFIG_HOME", "~/.config") / "restic" / "repository", "restic"),
-        "noctalia": (xdg_path("XDG_CONFIG_HOME", "~/.config") / "noctalia" / "zz-host-overrides.toml", "noctalia"),
-    }
-    installed: dict[str, str] = {}
-    installed_file = target / "generated-installed.tsv"
-    if installed_file.is_file():
-        for line in installed_file.read_text(encoding="utf-8").splitlines():
-            key, digest = line.split("\t", 1)
-            if key == "rgb" and re.fullmatch(r"[0-9a-f]{64}", digest):
-                continue
-            if key not in generated or not re.fullmatch(r"[0-9a-f]{64}", digest):
-                raise ValueError("generated-installed.tsv inválido")
-            installed[key] = digest
-    previous: dict[str, str] = {}
-    targets_file = target / "generated-targets.tsv"
-    if targets_file.is_file():
-        for line in targets_file.read_text(encoding="utf-8").splitlines():
-            key, status = line.split("\t", 1)
-            if key == "rgb" and status in ("absent", "legacy", "copy"):
-                continue
-            if key not in generated or status not in ("absent", "legacy", "copy"):
-                raise ValueError("generated-targets.tsv inválido")
-            previous[key] = status
-    removed: dict[str, str] = {}
-    removed_file = target / "generated-removed.tsv"
-    if removed_file.is_file():
-        for line in removed_file.read_text(encoding="utf-8").splitlines():
-            key, digest = line.split("\t", 1)
-            if key == "rgb" and re.fullmatch(r"[0-9a-f]{64}", digest):
-                continue
-            if key not in generated or not re.fullmatch(r"[0-9a-f]{64}", digest):
-                raise ValueError("generated-removed.tsv inválido")
-            removed[key] = digest
-    return generated, installed, previous, removed
-
-
-def preflight_generated(generated: dict[str, tuple[Path, str]], installed: dict[str, str], *, allow_absent: bool = False) -> list[str]:
-    actions: list[str] = []
-    config = xdg_path("XDG_CONFIG_HOME", "~/.config")
-    for key, (destination, _) in generated.items():
-        if key not in installed:
-            continue
-        if not destination.is_relative_to(config):
-            raise ValueError("Destino generado fuera de XDG")
-        if allow_absent and not destination.exists() and not destination.is_symlink():
-            continue
-        if not destination.is_file() or destination.is_symlink() or hashlib.sha256(destination.read_bytes()).hexdigest() != installed[key]:
-            raise ValueError(f"El archivo generado cambió y no se puede restaurar: {destination}")
-        actions.append(key)
-    return actions
-
-
-def generated_snapshot_matches(destination: Path, snapshot: Path) -> bool:
-    if snapshot.is_symlink():
-        return destination.is_symlink() and os.readlink(destination) == os.readlink(snapshot)
-    return (
-        snapshot.is_file()
-        and not snapshot.is_symlink()
-        and destination.is_file()
-        and not destination.is_symlink()
-        and hashlib.sha256(snapshot.read_bytes()).hexdigest() == hashlib.sha256(destination.read_bytes()).hexdigest()
-    )
-
-
-def rollback_generated_actions(
-    target: Path,
-    generated: dict[str, tuple[Path, str]],
-    installed: dict[str, str],
-    previous: dict[str, str],
-    removed: dict[str, str],
-) -> tuple[list[str], list[str]]:
-    """Derive rollback actions from write-ahead generated journals.
-
-    ``generated-installed.tsv`` and ``generated-removed.tsv`` are persisted
-    before mv/rm.  A journal entry can therefore exist while the old file is
-    still present.  Treat that preimage as a no-op, never as a foreign edit.
-    """
-    if set(installed) & set(removed):
-        raise ValueError("Un generado no puede estar instalado y retirado en la misma transacción")
-    remove_actions: list[str] = []
-    restore_actions: list[str] = []
-    for key, digest in installed.items():
-        destination, backup_key = generated[key]
-        prior = previous.get(key, "absent")
-        snapshot = target / "generated-backups" / backup_key
-        if destination.is_file() and not destination.is_symlink():
-            actual = hashlib.sha256(destination.read_bytes()).hexdigest()
-            if actual == digest:
-                remove_actions.append(key)
-            elif prior == "copy" and generated_snapshot_matches(destination, snapshot):
-                pass
-            else:
-                raise ValueError(f"El archivo generado cambió y no se puede restaurar: {destination}")
-        elif destination.is_symlink():
-            if prior == "legacy" or (prior == "copy" and generated_snapshot_matches(destination, snapshot)):
-                pass
-            else:
-                raise ValueError(f"El archivo generado cambió y no se puede restaurar: {destination}")
-        elif destination.exists():
-            raise ValueError(f"El archivo generado cambió y no se puede restaurar: {destination}")
-    for key, digest in removed.items():
-        destination, _ = generated[key]
-        if destination.is_file() and not destination.is_symlink():
-            if hashlib.sha256(destination.read_bytes()).hexdigest() != digest:
-                raise ValueError(f"El archivo generado reapareció y no se puede restaurar: {destination}")
-        elif destination.exists() or destination.is_symlink():
-            raise ValueError(f"El archivo generado reapareció y no se puede restaurar: {destination}")
-    for key in set(installed) | set(removed):
-        if previous.get(key, "absent") != "copy":
-            continue
-        destination, backup_key = generated[key]
-        snapshot = target / "generated-backups" / backup_key
-        if not (snapshot.exists() or snapshot.is_symlink()):
-            raise ValueError(f"Falta backup generado para {key}")
-        if key in remove_actions or not (destination.exists() or destination.is_symlink()):
-            restore_actions.append(key)
-        elif not generated_snapshot_matches(destination, snapshot):
-            raise ValueError(f"El archivo generado cambió y no se puede restaurar: {destination}")
-    return remove_actions, restore_actions
-
-
-def restore_generated_actions(
-    target: Path,
-    generated: dict[str, tuple[Path, str]],
-    remove_actions: list[str],
-    restore_actions: list[str],
-) -> None:
-    for key in remove_actions:
-        generated[key][0].unlink()
-    for key in restore_actions:
-        destination, backup_key = generated[key]
-        snapshot = target / "generated-backups" / backup_key
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        if snapshot.is_symlink():
-            os.symlink(os.readlink(snapshot), destination)
-        else:
-            shutil.copy2(snapshot, destination, follow_symlinks=False)
-
-
-def restore_generated(target: Path, generated: dict[str, tuple[Path, str]], actions: list[str], previous: dict[str, str], removed: dict[str, str]) -> None:
-    for key in actions:
-        destination, backup_key = generated[key]
-        prior = previous.get(key, "absent")
-        destination.unlink()
-        if prior == "copy":
-            backup = target / "generated-backups" / backup_key
-            if not backup.is_file():
-                raise ValueError(f"Falta backup generado para {key}")
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            destination.write_bytes(backup.read_bytes())
-    for key in removed:
-        destination, backup_key = generated[key]
-        if destination.exists() or destination.is_symlink():
-            raise ValueError(f"El archivo generado reapareció y no se puede restaurar: {destination}")
-        if previous.get(key) == "copy":
-            backup = target / "generated-backups" / backup_key
-            if not backup.is_file():
-                raise ValueError(f"Falta backup generado para {key}")
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            destination.write_bytes(backup.read_bytes())
-
-
-def backup_restore_moves(target: Path, home: Path, removable: set[Path]) -> list[tuple[Path, Path]]:
-    manifest = target / "backup-dir"
-    if not manifest.is_file():
-        return []
-    backup_dir = Path(manifest.read_text(encoding="utf-8").strip()).resolve()
-    journal = target / "backup-moves.tsv"
-    legacy_manifest = backup_dir / "manifest.txt"
-    if state_root().resolve() not in backup_dir.parents or not (journal.is_file() or legacy_manifest.is_file()):
-        raise ValueError("backup-dir inseguro")
-    entries = journal if journal.is_file() else legacy_manifest
-    moves: list[tuple[Path, Path]] = []
-    for relative in entries.read_text(encoding="utf-8").splitlines():
-        relative_path = Path(relative)
-        if not relative or relative_path.is_absolute() or ".." in relative_path.parts:
-            raise ValueError("Manifest de backup inseguro")
-        destination = link_path(home, relative)
-        source = backup_dir / relative
-        if backup_dir not in source.parents:
-            raise ValueError(f"Backup inseguro: {source}")
-        if not (source.exists() or source.is_symlink()):
-            # The write-ahead backup journal can survive a cut before mv.  Its
-            # original target still exists and requires no rollback action.
-            if destination.exists() or destination.is_symlink():
-                continue
-            raise ValueError(f"Falta backup: {source}")
-        if (destination.exists() or destination.is_symlink()) and destination not in removable:
-            raise ValueError(f"Destino de backup ocupado: {destination}")
-        moves.append((source, destination))
-    return moves
-
-
-def restore_backup_moves(moves: list[tuple[Path, Path]]) -> None:
-    for source, destination in moves:
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        source.replace(destination)
-
-
-def derived_state_roots() -> tuple[tuple[str, Path], ...]:
-    root = state_root()
-    return (("generated", root / "generated"), ("staged", root / "staged"), ("plans/resolved.json", root / "plans" / "resolved.json"))
-
-
-def derived_fingerprint() -> str:
-    root = state_root()
-    lines: list[str] = []
-    for relative, path in derived_state_roots():
-        if path.is_symlink():
-            lines.append(f"L\t{relative}\t{os.readlink(path)}")
-        elif path.is_file():
-            lines.append(f"F\t{relative}\t{hashlib.sha256(path.read_bytes()).hexdigest()}")
-        elif path.is_dir():
-            lines.append(f"D\t{relative}")
-            for entry in sorted(path.rglob("*"), key=lambda item: str(item)):
-                entry_relative = str(entry.relative_to(root))
-                if entry.is_symlink():
-                    lines.append(f"L\t{entry_relative}\t{os.readlink(entry)}")
-                elif entry.is_file():
-                    lines.append(f"F\t{entry_relative}\t{hashlib.sha256(entry.read_bytes()).hexdigest()}")
-                elif entry.is_dir():
-                    lines.append(f"D\t{entry_relative}")
-        else:
-            lines.append(f"A\t{relative}")
-    return "\n".join(lines) + "\n"
-
-
-def verify_derived_state(target: Path) -> bool:
-    installed = target / "derived-installed.tsv"
-    intent = target / "derived-mutation-intent"
-    if not installed.is_file() or not installed.read_text(encoding="utf-8").strip():
-        if intent.is_file():
-            before = target / "derived-before.tsv"
-            if not before.is_file() or before.read_text(encoding="utf-8") != derived_fingerprint():
-                raise ValueError("El resolutor se interrumpió antes de registrar el estado derivado; no se sobrescribe")
-        return False
-    if installed.read_text(encoding="utf-8") != derived_fingerprint():
-        raise ValueError("El estado derivado cambió y no se puede restaurar")
-    return True
-
-
-def restore_derived_state(target: Path) -> None:
-    if not verify_derived_state(target):
-        return
-    for _, destination in derived_state_roots():
-        if destination.is_dir() and not destination.is_symlink():
-            shutil.rmtree(destination)
-        else:
-            destination.unlink(missing_ok=True)
-    before = target / "derived-before"
-    for relative, destination in derived_state_roots():
-        source = before / relative
-        if not source.exists() and not source.is_symlink():
-            continue
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        if source.is_symlink():
-            os.symlink(os.readlink(source), destination)
-        elif source.is_dir():
-            shutil.copytree(source, destination, symlinks=True)
-        else:
-            shutil.copy2(source, destination, follow_symlinks=False)
-
-
-def managed_codex_agent_links(repo: Path, home: Path, entries: list[tuple[str, str]]) -> list[tuple[str, str]]:
-    """Filter a copied manifest through the agent manager, never the journal."""
-    if not entries:
-        return entries
-    manager = repo / "scripts/manage-codex-agent-files.py"
-    if not manager.is_file():
-        raise ValueError(f"Falta el gestor de agentes Codex: {manager}")
-    with tempfile.TemporaryDirectory(prefix="dotfiles-codex-agents-") as temporary:
-        manifest = Path(temporary) / "applied-links.tsv"
-        content = "".join(f"{relative}\t{destination}\n" for relative, destination in entries)
-        manifest.write_text(content, encoding="utf-8")
-        environment = os.environ.copy()
-        codex_home = Path(environment.get("CODEX_HOME", str(home / ".codex")))
-        agents_root = Path(environment.get("CODEX_AGENTS_ROOT", str(codex_home / "agents")))
-        environment.update(
-            {
-                "HOME": str(home),
-                "XDG_STATE_HOME": str(state_root().parent),
-                "CODEX_AGENTS_SOURCE_ROOT": str(repo / "codex/.codex/agents"),
-                "CODEX_AGENTS_ROOT": str(agents_root),
-            }
-        )
-        subprocess.run(
-            [sys.executable, str(manager), "--filter-manifests", str(manifest), str(manifest)],
-            check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-            text=True,
-            env=environment,
-        )
-        return read_link_manifest(manifest, "manifiesto temporal de agentes Codex")
-
-
-def codex_agent_backup(target: Path) -> Path | None:
-    marker = target / "codex-agent-backup"
-    if not marker.is_file() or marker.is_symlink():
-        return None
-    backup = Path(marker.read_text(encoding="utf-8").strip()).resolve()
-    root = (state_root() / "codex-agents/backups").resolve()
-    if root not in backup.parents:
-        raise ValueError("El backup de agentes Codex no es seguro")
-    return backup
-
-
-def run_codex_agent_rollback(repo: Path, home: Path, backup: Path, check_only: bool) -> None:
-    manager = repo / "scripts/manage-codex-agent-files.py"
-    if not manager.is_file():
-        raise ValueError(f"Falta el gestor de agentes Codex: {manager}")
-    environment = os.environ.copy()
-    codex_home = Path(environment.get("CODEX_HOME", str(home / ".codex")))
-    agents_root = Path(environment.get("CODEX_AGENTS_ROOT", str(codex_home / "agents")))
-    environment.update(
-        {
-            "HOME": str(home),
-            "XDG_STATE_HOME": str(state_root().parent),
-            "CODEX_AGENTS_SOURCE_ROOT": str(repo / "codex/.codex/agents"),
-            "CODEX_AGENTS_ROOT": str(agents_root),
-        }
-    )
-    mode = "--check-rollback" if check_only else "--rollback"
-    subprocess.run(
-        [sys.executable, str(manager), mode, str(backup)],
-        check=True,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
-        text=True,
-        env=environment,
-    )
-
-
-def cmd_rollback(args: argparse.Namespace) -> int:
-    target = migration_target(args.id)
-    verify_migration_checksums(target)
-    plan = json.loads((target / "plan.json").read_text(encoding="utf-8"))
-    modules = string_list(plan.get("modules"), "plan.modules")
-    repo = repository(args.repo)
-    status = (target / "status").read_text(encoding="utf-8").strip() if (target / "status").is_file() else ""
-    if status == "rolled-back":
-        preview = {"migration": target.name, "already_rolled_back": True, "remove_modules": modules}
-        if not args.apply:
-            print(json.dumps(preview, indent=2))
-        else:
-            print(target)
-        return 0
-    home = Path.home().resolve()
-    agent_backup = codex_agent_backup(target) if "codex" in modules else None
-    if agent_backup is not None:
-        run_codex_agent_rollback(repo, home, agent_backup, check_only=True)
-    checkpoint_ignored: set[str] = set()
-    if "codex" in modules and (target / "stow-checkpoint").is_file():
-        intents = dict(read_link_manifest(target / "stow-intent.tsv", "stow-intent.tsv"))
-        read_stow_before(target / "stow-before.tsv", intents)
-        remaining = managed_codex_agent_links(repo, home, list(intents.items()))
-        checkpoint_ignored = set(intents) - {relative for relative, _ in remaining}
-    checkpoint = stow_checkpoint_actions(target, home, checkpoint_ignored)
-    if checkpoint is None:
-        applied = read_link_manifest(target / "applied-links.tsv", "applied-links.tsv")
-        if "codex" in modules:
-            applied = managed_codex_agent_links(repo, home, applied)
-        stow_removals = applied
-        stow_restorations: list[tuple[str, str]] = []
-    else:
-        # applied-links is a live-composition manifest, not an ownership claim:
-        # it can include an exact common link that existed before this Stow run.
-        # The checkpoint above is authoritative after an interrupted Stow.
-        applied = []
-        stow_removals, stow_restorations = checkpoint
-    # ``legacy-links.tsv`` and ``previous-restore-links.tsv`` contain private
-    # snapshots used only when this transaction actually removed the former
-    # composition.  Keep their corresponding live manifests separate: a
-    # failure before that removal must leave the next apply responsible for the
-    # links that are still live, not for snapshot paths that were never used.
-    legacy = read_link_manifest(target / "legacy-links.tsv", "legacy-links.tsv")
-    legacy_live_manifest = target / "symlinks.tsv"
-    legacy_live = read_link_manifest(legacy_live_manifest, "symlinks.tsv") if legacy_live_manifest.is_file() else legacy
-    previous = read_link_manifest(target / "previous-applied-links.tsv", "previous-applied-links.tsv")
-    restore_manifest = target / "previous-restore-links.tsv"
-    if previous and not restore_manifest.is_file():
-        raise ValueError("Falta previous-restore-links.tsv; esta migración no tiene un rollback seguro")
-    previous_restore = read_link_manifest(restore_manifest, "previous-restore-links.tsv") if restore_manifest.is_file() else []
-    if "codex" in modules:
-        previous_paths = {relative for relative, _ in previous}
-        previous = managed_codex_agent_links(repo, home, previous)
-        transferred_previous = previous_paths - {relative for relative, _ in previous}
-        previous_restore = [(relative, link) for relative, link in previous_restore if relative not in transferred_previous]
-        legacy_paths = {relative for relative, _ in legacy_live}
-        legacy_live = managed_codex_agent_links(repo, home, legacy_live)
-        transferred_legacy = legacy_paths - {relative for relative, _ in legacy_live}
-        legacy = [(relative, link) for relative, link in legacy if relative not in transferred_legacy]
-    generated, installed, generated_previous, removed = generated_entries(target)
-    allow_absent = status in ("retired", "retiring") or (target / "retire-intent").is_file()
-    preflight_snapshot_links([*stow_restorations, *previous_restore, *legacy])
-    if checkpoint is None:
-        preflight_remove_links(home, stow_removals, allow_absent=allow_absent)
-    generated_remove_actions, generated_restore_actions = rollback_generated_actions(
-        target, generated, installed, generated_previous, removed
-    )
-    removable = {link_path(home, relative) for relative, _ in stow_removals}
-    backup_moves = backup_restore_moves(target, home, removable)
-    previous_was_removed = (target / "previous-links-removed").is_file()
-    legacy_was_removed = (target / "legacy-links-removed").is_file()
-    previous_removal_started = previous_was_removed or (target / "previous-links-removal-intent").is_file()
-    legacy_removal_started = legacy_was_removed or (target / "legacy-links-removal-intent").is_file()
-    # The intent is durable before any unlink.  A crash before the completion
-    # marker can therefore leave only part of the former composition absent.
-    # Restore just those known-missing entries; an unmatched target before
-    # completion is preserved as a user/race change rather than overwritten.
-    previous_restore_actions = (
-        removal_intent_actions(
-            home, previous, previous_restore, completed=previous_was_removed, removable=removable
-        )
-        if previous_removal_started
-        else []
-    )
-    legacy_restore_actions = (
-        removal_intent_actions(
-            home, legacy_live, legacy, completed=legacy_was_removed, removable=removable
-        )
-        if legacy_removal_started
-        else []
-    )
-    restore_relatives = [relative for relative, _ in [*stow_restorations, *previous_restore_actions, *legacy_restore_actions]]
-    if len(restore_relatives) != len(set(restore_relatives)):
-        raise ValueError("Los manifiestos de restauración se solapan; no se aplica un rollback parcial")
-    verify_derived_state(target)
-    preview = {
-        "migration": target.name,
-        "remove_modules": modules,
-        "restore_modules": [relative for relative, _ in [*stow_restorations, *previous, *legacy_live]],
-        "restore_generated": sorted(set(generated_remove_actions) | set(generated_restore_actions)),
-    }
-    if not args.apply:
-        print(json.dumps(preview, indent=2))
-        return 0
-    manager_available = user_manager_available()
-    remove_links(home, stow_removals, allow_absent=allow_absent)
-    restore_generated_actions(target, generated, generated_remove_actions, generated_restore_actions)
-    restore_backup_moves(backup_moves)
-    restore_links(home, stow_restorations)
-    restore_links(home, previous_restore_actions)
-    restore_links(home, legacy_restore_actions)
-    if agent_backup is not None:
-        run_codex_agent_rollback(repo, home, agent_backup, check_only=False)
-    restore_derived_state(target)
-    if manager_available:
-        subprocess.run(["systemctl", "--user", "daemon-reload"], check=True,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    checkpoint_active, checkpoint_snapshots = checkpoint_restored_entries(
-        target, home, checkpoint_ignored
-    )
-    if previous_removal_started:
-        previous_active, previous_snapshots = removal_active_entries(
-            home, previous, previous_restore, completed=previous_was_removed
-        )
-    else:
-        previous_active, previous_snapshots = previous, previous_restore
-    if legacy_removal_started:
-        legacy_active, legacy_snapshots = removal_active_entries(
-            home, legacy_live, legacy, completed=legacy_was_removed
-        )
-    else:
-        legacy_active, legacy_snapshots = legacy_live, legacy
-    write_restored_active_links(
-        target,
-        previous_active,
-        legacy_active,
-        checkpoint_active,
-    )
-    write_restored_snapshot_links(target, previous_snapshots, legacy_snapshots, checkpoint_snapshots)
-    write_restored_active_generated(target, generated)
-    write_private(target / "status", "rolled-back\n")
-    persist_migration_checkpoint(target)
-    print(target)
-    return 0
-
-
-def cmd_retire(args: argparse.Namespace) -> int:
-    """Remove only the exact composition recorded by the last applied plan.
-
-    This deliberately does not infer modules from current hardware: a monitor,
-    GPU, or optional device disappearing must never broaden a removal.
-    """
-    target = migration_target(None)
-    verify_migration_checksums(target)
-    status = (target / "status").read_text(encoding="utf-8").strip() if (target / "status").is_file() else ""
-    if status != "applied":
-        raise ValueError("La última migración no está aplicada; no hay una composición activa que retirar")
-    plan = json.loads((target / "plan.json").read_text(encoding="utf-8"))
-    modules = string_list(plan.get("modules"), "plan.modules")
-    repo = repository(args.repo)
-    applied = read_link_manifest(target / "applied-links.tsv", "applied-links.tsv")
-    generated, installed, _, _ = generated_entries(target)
-    home = Path.home().resolve()
-    if "codex" in modules:
-        applied = managed_codex_agent_links(repo, home, applied)
-    preflight_remove_links(home, applied)
-    generated_actions = sorted(preflight_generated(generated, installed))
-    manager_available = user_manager_available()
-    preview = {
-        "migration": target.name,
-        "remove_links": [relative for relative, _ in applied],
-        "remove_generated": generated_actions,
-        "scope": "Solo elimina enlaces Stow y generados registrados; conserva backups y paquetes.",
-    }
-    if not args.apply:
-        print(json.dumps(preview, indent=2))
-        return 0
-    # The exact applied manifests already describe all removable targets.  Mark
-    # this retirement durable before unlinking so an interrupted `just remove`
-    # can be recovered by rollback with absent targets accepted.
-    write_private(target / "retire-intent", "retiring\n")
-    write_private(target / "status", "retiring\n")
-    persist_migration_checkpoint(target)
-    remove_links(home, applied)
-    for key in generated_actions:
-        destination = generated[key][0]
-        if (not destination.is_file() or destination.is_symlink()
-                or hashlib.sha256(destination.read_bytes()).hexdigest() != installed[key]):
-            raise ValueError(f"El archivo generado cambió durante la retirada: {destination}")
-        destination.unlink()
-    if manager_available:
-        subprocess.run(["systemctl", "--user", "daemon-reload"], check=True,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    write_private(target / "status", "retired\n")
-    persist_migration_checkpoint(target)
-    print(target)
-    return 0
-
-
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="dotf host")
     root.add_argument("--repo")
@@ -2017,19 +1284,20 @@ def parser() -> argparse.ArgumentParser:
         item.add_argument("--capabilities")
         item.add_argument("--safe-defaults", action="store_true")
         item.add_argument("--write", action="store_true")
-        if command == "refresh": item.add_argument("--yes", action="store_true")
+        item.add_argument("--install-staged", action="store_true")
+        if command == "refresh":
+            item.add_argument("--yes", action="store_true")
         item.set_defaults(handler={"resolve": cmd_resolve, "show": cmd_show, "refresh": cmd_refresh}[command])
+    chezmoi_data = commands.add_parser("chezmoi-data")
+    chezmoi_data.add_argument("--host-config")
+    chezmoi_data.add_argument("--capabilities")
+    chezmoi_data.add_argument("--mode", choices=("desktop", "ai-only"))
+    chezmoi_data.add_argument("--safe-defaults", action="store_true")
+    chezmoi_data.set_defaults(handler=cmd_chezmoi_data)
     export = commands.add_parser("export")
     export.add_argument("name")
     export.add_argument("--host-config")
     export.set_defaults(handler=cmd_export)
-    rollback = commands.add_parser("rollback")
-    rollback.add_argument("id", nargs="?")
-    rollback.add_argument("--apply", action="store_true")
-    rollback.set_defaults(handler=cmd_rollback)
-    retire = commands.add_parser("retire")
-    retire.add_argument("--apply", action="store_true")
-    retire.set_defaults(handler=cmd_retire)
     return root
 
 
