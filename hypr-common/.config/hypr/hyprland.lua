@@ -22,6 +22,12 @@ local state_home = os.getenv("XDG_STATE_HOME")
     or ((os.getenv("HOME") or ".") .. "/.local/state")
 local config_home = os.getenv("XDG_CONFIG_HOME")
     or ((os.getenv("HOME") or ".") .. "/.config")
+local bar_style_state_file = os.getenv("BAR_STYLE_HYPR_STATE")
+    or (state_home .. "/dotfiles/bar-style/hyprland.lua")
+local has_bar_style_state, bar_style_state = pcall(dofile, bar_style_state_file)
+if has_bar_style_state and type(bar_style_state) == "table" then
+    BAR_STYLE_STATE = bar_style_state
+end
 local generated_dir = os.getenv("DOTFILES_GENERATED_HYPR_DIR")
     or (state_home .. "/dotfiles/generated/hypr")
 local deployed_dir = os.getenv("DOTFILES_DEPLOYED_HYPR_DIR")
@@ -90,6 +96,10 @@ require("config.animations")
 require("config.autostart")
 require("config.colors")
 require("config.decorations")
+-- Persisted bar-style overrides win over base decorations on reboot/reload.
+if BAR_STYLE_STATE and type(BAR_STYLE_STATE.config) == "table" then
+    hl.config(BAR_STYLE_STATE.config)
+end
 require("config.variables")
 require("config.environment")
 require("config.inputs")

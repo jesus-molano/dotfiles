@@ -521,6 +521,9 @@ prepare)
 		acquire_lock
 		active=$(current_id)
 		prepare_visible "$active"
+		if bar_style_bin=$(resolve_bar_style_bin); then
+			"$bar_style_bin" sync-hypr >/dev/null 2>&1 || true
+		fi
 		if [[ ! -r $active_palette_path ]]; then
 			require_noctalia
 			rm -f -- "$rendered_id_file"
