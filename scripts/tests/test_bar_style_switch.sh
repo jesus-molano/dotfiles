@@ -259,13 +259,14 @@ fi
 flock -u 8
 
 # Validate all 8 TOML fragments merged with base config.toml via noctalia config validate.
-python3 - "$styles_dir" "$repo_root/noctalia/.local/share/noctalia/plugins" <<'PY'
+python3 - "$styles_dir" "$repo_root/noctalia/.local/share/noctalia/plugins" "$base_config" <<'PY'
 import sys
 import tomllib
 from pathlib import Path
 
 styles_dir = Path(sys.argv[1])
 plugins_dir = Path(sys.argv[2])
+base_ws = tomllib.loads(Path(sys.argv[3]).read_text(encoding="utf-8"))["widget"]["workspaces"]
 styles = ["concave", "monolith", "notch", "instrument", "islands", "hairline", "editorial", "terrace", "carbon"]
 
 for style in styles:
@@ -275,10 +276,17 @@ for style in styles:
     tray = data["widget"]["tray"]
     special = data["widget"]["special_workspaces"]
     ws = data["widget"]["workspaces"]
+    effective_ws = {**base_ws, **ws}
     assert ws["style"] != "focus_hint", style
     assert ws["show_icons"] is False, style
     assert ws["show_labels"] is True, style
     assert ws["labels_only_when_occupied"] is False, style
+    if effective_ws["style"] == "regular":
+        assert effective_ws["occupied_color"] == "secondary", (style, effective_ws["occupied_color"])
+        assert effective_ws["empty_color"] == "outline_variant", (style, effective_ws["empty_color"])
+    elif effective_ws["style"] == "minimal":
+        assert effective_ws["occupied_color"] == "on_surface", (style, effective_ws["occupied_color"])
+        assert effective_ws["empty_color"] == "on_surface_variant", (style, effective_ws["empty_color"])
     assert special["max_label_chars"] == 3, style
     if style == "terrace":
         assert bar["background_opacity"] == 0.78, style
@@ -339,4 +347,4 @@ if command -v noctalia >/dev/null 2>&1; then
 	done
 fi
 
-printf '%s\n' 'PASS: bar-style-switch atómico, 8 estilos TOML, sanitización de settings y rollback'
+printf '%s\n' 'PASS: bar-style-switch atómico, 9 estilos TOML, sanitización de settings y rollback'
