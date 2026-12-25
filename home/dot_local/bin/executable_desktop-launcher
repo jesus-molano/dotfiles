@@ -303,7 +303,7 @@ keybinding_category() {
 		'Consume or expel window with next scrolling column' | 'Toggle fullscreen' | \
 		'Toggle window group' | 'Focus next window in group' | 'Focus previous window in group' | \
 		'Open Noctalia window switcher' | 'Drag window' | 'Resize window') printf '%s' windows ;;
-	'Open Ghostty' | 'Open Brave' | 'Open Dolphin' | 'Open Yazi in Ghostty' | \
+	'Open Ghostty' | 'Open Google Chrome' | 'Open Dolphin' | 'Open Yazi in Ghostty' | \
 		'Focus or open ChatGPT' | 'Focus or open selected AI' | 'Open AI hub launcher' | \
 		'Focus or open YouTube Music' | 'Focus or open Spotify' | 'Focus or open Stremio' | \
 		'Focus or open Steam' | 'Open launcher' | 'Open launcher commands' | \
@@ -404,8 +404,8 @@ ai_records() {
 		[[ "$provider" == "$active" ]] && suffix=' (active)'
 		emit_record "set_$provider" "Default AI — $label" "Set Hyper+W and capture target$suffix"
 	done
-	emit_record web_gemini 'Gemini (Brave app)' 'Open Gemini web app in Brave'
-	emit_record web_chatgpt 'ChatGPT (Brave app)' 'Open ChatGPT web app in Brave'
+	emit_record web_gemini 'Gemini (Chrome app)' 'Open Gemini web app in Google Chrome'
+	emit_record web_chatgpt 'ChatGPT (Chrome app)' 'Open ChatGPT web app in Google Chrome'
 }
 list_ai() { ai_records | render_records; }
 
@@ -502,8 +502,8 @@ run_media() {
 	id=$(record_id_for_selection "$1" media_records) || return 2
 	case "$id" in
 	stremio) exec hypr-stremio ;;
-	youtube) exec uwsm app -- brave 'https://www.youtube.com/' ;;
-	youtube_subscriptions) exec uwsm app -- brave 'https://www.youtube.com/feed/subscriptions' ;;
+	youtube) exec uwsm app -- google-chrome-stable 'https://www.youtube.com/' ;;
+	youtube_subscriptions) exec uwsm app -- google-chrome-stable 'https://www.youtube.com/feed/subscriptions' ;;
 	youtube_music) exec hypr-youtube-music ;;
 	spotify) exec hypr-spotify ;;
 	*) return 2 ;;
@@ -527,7 +527,7 @@ run_typing() {
 		rust) exec uwsm app -- ghostty -e "$ttyper_bin" -l rust -w 30 ;;
 		esac
 		;;
-	keybr) exec uwsm app -- /usr/bin/brave --app='https://www.keybr.com/' ;;
+	keybr) exec uwsm app -- /usr/bin/google-chrome-stable --app='https://www.keybr.com/' ;;
 	*) return 2 ;;
 	esac
 }
@@ -640,8 +640,8 @@ run_ai() {
 	open_ai_cli) exec hypr-ai --cli ;;
 	open_ai_hub) exec noctalia msg panel-toggle noctalia/ai-hub:panel ;;
 	set_antigravity | set_claude | set_codex) set_default_ai "${id#set_}" ;;
-	web_gemini) exec uwsm app -- /usr/bin/brave --app='https://gemini.google.com/' ;;
-	web_chatgpt) exec uwsm app -- /usr/bin/brave --app='https://chatgpt.com/' ;;
+	web_gemini) exec uwsm app -- /usr/bin/google-chrome-stable --app='https://gemini.google.com/' ;;
+	web_chatgpt) exec uwsm app -- /usr/bin/google-chrome-stable --app='https://chatgpt.com/' ;;
 	*) return 2 ;;
 	esac
 }

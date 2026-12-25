@@ -2,7 +2,7 @@
 
 TERMINAL     = "ghostty"
 FILE_MANAGER = "dolphin"
-BROWSER      = "brave"
+BROWSER      = "google-chrome-stable"
 EDITOR       = "ghostty -e nvim"
 CALCULATOR   = "gnome-calculator"
 

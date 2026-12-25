@@ -205,8 +205,8 @@ grep -Fq 'noctalia.sound.play(ALARM_NAME)' "$timer_service"
 grep -Fq 'event == "preview-alarm"' "$timer_service"
 grep -Fq '/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga' "$timer_service"
 grep -Fq 'plugin_api = 20' "$timer_manifest"
-grep -Fq 'name = "Vite: dev server (Brave)"' "$dap_configs"
-grep -Fq 'runtimeExecutable = brave ~= "" and brave or "/usr/bin/brave"' "$dap_configs"
+grep -Fq 'name = "Vite: dev server (Chrome)"' "$dap_configs"
+grep -Fq 'runtimeExecutable = chrome ~= "" and chrome or "/usr/bin/google-chrome-stable"' "$dap_configs"
 
 [[ ! -e "$repo_root/home/dot_local/bin/executable_dev-pulse-status" ]]
 [[ ! -e "$repo_root/home/dot_local/share/noctalia/plugins/dev-pulse/plugin.toml" ]]

@@ -39,9 +39,9 @@ return {
       end
 
       -- Shared configurations for JS/TS filetypes
-      local brave = vim.fn.exepath("brave")
-      if brave == "" then
-        brave = vim.fn.exepath("brave-browser")
+      local chrome = vim.fn.exepath("google-chrome-stable")
+      if chrome == "" then
+        chrome = vim.fn.exepath("google-chrome")
       end
 
       for _, lang in ipairs({ "typescript", "javascript", "typescriptreact", "javascriptreact", "vue" }) do
@@ -68,15 +68,15 @@ return {
             skipFiles = { "<node_internals>/**", "**/node_modules/**" },
           },
           {
-            name = "Vite: dev server (Brave)",
+            name = "Vite: dev server (Chrome)",
             type = "pwa-chrome",
             request = "launch",
             url = "http://localhost:5173",
             webRoot = "${workspaceFolder}/src",
             sourceMaps = true,
-            -- CachyOS installs brave-bin. A missing executable remains visible
-            -- to js-debug instead of silently falling back to Chrome.
-            runtimeExecutable = brave ~= "" and brave or "/usr/bin/brave",
+            -- Arch/CachyOS AUR installs google-chrome-stable. A missing executable remains visible
+            -- to js-debug instead of silently falling back to another browser.
+            runtimeExecutable = chrome ~= "" and chrome or "/usr/bin/google-chrome-stable",
           },
           {
             name = "Node: attach to process",

@@ -61,14 +61,14 @@ count=$((count + 1))
 printf '%s\n' "$count" >"$TEST_CURL_COUNT"
 ((count >= 2))
 EOF
-cat >"$test_root/bin/brave" <<'EOF'
+cat >"$test_root/bin/google-chrome-stable" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "$*" >"$TEST_BROWSER_LOG"
 EOF
 chmod +x "$test_root/bin/pnpm" "$test_root/bin/test-shell"
 chmod +x "$test_root/bin/fzf" "$test_root/bin/hypr-chatgpt" "$test_root/bin/noctalia" \
-	"$test_root/bin/curl" "$test_root/bin/brave"
+	"$test_root/bin/curl" "$test_root/bin/google-chrome-stable"
 
 assert_contains() {
 	local needle=$1 haystack=$2
