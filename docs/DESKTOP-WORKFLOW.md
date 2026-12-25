@@ -81,7 +81,7 @@ Usa `/proj-actions` solo cuando necesites una acción distinta de la sesión
 normal. Las tareas se eligen con `fzf` dentro de un terminal. Task Hub de Nvim detecta
 las mismas fuentes más `.vscode/tasks.json`.
 
-Para que `Preview` abra también Brave, añade una URL local explícita al
+Para que `Preview` abra también Google Chrome, añade una URL local explícita al
 `package.json`:
 
 ```json
@@ -165,7 +165,7 @@ En **Fish** puedes usar `ai` (lanza el CLI de la IA activa: `agy`, `claude` o `c
 
 `/typing` usa el teclado inglés del desktop. La práctica rápida abre 50 palabras
 de `english1000`; la larga abre 100. Los modos de código ofrecen Python,
-JavaScript y Rust. Keybr se abre en una ventana Brave tipo aplicación y respeta
+JavaScript y Rust. Keybr se abre en una ventana Google Chrome tipo aplicación y respeta
 el layout activo del sistema.
 
 ## Gaming y multimedia
@@ -185,7 +185,7 @@ Estos flujos son independientes del cockpit de desarrollo:
 ventana. No usa `game-run`. Stremio se abre desde la instalación Flatpak de
 usuario declarada por la base común.
 
-Para YouTube, Brave es la ruta única de la base. `/media` abre la portada
+Para YouTube, Google Chrome es la ruta única de la base. `/media` abre la portada
 o las suscripciones y el vídeo se reproduce en la propia página.
 
 `game-run` sí pertenece al flujo gaming. Activa rendimiento y protege No
@@ -394,18 +394,18 @@ compatible el despliegue existente. La sincronización de Noctalia Greeter no se
 aplica a este SDDM y sus ejecutables auxiliares no están instalados. Solo el
 botón final de apagado usa el color de peligro.
 
-## Brave y Vimium C
+## Google Chrome, Brave y Vimium C
 
-Brave es el navegador predeterminado y Vimium C aporta navegación por teclado.
+Google Chrome es el navegador predeterminado y Vimium C aporta navegación por teclado.
 Sus atajos principales son `f` para hints, `j` y `k` para desplazarse, `J` y
 `K` para cambiar de pestaña, `o` para buscar, `/` para buscar texto, `x` para
 cerrar y `X` para restaurar una pestaña.
 
-Chromium impide que las extensiones actúen en `brave://`, Chrome Web Store y
-otras superficies protegidas. En esas páginas usa los atajos nativos de Brave:
+Chromium impide que las extensiones actúen en `chrome://`, `brave://`, Chrome Web Store y
+otras superficies protegidas. En esas páginas usa los atajos nativos del navegador:
 `Ctrl + L`, `Ctrl + Tab`, `Ctrl + W` y `Ctrl + Shift + T`.
 
-Brave sigue automáticamente el color de superficie oscuro de `/appearance` mediante la
+Si usas Brave como navegador secundario, sigue automáticamente el color de superficie oscuro de `/appearance` mediante la
 política dinámica `BrowserThemeColor`. La activación administrativa se realiza
 una sola vez, después de `appearance-switch prepare`:
 
@@ -456,7 +456,7 @@ inyecta estilos generales en las páginas web.
 
 1. Pulsa `Hyper + V` y elige YouTube o suscripciones.
 2. Navega con los hints de Vimium C.
-3. Reproduce el vídeo directamente en Brave.
+3. Reproduce el vídeo directamente en Google Chrome.
 
 ### Jugar
 
@@ -466,7 +466,7 @@ inyecta estilos generales en las páginas web.
 
 ### Investigar desde el navegador
 
-1. Abre Brave con `Hyper + B`.
+1. Abre Google Chrome con `Hyper + B`.
 2. Pulsa `o` para buscar en historial, marcadores y pestañas mediante Vimium C.
 3. Pulsa `f` para seguir un enlace sin usar el ratón.
 4. Usa `Hyper + P` si necesitas capturar una salida visual antes de abrir la IA seleccionada.
