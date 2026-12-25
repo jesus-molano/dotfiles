@@ -65,6 +65,10 @@ show_labels = true
 show_icons = false
 labels_only_when_occupied = false
 separator = "/"
+focused_color = "primary"
+occupied_color = "on_surface"
+empty_color = "on_surface_variant"
+urgent_color = "error"
 capsule = false
 
 [widget.clock]
