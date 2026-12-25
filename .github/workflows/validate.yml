@@ -63,7 +63,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (Test-Path (Join-Path $target '.bashrc')) { throw 'Linux file .bashrc leaked into Windows target' }
           if (Test-Path (Join-Path $target '.config\hypr')) { throw 'Linux dir .config/hypr leaked into Windows target' }
-          ./scripts/ai-setup.ps1 -Mode check -Clients claude,antigravity -TargetHome $target
+          ./scripts/ai-setup.ps1 -Mode check -Clients 'claude,antigravity' -TargetHome $target
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   reproducible:
