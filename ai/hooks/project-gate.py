@@ -209,8 +209,20 @@ def check(event: dict) -> int:
 
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 ANTIGRAVITY_EDIT_TOOLS = {"write_file", "edit_file"}
+BG_LAUNCH_TOOLS = {"run_command", "run_workflow", "schedule"}
 VERIFY_SKILLS = {"verification-before-completion", "verify", "verify-web-change"}
 SLASH_VERIFY = re.compile(r"^\s*/(?:verification-before-completion|verify|verify-web-change)(?:\s|$)")
+BG_TASK_LAUNCH = re.compile(r"Tool is running as a background task with task id:\s*(\S+)")
+SUBAGENT_CREATED = re.compile(r'"conversationId"\s*:\s*"([^"]+)"')
+SYSTEM_MSG_SENDER = re.compile(r"\bsender=(\S+)")
+TASK_STATUS_LINE = re.compile(r"^Status:\s*(\S+)", re.MULTILINE)
+TASK_ID_LINE = re.compile(r"^Task:\s*(\S+)", re.MULTILINE)
+TASK_STILL_RUNNING = re.compile(r"(?:^|\bcontent=)Background command is still running\b",
+                                re.IGNORECASE | re.MULTILINE)
+BG_TASK_EXIT_ZERO = re.compile(
+    r'Task id "[^"]+" finished with result:\s*(?:Duration:[^\n]*\n)?Command exited with code 0\.',
+    re.MULTILINE,
+)
 
 
 def is_verification(name) -> bool:
@@ -235,6 +247,33 @@ def decode_transcript_arg(value):
         except ValueError:
             pass
     return value
+
+
+def is_truthy_transcript_arg(value) -> bool:
+    return value is True or (isinstance(value, str) and value.strip().lower() == "true")
+
+
+def decode_transcript_list(value) -> list[str]:
+    if isinstance(value, list):
+        return [item for item in value if isinstance(item, str)]
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+        except ValueError:
+            return []
+        if isinstance(parsed, list):
+            return [item for item in parsed if isinstance(item, str)]
+    return []
+
+
+def is_clean_tree(root: Path) -> bool:
+    # Fail closed on git errors: git(..., raw=True) returns b"" on failure.
+    result = subprocess.run(
+        ["git", "-C", str(root), "status", "--porcelain=v1", "-uall", "-z"],
+        capture_output=True,
+        timeout=max(1, min(GIT_TIMEOUT, remaining())),
+    )
+    return result.returncode == 0 and result.stdout == b""
 
 
 def inside(path, root: Path) -> bool:
@@ -263,23 +302,62 @@ def reminder_marker(root: Path, session: str, moment: str) -> Path:
     return base / f"{safe}.{moment}"
 
 
-def last_edit_unverified(transcript: Path, root: Path, check_cmd: str = "") -> str:
-    """The id of the last applied edit inside root that no verification followed, or ""."""
+def commit_targets_repo(command: str, root: Path, cwd: str,
+                        cwd_repo: Path | None = None) -> bool:
+    match = COMMIT.search(command)
+    if not match:
+        return False
+    if match.group("path"):
+        target = Path(cwd or root) / match.group("path").strip("\"'")
+        target_repo = repo(str(target))
+        return bool(target_repo and target_repo.resolve() == root.resolve())
+    if not cwd:
+        return True
+    target_repo = cwd_repo if cwd_repo is not None else repo(cwd)
+    return bool(target_repo and target_repo.resolve() == root.resolve())
+
+
+def analyze_transcript(transcript: Path, root: Path, check_cmd: str = "",
+                       cwd: str = "", track_commits: bool = True) -> tuple[str, bool, bool]:
+    """Return (unverified_edit_id, committed_after_edit, waiting_async) for transcript."""
     root = root.resolve()
-    events, failed = [], set()  # ("edit", id) or ("verify", id), in transcript order
+    cwd_repo = repo(cwd) if (cwd and track_commits) else None
+    events: list[tuple[str, str]] = []  # ("edit"|"verify"|"commit", id) in transcript order
+    failed: set[str] = set()
     ag_step_to_id: dict[int, str] = {}
     pending_ag_checks: dict[int, str] = {}
+    pending_ag_commits: dict[int, str] = {}
+    pending_bg_commits: dict[str, str] = {}
     pending_cc_checks: set[str] = set()
+    pending_cc_commits: set[str] = set()
+    pending_bg_launch_steps: set[int] = set()
+    pending_subagent_launch_steps: set[int] = set()
+    pending_send_msg_steps: dict[int, str] = {}
+    pending_manage_task_steps: dict[int, tuple[str, str]] = {}
+    pending_manage_subagent_steps: dict[int, tuple[str, list[str]]] = {}
+    known_subagents: set[str] = set()
+    pending_tasks: set[str] = set()
+    pending_subagents: set[str] = set()
     with transcript.open(encoding="utf-8", errors="replace") as lines:
         for line_no, line in enumerate(lines, 1):
-            is_ag_generic = '"GENERIC"' in line and (
-                '"ERROR"' in line or '"error"' in line or bool(pending_ag_checks)
+            has_ag_pending = bool(
+                pending_ag_checks or pending_ag_commits or pending_bg_launch_steps
+                or pending_subagent_launch_steps or pending_send_msg_steps
+                or pending_manage_task_steps or pending_manage_subagent_steps
+                or any(task.startswith("step-") for task in pending_tasks)
             )
-            is_cc_result = bool(pending_cc_checks and '"tool_result"' in line)
+            is_ag_generic = '"GENERIC"' in line and (
+                '"ERROR"' in line or '"error"' in line or '"RUNNING"' in line or has_ag_pending
+            )
+            is_ag_system = '"SYSTEM_MESSAGE"' in line and bool(
+                pending_tasks or pending_subagents or pending_bg_commits
+            )
+            is_cc_result = bool((pending_cc_checks or pending_cc_commits) and '"tool_result"' in line)
             if ('"tool_use"' not in line and "<command-name>" not in line
-                    and '"is_error":true' not in line and not is_cc_result
+                    and '"is_error":true' not in line and '"is_error": true' not in line
+                    and not is_cc_result
                     and '"PLANNER_RESPONSE"' not in line and '"USER_INPUT"' not in line
-                    and not is_ag_generic):
+                    and not is_ag_generic and not is_ag_system):
                 continue
             try:
                 entry = json.loads(line)
@@ -287,23 +365,98 @@ def last_edit_unverified(transcript: Path, root: Path, check_cmd: str = "") -> s
                 continue
             if not isinstance(entry, dict):
                 continue
-            # Antigravity transcript entries (USER_INPUT / PLANNER_RESPONSE / GENERIC).
+            # Antigravity transcript entries (USER_INPUT / SYSTEM_MESSAGE / PLANNER_RESPONSE / GENERIC).
             if entry.get("type") == "USER_INPUT" and isinstance(entry.get("content"), str):
+                # A new user turn clears orphaned waits so a stale task cannot silence Stop forever.
+                pending_tasks.clear()
+                pending_subagents.clear()
                 if SLASH_VERIFY.match(entry["content"]):
                     events.append(("verify", ""))
                 continue
+            if entry.get("type") == "SYSTEM_MESSAGE":
+                content = entry.get("content") if isinstance(entry.get("content"), str) else ""
+                sender_match = SYSTEM_MSG_SENDER.search(content)
+                if sender_match:
+                    sender = sender_match.group(1)
+                    still_running = bool(TASK_STILL_RUNNING.search(content))
+                    if sender in pending_tasks and not still_running:
+                        pending_tasks.discard(sender)
+                    if sender in pending_bg_commits and not still_running:
+                        call_id = pending_bg_commits.pop(sender)
+                        if BG_TASK_EXIT_ZERO.search(content):
+                            events.append(("commit", call_id))
+                    if sender in pending_subagents:
+                        pending_subagents.discard(sender)
+                continue
             if entry.get("type") == "GENERIC":
                 step = entry.get("step_index")
+                status = entry.get("status")
                 exit_code = entry.get("exit_code")
-                has_error = entry.get("status") == "ERROR" or bool(entry.get("error"))
+                content = entry.get("content") if isinstance(entry.get("content"), str) else ""
+                has_error = status == "ERROR" or bool(entry.get("error"))
                 if isinstance(step, int):
                     if step in pending_ag_checks:
                         call_id = pending_ag_checks.pop(step)
-                        if (not has_error and entry.get("status") == "DONE"
+                        if (not has_error and status == "DONE"
                                 and type(exit_code) is int and exit_code == 0):
                             events.append(("verify", call_id))
-                    elif (has_error or (type(exit_code) is int and exit_code != 0)) and step in ag_step_to_id:
+                    if step in pending_ag_commits:
+                        call_id = pending_ag_commits.pop(step)
+                        if (not has_error and status == "DONE"
+                                and type(exit_code) is int and exit_code == 0):
+                            events.append(("commit", call_id))
+                        elif not has_error and status == "RUNNING":
+                            if task_m := BG_TASK_LAUNCH.search(content):
+                                pending_bg_commits[task_m.group(1)] = call_id
+                    if (has_error or (type(exit_code) is int and exit_code != 0)) and step in ag_step_to_id:
                         failed.add(ag_step_to_id[step])
+                    if step in pending_bg_launch_steps:
+                        pending_bg_launch_steps.discard(step)
+                        if not has_error and status == "RUNNING":
+                            task_m = BG_TASK_LAUNCH.search(content)
+                            pending_tasks.add(task_m.group(1) if task_m else f"step-{step}")
+                    if step in pending_subagent_launch_steps:
+                        pending_subagent_launch_steps.discard(step)
+                        if not has_error and status == "DONE":
+                            if sub_m := SUBAGENT_CREATED.search(content):
+                                sub_id = sub_m.group(1)
+                                known_subagents.add(sub_id)
+                                pending_subagents.add(sub_id)
+                    if step in pending_send_msg_steps:
+                        recipient = pending_send_msg_steps.pop(step)
+                        if not has_error and status == "DONE":
+                            pending_subagents.add(recipient)
+                    if step in pending_manage_task_steps:
+                        action, task_id = pending_manage_task_steps.pop(step)
+                        if not has_error and status == "DONE":
+                            if action == "kill" and task_id:
+                                pending_tasks.discard(task_id)
+                                pending_bg_commits.pop(task_id, None)
+                            elif action == "status":
+                                tid_m = TASK_ID_LINE.search(content)
+                                st_m = TASK_STATUS_LINE.search(content)
+                                if tid_m and st_m:
+                                    tid = tid_m.group(1)
+                                    if st_m.group(1).upper() == "RUNNING":
+                                        pending_tasks.add(tid)
+                                    else:
+                                        pending_tasks.discard(tid)
+                                        pending_bg_commits.pop(tid, None)
+                            elif action == "list" and any(
+                                phrase in content.lower()
+                                for phrase in ("0 background task", "no background", "no running")
+                            ):
+                                pending_tasks.clear()
+                    if step in pending_manage_subagent_steps:
+                        action, conv_ids = pending_manage_subagent_steps.pop(step)
+                        if not has_error and status == "DONE":
+                            if action == "kill_all":
+                                pending_subagents.clear()
+                            elif action == "kill":
+                                for cid in conv_ids:
+                                    pending_subagents.discard(cid)
+                    if status != "RUNNING":
+                        pending_tasks.discard(f"step-{step}")
                 continue
             if entry.get("type") == "PLANNER_RESPONSE" and isinstance(entry.get("tool_calls"), list):
                 step = entry.get("step_index")
@@ -315,19 +468,48 @@ def last_edit_unverified(transcript: Path, root: Path, check_cmd: str = "") -> s
                     args = call.get("args") if isinstance(call.get("args"), dict) else {}
                     path = decode_transcript_arg(args.get("Path"))
                     call_id = f"ag-{step_id}-{idx}"
+                    call_step = step + 1 + idx if isinstance(step, int) else None
                     if name == "read_file" and is_verification_skill_path(path):
                         events.append(("verify", call_id))
-                        if isinstance(step, int):
-                            ag_step_to_id[step + 1 + idx] = call_id
-                    elif (name == "run_command" and isinstance(step, int)
-                          and command_matches_check(decode_transcript_arg(args.get("CommandLine")), check_cmd)):
+                        if call_step is not None:
+                            ag_step_to_id[call_step] = call_id
+                    elif name == "run_command" and call_step is not None:
+                        cmd = decode_transcript_arg(args.get("CommandLine"))
                         # Require positive confirmation (status=DONE and integer exit_code=0)
                         # on the paired GENERIC step so backgrounded or running commands never verify.
-                        pending_ag_checks[step + 1 + idx] = call_id
+                        if command_matches_check(cmd, check_cmd):
+                            pending_ag_checks[call_step] = call_id
+                        if track_commits and isinstance(cmd, str) and commit_targets_repo(cmd, root, cwd, cwd_repo):
+                            pending_ag_commits[call_step] = call_id
+                        if not is_truthy_transcript_arg(args.get("IsDaemon")):
+                            pending_bg_launch_steps.add(call_step)
+                    elif name in BG_LAUNCH_TOOLS and call_step is not None:
+                        if not is_truthy_transcript_arg(args.get("IsDaemon")):
+                            pending_bg_launch_steps.add(call_step)
+                    elif name == "invoke_subagent" and call_step is not None:
+                        pending_subagent_launch_steps.add(call_step)
+                    elif name == "send_message" and call_step is not None:
+                        recipient = decode_transcript_arg(args.get("Recipient"))
+                        # Only track messages to subagents this session spawned, not replies to a parent.
+                        if isinstance(recipient, str) and recipient in known_subagents:
+                            pending_send_msg_steps[call_step] = recipient
+                    elif name == "manage_task" and call_step is not None:
+                        action = decode_transcript_arg(args.get("Action"))
+                        task_id = decode_transcript_arg(args.get("TaskId"))
+                        if isinstance(action, str) and action in ("kill", "status", "list"):
+                            pending_manage_task_steps[call_step] = (
+                                action, task_id if isinstance(task_id, str) else ""
+                            )
+                    elif name == "manage_subagents" and call_step is not None:
+                        action = decode_transcript_arg(args.get("Action"))
+                        if isinstance(action, str) and action in ("kill", "kill_all"):
+                            pending_manage_subagent_steps[call_step] = (
+                                action, decode_transcript_list(args.get("ConversationIds"))
+                            )
                     elif name in ANTIGRAVITY_EDIT_TOOLS and inside(path, root):
                         events.append(("edit", call_id))
-                        if isinstance(step, int):
-                            ag_step_to_id[step + 1 + idx] = call_id
+                        if call_step is not None:
+                            ag_step_to_id[call_step] = call_id
                 continue
             try:
                 message = entry.get("message") or {}
@@ -354,9 +536,14 @@ def last_edit_unverified(transcript: Path, root: Path, check_cmd: str = "") -> s
                         # A denied or failed edit changed nothing.
                         failed.add(tool_use_id)
                         pending_cc_checks.discard(tool_use_id)
-                    elif tool_use_id in pending_cc_checks:
-                        pending_cc_checks.discard(tool_use_id)
-                        events.append(("verify", tool_use_id))
+                        pending_cc_commits.discard(tool_use_id)
+                    else:
+                        if tool_use_id in pending_cc_checks:
+                            pending_cc_checks.discard(tool_use_id)
+                            events.append(("verify", tool_use_id))
+                        if tool_use_id in pending_cc_commits:
+                            pending_cc_commits.discard(tool_use_id)
+                            events.append(("commit", tool_use_id))
                 elif kind == "tool_use":
                     name, args = item.get("name"), item.get("input")
                     args = args if isinstance(args, dict) else {}
@@ -364,18 +551,31 @@ def last_edit_unverified(transcript: Path, root: Path, check_cmd: str = "") -> s
                         events.append(("verify", ""))
                     elif (name in ("Bash", "PowerShell")
                           and isinstance(item.get("id"), str) and item["id"]
-                          and not args.get("run_in_background")
-                          and command_matches_check(args.get("command"), check_cmd)):
-                        pending_cc_checks.add(item["id"])
+                          and not args.get("run_in_background")):
+                        cmd = args.get("command")
+                        if command_matches_check(cmd, check_cmd):
+                            pending_cc_checks.add(item["id"])
+                        if track_commits and isinstance(cmd, str) and commit_targets_repo(cmd, root, cwd, cwd_repo):
+                            pending_cc_commits.add(item["id"])
                     elif name in EDIT_TOOLS and inside(args.get("file_path") or args.get("notebook_path"), root):
                         events.append(("edit", item.get("id") or "edit"))
+    waiting_async = bool(pending_tasks or pending_subagents)
+    committed_after_edit = False
     for kind, edit in reversed(events):
         if edit and edit in failed:
             continue
         if kind == "verify":
-            return ""
-        return edit
-    return ""
+            return "", False, waiting_async
+        if kind == "commit":
+            committed_after_edit = True
+            continue
+        return edit, committed_after_edit, waiting_async
+    return "", False, waiting_async
+
+
+def last_edit_unverified(transcript: Path, root: Path, check_cmd: str = "") -> str:
+    """The id of the last applied edit inside root that no verification followed, or ""."""
+    return analyze_transcript(transcript, root, check_cmd)[0]
 
 
 def disabled(root: Path) -> bool:
@@ -409,24 +609,43 @@ COMMIT = re.compile(
     r"\s+commit(?![\w-])")
 
 
+def waiting_for_async_work(event: dict) -> bool:
+    transcript = Path(event.get("transcript_path") or event.get("transcriptPath") or "")
+    if not transcript.is_file():
+        return False
+    cwd = event_cwd(event)
+    root = repo(cwd) if cwd else None
+    try:
+        return analyze_transcript(transcript, root or Path(cwd or "."), "", cwd, track_commits=False)[2]
+    except (TypeError, ValueError, AttributeError):
+        return False
+
+
 def remind_message(event: dict, moment: str = "stop") -> str | None:
     """Return one reminder when the session edited this repository after its last verification."""
-    root = repo(event_cwd(event))
+    cwd = event_cwd(event)
+    root = repo(cwd)
     transcript = Path(event.get("transcript_path") or event.get("transcriptPath") or "")
     if not root or not transcript.is_file() or disabled(root):
         return None
     try:
-        edit = last_edit_unverified(transcript, root, setting(root, "ai.check"))
+        edit, committed_after_edit, _ = analyze_transcript(transcript, root, setting(root, "ai.check"), cwd)
     except (TypeError, ValueError, AttributeError) as error:
         print(f"project-gate: verification reminder skipped: {error}", file=sys.stderr)
         return None
     if not edit:
         return None
-    # One reminder per unverified edit and moment; persist under .git/ when available so reboots do not re-trigger.
+    # One reminder per unverified edit; persist under .git/ when available so reboots do not re-trigger.
     session = event.get("session_id") or event.get("conversationId") or transcript.stem
     marker = reminder_marker(root, session, moment)
     if read(marker) == edit:
         return None
+    if moment == "stop":
+        # Avoid re-blocking Stop for an edit that commit already reminded or cleanly committed.
+        if read(reminder_marker(root, session, "commit")) == edit:
+            return None
+        if committed_after_edit and is_clean_tree(root):
+            return None
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.write_text(edit, encoding="utf-8")
     return REMINDERS[moment]
@@ -444,6 +663,10 @@ def stop(event: dict) -> int:
     if is_antigravity(event):
         reason = event.get("terminationReason")
         if isinstance(reason, str) and reason and reason != "NO_TOOL_CALL":
+            print(json.dumps({"decision": "stop"}))
+            return 0
+        # Yield cleanly while a background task or subagent from this turn is still running.
+        if waiting_for_async_work(event):
             print(json.dumps({"decision": "stop"}))
             return 0
         code, message = check_result(event)

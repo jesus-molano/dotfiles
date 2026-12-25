@@ -967,7 +967,13 @@ rejected or failed) does not count; neither does a write under `.git/` or to the
 `.claude/COMMIT_DRAFT` message file. That path also works in a linked worktree,
 where `.git` is a file. A plugin name such as `dotfiles-ai:verify`
 counts as verification. It blocks once per unverified edit, so a later edit
-after a user correction blocks again. The marker lives under
+after a user correction blocks again. When `commit` already reminded for that
+same edit, or a successful `git commit` targeting this repository left a clean
+working tree after the edit, `Stop` does not block again for that edit (a new
+edit still blocks). In Antigravity, `Stop` also yields cleanly
+(`{"decision": "stop"}`) without running `ai.check` or spending the reminder
+while a non-daemon background task or subagent launched in the current turn is
+still running. The marker lives under
 `<git-dir>/ai-verify-reminder/`, keyed by sanitized session id, so reboots that
 clear `/tmp` do not re-trigger reminders on later read-only turns (falling back
 to the system temp directory only when `.git` cannot be resolved). A failing
@@ -1006,8 +1012,10 @@ repeat checks while it waited.
 
 A `PreToolUse` entry (`project-gate.py commit` on `Bash` and `PowerShell`)
 applies the same rule before a `git commit`. It blocks one commit per
-unverified edit with its own marker, so the Stop reminder still follows. It
-does not depend on the Claude Code version, unlike the `verify` skill (2.1.286
+unverified edit; once `commit` has reminded for that edit, `Stop` does not
+block again for the same edit so a commit does not trigger a duplicate `Stop`
+block that collapses the final summary. It does not depend on the Claude Code
+version, unlike the `verify` skill (2.1.286
 or later). Why: in a test task on 2026-10-01 the first commit came before any
 verification, and the Stop reminder came only after it.
 
