@@ -963,19 +963,20 @@ class AISyncTest(unittest.TestCase):
 
     def test_interactive_conflict_resolution_skip_replace_and_cancel(self):
         from unittest import mock
-        self.build("linux", "claude").apply()
+        platform = "windows" if os.name == "nt" else "linux"
+        self.build(platform, "claude").apply()
         claude_md = self.home / ".claude/CLAUDE.md"
         claude_md.write_text("local tweak\n", encoding="utf-8")
         # Skip preserves local content
         with mock.patch("builtins.input", return_value="k"):
-            s = sync.Sync(self.home, "linux", "claude", interactive=True)
+            s = sync.Sync(self.home, platform, "claude", interactive=True)
             s.plan()
             self.assertIn(str(claude_md), s.skipped)
             s.apply()
         self.assertEqual(claude_md.read_text(encoding="utf-8"), "local tweak\n")
         # Replace overwrites with repo content (and keeps private backup)
         with mock.patch("builtins.input", return_value="r"):
-            s = sync.Sync(self.home, "linux", "claude", interactive=True)
+            s = sync.Sync(self.home, platform, "claude", interactive=True)
             s.plan()
             backup = s.apply()
         self.assertIsNotNone(backup)
@@ -984,19 +985,21 @@ class AISyncTest(unittest.TestCase):
         claude_md.write_text("local cancel\n", encoding="utf-8")
         with mock.patch("builtins.input", return_value="q"):
             with self.assertRaisesRegex(ValueError, "Conflict"):
-                sync.Sync(self.home, "linux", "claude", interactive=True).plan()
+                sync.Sync(self.home, platform, "claude", interactive=True).plan()
         self.assertEqual(claude_md.read_text(encoding="utf-8"), "local cancel\n")
 
         # Skipping a TOML conflict leaves the file AND managed.json entry intact.
-        self.build("linux", "codex").apply()
+        self.build(platform, "codex").apply()
         cfg = self.home / ".codex/config.toml"
+        cfg_key = str(cfg.relative_to(self.home))
         original_toml = cfg.read_text(encoding="utf-8")
         cfg.write_text(original_toml.replace("engram", "custom-engram", 1), encoding="utf-8")
-        before_state = sync.read_json(self.home / ".local/state/dotfiles/ai/managed.json").get(".codex/config.toml")
+        before_state = sync.read_json(self.home / ".local/state/dotfiles/ai/managed.json").get(cfg_key)
+        self.assertIsNotNone(before_state)
         with mock.patch("builtins.input", return_value="k"):
-            s = sync.Sync(self.home, "linux", "codex", interactive=True)
+            s = sync.Sync(self.home, platform, "codex", interactive=True)
             s.plan()
-            self.assertEqual(s.next_state.get(".codex/config.toml"), before_state)
+            self.assertEqual(s.next_state.get(cfg_key), before_state)
 
     def test_engram_stdio_mcp_deploy_collision_and_rollback(self):
         expected_args = ["mcp", "--tools=core,mem_list_projects"]

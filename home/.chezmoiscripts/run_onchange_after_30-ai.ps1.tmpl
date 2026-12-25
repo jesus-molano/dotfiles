@@ -1,10 +1,11 @@
-# ai hash: {{ output "python" (joinPath .chezmoi.workingTree "scripts/chezmoi-hash.py") "ai" "scripts/sync-ai.py" "scripts/ai_sources.py" "scripts/sync-codex-config.py" "--optional-file" (joinPath .chezmoi.homeDir ".config/dotfiles/ai-rules.local.md") | trim }}
+# ai hash: {{ output "python" (joinPath .chezmoi.workingTree "scripts/chezmoi-hash.py") "ai" "scripts/sync-ai.py" "scripts/ai_sources.py" "scripts/sync-codex-config.py" "--optional-file" (joinPath .chezmoi.destDir ".config/dotfiles/ai-rules.local.md") | trim }}
 # clients: {{ .ai_clients }}
 $ErrorActionPreference = 'Stop'
 if ($env:DOTFILES_SKIP_AI -eq '1') { exit 0 }
-$repoRoot = {{ .chezmoi.workingTree | quote }}
+$repoRoot = '{{ .chezmoi.workingTree | replace "'" "''" }}'
+$destDir = '{{ .chezmoi.destDir | replace "'" "''" }}'
 $setupScript = Join-Path $repoRoot 'scripts\ai-setup.ps1'
-$setupArgs = @('-Mode', 'apply', '-Clients', {{ .ai_clients | quote }})
+$setupArgs = @('-Mode', 'apply', '-Clients', '{{ .ai_clients | replace "'" "''" }}', '-TargetHome', $destDir)
 if ([Environment]::UserInteractive -and -not [Console]::IsInputRedirected) {
     $setupArgs += '-Interactive'
 } else {
