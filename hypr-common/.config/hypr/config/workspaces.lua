@@ -56,13 +56,19 @@ end
 
 local function apply_workspace_rules()
     local monitors, defaults = resolve_workspace_layout()
+    local active_labels = BAR_STYLE_STATE
+        and type(BAR_STYLE_STATE.workspace_labels) == "table"
+        and BAR_STYLE_STATE.workspace_labels
+        or nil
 
     for workspace = 1, NUM_WORKSPACES do
         local rule = {
             workspace = tostring(workspace),
             persistent = true,
             default = defaults[workspace] == true,
-            default_name = (WORKSPACE_ICON_OVERRIDES or {})[workspace] or workspace_icons[workspace],
+            default_name = (active_labels and active_labels[workspace])
+                or (WORKSPACE_ICON_OVERRIDES or {})[workspace]
+                or workspace_icons[workspace],
         }
 
         -- El workspace de código usa la cinta nativa de Hyprland. El resto
@@ -74,6 +80,12 @@ local function apply_workspace_rules()
 
         if monitors[workspace] then rule.monitor = monitors[workspace] end
         hl.workspace_rule(rule)
+
+        -- Heal workspaces created before rules ran (e.g. on reboot or reload).
+        local existing = hl.get_workspace and hl.get_workspace(workspace) or nil
+        if existing and existing.name ~= rule.default_name then
+            hl.dispatch(hl.dsp.workspace.rename({ workspace = workspace, name = rule.default_name }))
+        end
     end
 
     -- Outputs can appear one by one during startup. Hyprland may create the

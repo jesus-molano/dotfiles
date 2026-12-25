@@ -105,10 +105,16 @@ for id in concave monolith notch instrument islands hairline editorial terrace c
 	grep -q "^${id}"$'\t' <<<"$list_out"
 done
 
-# Applying a style writes zz-bar-style.toml, preserves 0700 dir mode, sanitizes settings.toml, and reloads ONCE.
+# Applying a style writes zz-bar-style.toml, preserves 0700 dir mode, sanitizes settings.toml, persists hyprland.lua, and reloads ONCE.
+hypr_state_lua="$test_root/state/dotfiles/bar-style/hyprland.lua"
 [[ $(run apply islands) == islands ]]
 [[ $(stat -c '%a' "$test_root/config/noctalia") == '700' ]]
 [[ $(<"$test_root/state/dotfiles/bar-style/current") == islands ]]
+[[ -r $hypr_state_lua ]]
+grep -Fq 'style = "islands"' "$hypr_state_lua"
+grep -Fq 'rounding = 14' "$hypr_state_lua"
+grep -Fq '""' "$hypr_state_lua"
+grep -Fq '""' "$hypr_state_lua"
 cmp -s "$styles_dir/islands.toml" "$output_toml"
 [[ $(grep -cx 'reload' "$test_root/log") -eq 1 ]]
 grep -q 'hyprctl:eval hl.config(.*rounding = 14' "$test_root/log"
@@ -168,13 +174,42 @@ dry_out=$(run --dry-run apply instrument)
 [[ $(<"$test_root/state/dotfiles/bar-style/current") == concave ]]
 [[ ! -s "$test_root/log" ]]
 
-# Failed config-reload restores previous zz-bar-style.toml and keeps previous state.
+# Failed config-reload restores previous zz-bar-style.toml and keeps previous state and hyprland.lua.
 if TEST_FAIL_RELOAD=1 run apply monolith >/dev/null 2>&1; then
 	printf '%s\n' 'FAIL: ignoró el fallo de config-reload.' >&2
 	exit 1
 fi
 [[ $(<"$test_root/state/dotfiles/bar-style/current") == concave ]]
+grep -Fq 'style = "concave"' "$hypr_state_lua"
 cmp -s "$styles_dir/concave.toml" "$output_toml"
+
+# sync-hypr regenerates a missing hyprland.lua and runs hyprctl eval WITHOUT reloading Noctalia.
+rm -f -- "$hypr_state_lua"
+: >"$test_root/log"
+dry_sync=$(run --dry-run sync-hypr)
+[[ $dry_sync == *'hypr-state'* ]]
+[[ $dry_sync == *'hyprctl eval'* ]]
+[[ ! -e $hypr_state_lua ]]
+[[ ! -s "$test_root/log" ]]
+
+[[ $(run sync-hypr) == concave ]]
+[[ -r $hypr_state_lua ]]
+grep -Fq 'style = "concave"' "$hypr_state_lua"
+[[ $(grep -cx 'reload' "$test_root/log") -eq 0 ]]
+grep -q 'hyprctl:eval hl.config(' "$test_root/log"
+
+if command -v hyprland >/dev/null 2>&1; then
+	verify_home=$(mktemp -d)
+	mkdir -p "$verify_home/.local/state/dotfiles/bar-style"
+	cp -- "$hypr_state_lua" "$verify_home/.local/state/dotfiles/bar-style/hyprland.lua"
+	if ! BAR_STYLE_HYPR_STATE="$verify_home/.local/state/dotfiles/bar-style/hyprland.lua" \
+		hyprland --verify-config -c "$repo_root/hypr-common/.config/hypr/hyprland.lua" >/dev/null 2>&1; then
+		rm -rf -- "$verify_home"
+		printf '%s\n' 'FAIL: hyprland --verify-config rechazó hyprland.lua generado.' >&2
+		exit 1
+	fi
+	rm -rf -- "$verify_home"
+fi
 
 # Failed config-reload when no output existed removes the newly written file and restores settings.toml.
 rm -f -- "$output_toml"
