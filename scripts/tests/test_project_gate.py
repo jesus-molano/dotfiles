@@ -365,7 +365,10 @@ class VerifyReminderTest(GateCase):
         self.assertEqual(first.returncode, 2)
         self.assertIn("a commit is not a verification", first.stderr)
         self.assertEqual(self.commit('git commit -m "feat: x"').returncode, 0)
-        # The commit reminder has its own marker: the Stop still reminds.
+        # Once commit consumed the reminder for this edit, Stop must not re-block the same edit.
+        self.assertEqual(self.stop().returncode, 0)
+        # A subsequent edit still blocks Stop.
+        self.tool("Edit", file_path=str(self.repo / "a.txt"))
         self.assertEqual(self.stop().returncode, 2)
 
     def test_a_verified_commit_and_other_commands_pass(self):
@@ -423,30 +426,68 @@ class VerifyReminderTest(GateCase):
 
     def test_passing_ai_check_command_in_transcript_verifies_edits(self):
         self.git("config", "ai.check", "just check && git diff --check")
+        stop_for_other_session = lambda: self.gate(
+            "check", {"transcript_path": str(self.transcript), "session_id": "s2",
+                      "stop_hook_active": False}, env=self.env)
         self.tool("Edit", file_path=str(self.repo / "a.txt"))
         self.failed(self.tool("Bash", command="just check && git diff --check"))
         self.assertEqual(self.commit("git commit -m x").returncode, 2)
-        self.assertEqual(self.stop().returncode, 2)
+        self.assertEqual(stop_for_other_session().returncode, 2)
         # A pending tool_use without a tool_result must not count as verified.
         self.tool("Edit", file_path=str(self.repo / "a.txt"))
         self.tool("Bash", command="just check && git diff --check")
         self.assertEqual(self.commit("git commit -m x").returncode, 2)
-        self.assertEqual(self.stop().returncode, 2)
+        self.assertEqual(stop_for_other_session().returncode, 2)
         # A backgrounded command's immediate non-error launch result must not verify.
         self.tool("Edit", file_path=str(self.repo / "a.txt"))
         self.passed(self.tool("Bash", command="just check && git diff --check", run_in_background=True))
         self.assertEqual(self.commit("git commit -m x").returncode, 2)
-        self.assertEqual(self.stop().returncode, 2)
+        self.assertEqual(stop_for_other_session().returncode, 2)
         # Non-exact command (extra internal spaces) must not match.
         self.tool("Edit", file_path=str(self.repo / "a.txt"))
         self.passed(self.tool("Bash", command="just  check && git diff --check"))
         self.assertEqual(self.commit("git commit -m x").returncode, 2)
-        self.assertEqual(self.stop().returncode, 2)
+        self.assertEqual(stop_for_other_session().returncode, 2)
         # Exact match (outer whitespace trimmed) with non-error tool_result verifies.
         self.tool("Edit", file_path=str(self.repo / "a.txt"))
         self.passed(self.tool("PowerShell", command=" just check && git diff --check "))
         self.assertEqual(self.commit("git commit -m y").returncode, 0)
         self.assertEqual(self.stop().returncode, 0)
+
+    def test_clean_commit_after_edit_allows_stop_without_commit_marker(self):
+        # Simulate a repo without ai.check where a clean commit happened after the last edit.
+        other = self.repo.parent / "other_repo"
+        other.mkdir()
+        subprocess.run(["git", "-C", str(other), "init", "-q"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(other), "config", "user.email", "t@example.com"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(other), "config", "user.name", "t"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(other), "config", "commit.gpgsign", "false"], check=True, capture_output=True)
+        (other / "b.txt").write_text("hi\n")
+
+        self.tool("Edit", file_path=str(self.repo / "a.txt"))
+        # A failed git commit must not satisfy Stop.
+        self.failed(self.tool("Bash", command="git commit -m fail"))
+        self.assertEqual(self.gate("check", {"transcript_path": str(self.transcript), "session_id": "s-fail"}, env=self.env).returncode, 2)
+
+        # A commit targeting another repo via git -C must not satisfy Stop here.
+        self.passed(self.tool("Bash", command=f'git -C "{other}" add b.txt && git -C "{other}" commit -qm other'))
+        self.assertEqual(self.gate("check", {"transcript_path": str(self.transcript), "session_id": "s-other"}, env=self.env).returncode, 2)
+
+        # A successful commit with a dirty working tree must still block Stop.
+        (self.repo / "a.txt").write_text("committed\n")
+        self.git("add", "a.txt")
+        self.git("commit", "-qm", "partial")
+        (self.repo / "dirty.txt").write_text("untracked\n")
+        self.passed(self.tool("Bash", command="git commit -qm partial"))
+        self.assertEqual(self.gate("check", {"transcript_path": str(self.transcript), "session_id": "s-dirty"}, env=self.env).returncode, 2)
+
+        # Once the working tree is clean after a successful commit, Stop allows.
+        (self.repo / "dirty.txt").unlink()
+        self.assertEqual(self.gate("check", {"transcript_path": str(self.transcript), "session_id": "s-clean"}, env=self.env).returncode, 0)
+
+        # A new edit after that commit blocks Stop again.
+        self.tool("Edit", file_path=str(self.repo / "a.txt"))
+        self.assertEqual(self.gate("check", {"transcript_path": str(self.transcript), "session_id": "s-after"}, env=self.env).returncode, 2)
 
     def test_reminder_marker_persists_in_git_dir_across_temp_cleanup(self):
         self.tool("Edit", file_path=str(self.repo / "a.txt"))
@@ -556,8 +597,13 @@ class AntigravityProjectGateTest(GateCase):
         self.assertEqual(self.agy("commit", {"hookEventName": "PreToolUse",
                                              "toolCall": {"name": "run_command", "args": {"CommandLine": "git commit -m x"}}}),
                          {"decision": "allow"})
+        # Stop must not re-block the same edit already reminded by commit.
+        self.assertEqual(self.agy("check", {"hookEventName": "Stop", "terminationReason": "NO_TOOL_CALL",
+                                            "continuationActive": False}),
+                         {"decision": "stop"})
 
-        # Mentioning /verify mid-sentence in USER_INPUT must not satisfy verification.
+        # A new edit plus mentioning /verify mid-sentence in USER_INPUT must still trigger Stop.
+        self.planner_call(2, "edit_file", Path=str(self.repo / "a.txt"))
         with self.transcript.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps({"type": "USER_INPUT", "content": "please do not skip /verify"}) + "\n")
         stop_cont = self.agy("check", {"hookEventName": "Stop", "terminationReason": "NO_TOOL_CALL",
@@ -566,8 +612,8 @@ class AntigravityProjectGateTest(GateCase):
         self.assertIn("verification-before-completion", stop_cont["reason"])
 
         # Reading the verification skill satisfies the reminder for subsequent edits/commits.
-        self.planner_call(2, "edit_file", Path=str(self.repo / "a.txt"))
-        self.planner_call(3, "read_file", Path="/home/u/.gemini/config/skills/verification-before-completion/SKILL.md")
+        self.planner_call(3, "edit_file", Path=str(self.repo / "a.txt"))
+        self.planner_call(4, "read_file", Path="/home/u/.gemini/config/skills/verification-before-completion/SKILL.md")
         self.assertEqual(self.agy("commit", {"hookEventName": "PreToolUse",
                                              "toolCall": {"name": "run_command", "args": {"CommandLine": "git commit -m y"}}}),
                          {"decision": "allow"})
@@ -592,6 +638,8 @@ class AntigravityProjectGateTest(GateCase):
 
     def test_antigravity_ai_check_run_command_verifies_only_when_exit_zero(self):
         self.git("config", "ai.check", "just check && git diff --check")
+        stop_other = lambda: self.agy("check", {"conversationId": "conv-ag-stop", "hookEventName": "Stop",
+                                                "terminationReason": "NO_TOOL_CALL", "continuationActive": False})
         self.planner_call(1, "edit_file", Path=str(self.repo / "a.txt"))
         self.generic_step(2, status="DONE")
         # Non-zero exit_code even with nested "exit_code":0 in content must not verify.
@@ -606,9 +654,7 @@ class AntigravityProjectGateTest(GateCase):
         self.assertEqual(self.agy("commit", {"hookEventName": "PreToolUse",
                                              "toolCall": {"name": "run_command", "args": {"CommandLine": "git commit -m x"}}})["decision"],
                          "deny")
-        self.assertEqual(self.agy("check", {"hookEventName": "Stop", "terminationReason": "NO_TOOL_CALL",
-                                            "continuationActive": False})["decision"],
-                         "continue")
+        self.assertEqual(stop_other()["decision"], "continue")
 
         self.planner_call(9, "edit_file", Path=str(self.repo / "a.txt"))
         self.generic_step(10, status="DONE")
@@ -620,6 +666,177 @@ class AntigravityProjectGateTest(GateCase):
         self.assertEqual(self.agy("check", {"hookEventName": "Stop", "terminationReason": "NO_TOOL_CALL",
                                             "continuationActive": False}),
                          {"decision": "stop"})
+
+    def system_msg(self, sender, content, step_index=None):
+        entry = {
+            "type": "SYSTEM_MESSAGE",
+            "status": "DONE",
+            "content": (
+                f"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-25T12:00:00Z "
+                f"sender={sender} priority=MESSAGE_PRIORITY_HIGH content={content}\n</SYSTEM_MESSAGE>"
+            ),
+        }
+        if step_index is not None:
+            entry["step_index"] = step_index
+        with self.transcript.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(entry) + "\n")
+
+    def user_input(self, content):
+        with self.transcript.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"type": "USER_INPUT", "content": content}) + "\n")
+
+    def stop_check(self, conv="conv-ag"):
+        return self.agy("check", {"conversationId": conv, "hookEventName": "Stop",
+                                  "terminationReason": "NO_TOOL_CALL", "continuationActive": False})
+
+    def test_antigravity_background_commit_result_controls_stop(self):
+        self.planner_call(1, "edit_file", Path=str(self.repo / "a.txt"))
+        self.generic_step(2, status="DONE")
+        self.planner_call(3, "run_command", CommandLine="git commit -m bg-fail")
+        self.generic_step(4, status="RUNNING",
+                          content="Tool is running as a background task with task id: conv-ag/task-4")
+        # While the background commit runs, Stop yields without spending the marker.
+        self.assertEqual(self.stop_check(), {"decision": "stop"})
+        self.assertFalse((self.repo / ".git/ai-verify-reminder/conv-ag.stop").exists())
+
+        # A failing background commit must still block Stop even if stdout quotes exit code 0.
+        self.system_msg("conv-ag/task-4",
+                        'Task id "conv-ag/task-4" finished with result:\nCommand exited with code 1.\n'
+                        'Command output:\nCommand exited with code 0.')
+        self.assertEqual(self.stop_check("conv-bg-fail")["decision"], "continue")
+
+        # A succeeding background commit with a clean tree allows Stop.
+        self.planner_call(5, "run_command", CommandLine="git commit -m bg-ok")
+        self.generic_step(6, status="RUNNING",
+                          content="Tool is running as a background task with task id: conv-ag/task-6")
+        self.assertEqual(self.stop_check("conv-bg-ok"), {"decision": "stop"})
+        self.system_msg("conv-ag/task-6",
+                        'Task id "conv-ag/task-6" finished with result:\nCommand exited with code 0.')
+        self.assertEqual(self.stop_check("conv-bg-ok"), {"decision": "stop"})
+
+        # A foreground Antigravity commit with a clean tree allows Stop; dirty tree still blocks.
+        self.planner_call(7, "edit_file", Path=str(self.repo / "a.txt"))
+        self.generic_step(8, status="DONE")
+        self.planner_call(9, "run_command", CommandLine="git commit -m fg-ok")
+        self.generic_step(10, status="DONE", exit_code=0)
+        self.assertEqual(self.stop_check("conv-fg-ok"), {"decision": "stop"})
+        (self.repo / "dirty.txt").write_text("untracked\n")
+        self.assertEqual(self.stop_check("conv-fg-dirty")["decision"], "continue")
+        (self.repo / "dirty.txt").unlink()
+
+    def test_antigravity_background_task_lifecycle_and_daemon(self):
+        self.git("config", "ai.check", self.python("import sys; print('lint broke'); sys.exit(3)"))
+        (self.repo / "a.txt").write_text("changed\n")
+        self.planner_call(1, "edit_file", Path=str(self.repo / "a.txt"))
+        self.generic_step(2, status="DONE")
+        # A read_file containing literal task/subagent strings must not suppress Stop.
+        self.planner_call(3, "read_file", Path=str(self.repo / "a.txt"))
+        self.generic_step(
+            4, status="DONE",
+            content='Tool is running as a background task with task id: fake/task-9\n"conversationId": "fake-sub"'
+        )
+        self.assertEqual(self.stop_check("conv-literal")["decision"], "continue")
+
+        # A backgrounded non-daemon run_command suppresses Stop even when ai.check fails.
+        self.planner_call(5, "run_command", CommandLine="./gradlew check")
+        self.generic_step(6, status="RUNNING",
+                          content="Tool is running as a background task with task id: conv-ag/task-6")
+        self.assertEqual(self.stop_check("conv-task"), {"decision": "stop"})
+        self.assertFalse((self.repo / ".git/ai-verify-reminder/conv-task.stop").exists())
+
+        # Progress notification keeps the task pending.
+        self.system_msg("conv-ag/task-6", "Background command is still running after 60s: ./gradlew check")
+        self.assertEqual(self.stop_check("conv-task"), {"decision": "stop"})
+
+        # manage_task(status) reporting RUNNING keeps it pending; DONE clears it.
+        self.planner_call(7, "manage_task", Action="status", TaskId="conv-ag/task-6")
+        self.generic_step(8, status="DONE", content="Task: conv-ag/task-6\nStatus: RUNNING\n")
+        self.assertEqual(self.stop_check("conv-task"), {"decision": "stop"})
+        self.planner_call(9, "manage_task", Action="status", TaskId="conv-ag/task-6")
+        self.generic_step(10, status="DONE", content="Task: conv-ag/task-6\nStatus: DONE\n")
+        self.assertEqual(self.stop_check("conv-task-done")["decision"], "continue")
+
+        # Killing a running task clears the wait.
+        self.planner_call(11, "schedule", DurationSeconds=30, Prompt="ping")
+        self.generic_step(12, status="RUNNING",
+                          content="Tool is running as a background task with task id: conv-ag/task-12")
+        self.assertEqual(self.stop_check("conv-kill"), {"decision": "stop"})
+        self.planner_call(13, "manage_task", Action="kill", TaskId="conv-ag/task-12")
+        self.generic_step(14, status="DONE", content="Killed task conv-ag/task-12")
+        self.assertEqual(self.stop_check("conv-kill")["decision"], "continue")
+
+        # Completion SYSTEM_MESSAGE clears a running task even when stdout mentions "is still running".
+        self.planner_call(15, "run_command", CommandLine="sleep 5")
+        self.generic_step(16, status="RUNNING",
+                          content="Tool is running as a background task with task id: conv-ag/task-16")
+        self.assertEqual(self.stop_check("conv-finish"), {"decision": "stop"})
+        self.system_msg("conv-ag/task-16",
+                        'Task id "conv-ag/task-16" finished with result:\nCommand exited with code 0.\n'
+                        'Command output:\nserver is still running')
+        self.assertEqual(self.stop_check("conv-finish")["decision"], "continue")
+
+        # Fallback step-{step} task (no task id in RUNNING message) clears on subsequent DONE.
+        self.planner_call(17, "run_command", CommandLine="sleep 3")
+        self.generic_step(18, status="RUNNING", content="running...")
+        self.assertEqual(self.stop_check("conv-step-fallback"), {"decision": "stop"})
+        self.generic_step(18, status="DONE", exit_code=0, content="done")
+        self.assertEqual(self.stop_check("conv-step-fallback")["decision"], "continue")
+
+        # manage_task(list) reporting no running tasks clears pending_tasks.
+        self.planner_call(19, "run_command", CommandLine="sleep 5")
+        self.generic_step(20, status="RUNNING",
+                          content="Tool is running as a background task with task id: conv-ag/task-20")
+        self.assertEqual(self.stop_check("conv-list"), {"decision": "stop"})
+        self.planner_call(21, "manage_task", Action="list")
+        self.generic_step(22, status="DONE", content="No background tasks running.")
+        self.assertEqual(self.stop_check("conv-list")["decision"], "continue")
+
+        # IsDaemon=True must not suppress Stop.
+        self.planner_call(23, "run_command", CommandLine="npm run dev", IsDaemon=True)
+        self.generic_step(24, status="RUNNING",
+                          content="Tool is running as a background task with task id: conv-ag/task-24")
+        self.assertEqual(self.stop_check("conv-daemon")["decision"], "continue")
+
+    def test_antigravity_subagent_lifecycle_and_user_turn_reset(self):
+        self.planner_call(1, "edit_file", Path=str(self.repo / "a.txt"))
+        self.generic_step(2, status="DONE")
+        self.planner_call(3, "invoke_subagent", TypeName="research", Role="Reviewer", Prompt="review")
+        self.generic_step(4, status="DONE",
+                          content='Created the following subagent:\n{"conversationId": "sub-1"}')
+        self.assertEqual(self.stop_check("conv-sub"), {"decision": "stop"})
+        self.assertFalse((self.repo / ".git/ai-verify-reminder/conv-sub.stop").exists())
+
+        # Reply from sub-1 clears the wait.
+        self.system_msg("sub-1", "Review done")
+        self.assertEqual(self.stop_check("conv-sub-1")["decision"], "continue")
+
+        # send_message to known sub-1 re-arms the wait; unknown recipient does not.
+        self.planner_call(5, "send_message", Recipient="sub-1", Message="follow up")
+        self.generic_step(6, status="DONE", content="Sent")
+        self.assertEqual(self.stop_check("conv-sub-2"), {"decision": "stop"})
+        self.planner_call(7, "manage_subagents", Action="kill", ConversationIds=["sub-1"])
+        self.generic_step(8, status="DONE", content="Killed")
+        self.assertEqual(self.stop_check("conv-sub-2")["decision"], "continue")
+
+        self.planner_call(9, "send_message", Recipient="parent-unknown", Message="reply")
+        self.generic_step(10, status="DONE", content="Sent")
+        self.assertEqual(self.stop_check("conv-sub-unknown")["decision"], "continue")
+
+        # kill_all clears multiple pending subagents; new USER_INPUT clears orphaned waits.
+        self.planner_call(11, "invoke_subagent", TypeName="research", Role="Reviewer B", Prompt="review")
+        self.generic_step(12, status="DONE",
+                          content='Created the following subagent:\n{"conversationId": "sub-2"}')
+        self.assertEqual(self.stop_check("conv-sub-3"), {"decision": "stop"})
+        self.planner_call(13, "manage_subagents", Action="kill_all")
+        self.generic_step(14, status="DONE", content="Killed all")
+        self.assertEqual(self.stop_check("conv-sub-3")["decision"], "continue")
+
+        self.planner_call(15, "invoke_subagent", TypeName="research", Role="Reviewer C", Prompt="review")
+        self.generic_step(16, status="DONE",
+                          content='Created the following subagent:\n{"conversationId": "sub-3"}')
+        self.assertEqual(self.stop_check("conv-sub-4"), {"decision": "stop"})
+        self.user_input("continue please")
+        self.assertEqual(self.stop_check("conv-sub-4")["decision"], "continue")
 
     def test_antigravity_reminder_marker_survives_tmp_wipe(self):
         self.planner_call(1, "edit_file", Path=str(self.repo / "a.txt"))

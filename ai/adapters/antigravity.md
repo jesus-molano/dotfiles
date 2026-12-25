@@ -34,7 +34,11 @@
   every other limit above still applies.
 - A stop or commit blocked by `project-gate` means the project's checks failed
   or the latest edits are not verified: fix the cause or run the verification,
-  never skip or weaken a check.
+  never skip or weaken a check. After a `Stop` block in Antigravity, the
+  previous reply collapses inside `Worked for Xm`, so never close with a bare
+  acknowledgement like "Confirmado": write the full final summary (changes,
+  checks run, and the `Review:` line) in the closing response so it stays
+  visible outside the collapsed block.
 - Suggest `/grill-me` and `/plan` before ambiguous changes, `/compact <focus>`
   after milestones, `/btw` for read-only side questions, `/rewind` or Revert
   (or `/fork` for experiments), and `/learn` to save durable lessons.
