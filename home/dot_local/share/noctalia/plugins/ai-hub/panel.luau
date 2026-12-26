@@ -8,6 +8,7 @@ local PROVIDER_META = {
 	antigravity = { glyph = "sparkles", color = "tertiary", label = "Antigravity" },
 	claude = { glyph = "message-chatbot", color = "secondary", label = "Claude" },
 	codex = { glyph = "brand-openai", color = "primary", label = "Codex" },
+	t3code = { glyph = "terminal-2", color = "primary", label = "T3 Code" },
 }
 
 local function render()
@@ -34,24 +35,34 @@ local function render()
 		}),
 	})
 
-	local switcher = ui.row({ gap = 6 }, {
-		ui.button({
-			text = "Antigravity",
-			variant = activeId == "antigravity" and "primary" or "secondary",
-			flexGrow = 1,
-			onClick = "onSelectAntigravity",
+	local switcher = ui.column({ gap = 6 }, {
+		ui.row({ gap = 6 }, {
+			ui.button({
+				text = "Antigravity",
+				variant = activeId == "antigravity" and "primary" or "secondary",
+				flexGrow = 1,
+				onClick = "onSelectAntigravity",
+			}),
+			ui.button({
+				text = "Claude",
+				variant = activeId == "claude" and "primary" or "secondary",
+				flexGrow = 1,
+				onClick = "onSelectClaude",
+			}),
 		}),
-		ui.button({
-			text = "Claude",
-			variant = activeId == "claude" and "primary" or "secondary",
-			flexGrow = 1,
-			onClick = "onSelectClaude",
-		}),
-		ui.button({
-			text = "Codex",
-			variant = activeId == "codex" and "primary" or "secondary",
-			flexGrow = 1,
-			onClick = "onSelectCodex",
+		ui.row({ gap = 6 }, {
+			ui.button({
+				text = "Codex",
+				variant = activeId == "codex" and "primary" or "secondary",
+				flexGrow = 1,
+				onClick = "onSelectCodex",
+			}),
+			ui.button({
+				text = "T3 Code",
+				variant = activeId == "t3code" and "primary" or "secondary",
+				flexGrow = 1,
+				onClick = "onSelectT3Code",
+			}),
 		}),
 	})
 
@@ -196,6 +207,10 @@ end
 
 function onSelectCodex()
 	switchProvider("codex")
+end
+
+function onSelectT3Code()
+	switchProvider("t3code")
 end
 
 function onOpenActive()

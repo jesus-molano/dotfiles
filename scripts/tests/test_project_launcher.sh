@@ -78,7 +78,7 @@ fi
 }
 
 actions_list=$(HOME="$test_root" "$launcher" list project-actions)
-for label in 'Selected AI session and terminal' 'Open Claude and terminal' 'Open Codex and terminal' 'Open terminal' 'Open in Nvim' 'Open tasks' 'Open preview'; do
+for label in 'Selected AI session and terminal' 'Open Claude and terminal' 'Open Codex and terminal' 'Open T3 Code and terminal' 'Open terminal' 'Open in Nvim' 'Open tasks' 'Open preview'; do
 	grep -Fq "$label" <<<"$actions_list" || {
 		printf 'FAIL: /proj-actions no publicó %s\n%s\n' "$label" "$actions_list" >&2
 		exit 1

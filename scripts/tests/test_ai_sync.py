@@ -69,6 +69,8 @@ class AISyncTest(unittest.TestCase):
         self.assertTrue((self.home / ".claude/hooks/ai-guard.py").is_file())
         self.assertIn("Read(**/.env)", settings["permissions"]["deny"])
         self.assertIn("Read(~/.codex/auth.json)", settings["permissions"]["deny"])
+        self.assertIn("Read(~/.t3/userdata/secrets/**)", settings["permissions"]["deny"])
+        self.assertIn("Read(~/.t3/userdata/clerk/**)", settings["permissions"]["deny"])
         self.assertEqual(settings["autoMode"]["soft_deny"][0], "$defaults")
         self.assertEqual(len(settings["autoMode"]["soft_deny"]), len(sync.AUTO_SOFT_DENY))
         self.assertTrue(settings["statusLine"]["command"].startswith(f'"{Path(sys.executable).as_posix()}" '))
@@ -460,7 +462,8 @@ class AISyncTest(unittest.TestCase):
         self.assertEqual(sandbox["network"], {"allowedDomains": ["github.com"]}, "network stays the user's")
         self.assertEqual(sandbox["filesystem"]["denyRead"], ["~/private", *sync.SANDBOX_DENY_READ])
         for path in ("~/.env", "~/.env.op", "~/.ssh", "~/.gnupg", "~/.aws", "~/.git-credentials",
-                     "~/.config/gh/hosts.yml", "~/.claude.json", "~/.claude/.credentials.json", "~/.codex/auth.json"):
+                     "~/.config/gh/hosts.yml", "~/.claude.json", "~/.claude/.credentials.json", "~/.codex/auth.json",
+                     "~/.t3/userdata/secrets", "~/.t3/userdata/clerk"):
             self.assertIn(path, sandbox["filesystem"]["denyRead"])
         # No read glob that makes Claude Code walk the whole HOME.
         self.assertFalse([p for p in sandbox["filesystem"]["denyRead"] if p.startswith("~/**")])
@@ -754,6 +757,9 @@ class AISyncTest(unittest.TestCase):
         self.assertEqual(cli["permissions"]["allow"], ["command(git status)"])
         self.assertTrue(any(r.endswith("/.config/antigravity/byok-secrets.json)") for r in cli["permissions"]["deny"]))
         self.assertTrue(any(r.endswith("/.gemini/antigravity/byok-secrets.json)") for r in cli["permissions"]["deny"]))
+        self.assertTrue(any(r.endswith("/.t3/userdata/secrets)") for r in cli["permissions"]["deny"]))
+        self.assertTrue(any(r.endswith("/.t3/userdata/clerk)") for r in cli["permissions"]["deny"]))
+        self.assertFalse(any(".t3/userdata/providers" in r for r in cli["permissions"]["deny"]))
         self.assertTrue(any(r.endswith("/AppData/Roaming/antigravity/byok-secrets.json)") for r in cli["permissions"]["deny"]))
         self.assertTrue(any(r.endswith("/AppData/Roaming/GitHub CLI/hosts.yml)") for r in cli["permissions"]["deny"]))
         self.assertTrue(any(r.startswith("write_file(") and r.endswith("/workflow-grants)") for r in cli["permissions"]["deny"]))

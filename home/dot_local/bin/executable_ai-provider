@@ -10,7 +10,7 @@ import time
 import tomllib
 import uuid
 
-ORDER = ('antigravity', 'claude', 'codex')
+ORDER = ('antigravity', 'claude', 'codex', 't3code')
 PROVIDERS = {
     'antigravity': {
         'desktop': 'antigravity',
@@ -32,6 +32,13 @@ PROVIDERS = {
         'class': 'codex-desktop',
         'workspace': 'ai',
         'label': 'Codex',
+    },
+    't3code': {
+        'desktop': 't3code',
+        'cli': 't3',
+        'class': 'com.t3tools.T3Code',
+        'workspace': 'ai',
+        'label': 'T3 Code',
     },
 }
 
@@ -93,7 +100,7 @@ if not isinstance(settings, dict) or set(settings) - {'provider'}:
     parser.error('La tabla ai solo admite provider')
 provider = settings.get('provider', 'claude')
 if provider not in PROVIDERS:
-    parser.error('ai.provider debe ser antigravity, claude o codex')
+    parser.error('ai.provider debe ser antigravity, claude, codex o t3code')
 
 if args.action == 'list':
     print('\n'.join(ORDER))

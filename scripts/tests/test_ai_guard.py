@@ -552,12 +552,37 @@ class AntigravityGuardTest(unittest.TestCase):
             out = self.pre("run_command", {"CommandLine": cmd})
             self.assertEqual(out["decision"], "deny", cmd)
             self.assertNotIn(cmd, out["reason"])
-        # Claude/Codex Bash also blocks the Antigravity Linux BYOK key file.
+        # Claude/Codex Bash also blocks the Antigravity Linux BYOK key file and T3 Code secret dirs.
         self.assertEqual(bash("cat ~/.config/antigravity/byok-secrets.json").returncode, 2)
+        for cmd in ("cat ~/.t3/userdata/secrets",
+                    "cat ~/.t3/userdata/secrets/tokens.json",
+                    "cat ~/.t3/userdata/clerk/session.json",
+                    'cat "$T3CODE_HOME/userdata/secrets/x"',
+                    "cat ~/.t3/userdata/secrets/*",
+                    "cp -r ~/.t3/userdata/* /tmp",
+                    "cp -r ~/.t3/userdata/secrets* /tmp",
+                    "cat ~/.t3/userdata/sec*"):
+            self.assertEqual(bash(cmd).returncode, 2, cmd)
+            self.assertEqual(self.pre("run_command", {"CommandLine": cmd})["decision"], "deny", cmd)
+        self.assertEqual(bash("cat ~/.t3/userdata/settings.json").returncode, 0)
+        self.assertEqual(bash("cat ~/.t3/userdata/*.json").returncode, 0)
+        self.assertEqual(bash("ls ~/.t3/userdata/*").returncode, 0)
+        for ps_cmd in (r"Get-Content C:\Users\me\.t3\userdata\secrets\a",
+                       r"Get-Content C:\Users\me\.T3\userdata\secrets\a"):
+            self.assertEqual(
+                run("ai-guard.py", {"tool_name": "PowerShell",
+                                    "tool_input": {"command": ps_cmd}}).returncode,
+                2,
+                ps_cmd,
+            )
         for tool, path in (("read_file", "/repo/.env"),
                            ("read_file", "/home/u/.config/antigravity/byok-secrets.json"),
                            ("read_file", "/home/u/AppData/Roaming/antigravity/byok-secrets.json"),
                            ("read_file", "/home/u/.gemini/antigravity/byok-secrets.json"),
+                           ("read_file", "/home/u/.t3/userdata/secrets/tokens.json"),
+                           ("read_file", "/home/u/.t3/userdata/sec*"),
+                           ("write_file", "/home/u/.t3/userdata/clerk/session.json"),
+                           ("read_file", r"C:\Users\me\.t3\userdata\secrets\a"),
                            ("read_file", r"C:\Users\me\AppData\Roaming\GitHub CLI\hosts.yml"),
                            ("read_file", r"C:\Users\me\AppData\Roaming\antigravity\byok-secrets.json"),
                            ("write_file", "/home/u/.ssh/id_ed25519"),
@@ -575,6 +600,8 @@ class AntigravityGuardTest(unittest.TestCase):
                 self.assertEqual(self.pre("read_file", {"Path": path})["decision"], "deny", path)
             self.assertEqual(self.pre("read_file", {"Path": r"C:\repo\.ENV.EXAMPLE"}), {"decision": "allow"})
         for tool, path in (("read_file", "/repo/.env.example"), ("edit_file", "/repo/src/app.ts"),
+                           ("read_file", "/home/u/.t3/userdata/providers/antigravity/abc/brain/conv/plan.md"),
+                           ("read_file", "/home/u/.t3/userdata/settings.json"),
                            ("view_file", "/repo/.env.example"), ("write_to_file", "/repo/src/app.ts"),
                            ("replace_file_content", "/repo/src/app.ts")):
             key = "AbsolutePath" if tool == "view_file" else "TargetFile" if tool != "read_file" and tool != "edit_file" else "Path"

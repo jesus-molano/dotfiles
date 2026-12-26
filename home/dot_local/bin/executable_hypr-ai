@@ -21,16 +21,21 @@ while (($#)); do
 	*) break ;;
 	esac
 done
+if [[ "$provider" == t3code ]] && "$directory_set" && ! "$background"; then
+	focus_only=true
+fi
+t3_cli=${T3_CLI_BIN:-t3}
 case "$provider" in
 antigravity) desktop=${ANTIGRAVITY_BIN:-antigravity}; runtime=${ANTIGRAVITY_RUNTIME:-/usr/bin/antigravity} ;;
 claude) desktop=${CLAUDE_DESKTOP_BIN:-claude-desktop}; runtime=${CLAUDE_DESKTOP_RUNTIME:-$desktop} ;;
 codex) desktop=${CHATGPT_BIN:-$script_dir/codex-desktop}; runtime=${CHATGPT_RUNTIME:-/usr/bin/codex-desktop} ;;
+t3code) desktop=${T3CODE_BIN:-t3code}; runtime=${T3CODE_RUNTIME:-/usr/bin/t3code} ;;
 *) printf 'Proveedor inválido: %s\n' "$provider" >&2; exit 2 ;;
 esac
 class="$("$resolver" class "$provider")"
 workspace_name="$("$resolver" workspace "$provider")"
 # Only the fixed resolver supplies these strings; never interpolate user input in Lua.
-[[ "$class" == antigravity-app || "$class" == com.anthropic.Claude || "$class" == codex-desktop ]] || exit 2
+[[ "$class" == antigravity-app || "$class" == com.anthropic.Claude || "$class" == codex-desktop || "$class" == com.t3tools.T3Code ]] || exit 2
 [[ "$workspace_name" == ai ]] || exit 2
 focus_expression="hl.dispatch(hl.dsp.focus({ window = \"class:^${class//./\\.}$\" }))"
 # Lua needs a second escape for the literal dots in its regex string.
@@ -88,6 +93,24 @@ show_window() {
 	fi
 }
 
+open_t3code_directory() {
+	local wait_for_ipc=false
+	[[ "${1:-}" == --wait ]] && wait_for_ipc=true
+	[[ "$provider" == t3code ]] && "$directory_set" && ! "$background" || return 0
+	command -v "$t3_cli" >/dev/null 2>&1 || return 0
+	if "$wait_for_ipc"; then
+		# T3 Code exposes its IPC control socket slightly after the window maps.
+		for _ in {1..20}; do
+			if "$t3_cli" app "$directory" 9>&- >/dev/null 2>&1; then
+				return 0
+			fi
+			sleep 0.15
+		done
+		return 0
+	fi
+	"$t3_cli" app "$directory" 9>&- >/dev/null 2>&1 || true
+}
+
 if "$cli_only"; then
 	"$background" && exit 0
 	launch_cli
@@ -97,6 +120,7 @@ if [[ "$provider" == antigravity ]] && "$directory_set" && ! "$background" &&
 	# Antigravity opens new project folders via CLI argument even when already running.
 	:
 elif show_window; then
+	open_t3code_directory
 	exit 0
 else
 	status=$?
@@ -111,6 +135,8 @@ if [[ "$provider" == antigravity ]] && "$directory_set" && ! "$background" &&
 	command -v "$desktop" >/dev/null 2>&1 && command -v "$runtime" >/dev/null 2>&1; then
 	:
 elif show_window; then
+	exec 9>&-
+	open_t3code_directory
 	exit 0
 else
 	status=$?
@@ -127,7 +153,13 @@ else
 	"$uwsm_bin" app -- "$desktop" "$@" 9>&- >/dev/null 2>&1 &
 fi
 for _ in {1..100}; do
-	if show_window; then exit 0; else status=$?; fi
+	if show_window; then
+		exec 9>&-
+		open_t3code_directory --wait
+		exit 0
+	else
+		status=$?
+	fi
 	[[ $status == 1 ]] || exit "$status"
 	sleep 0.1
 done

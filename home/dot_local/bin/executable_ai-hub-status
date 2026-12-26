@@ -16,6 +16,7 @@ PROVIDERS = (
     ("codex", "Codex", "CDX"),
 )
 LABEL_BY_ID = {pid: (label, short) for pid, label, short in PROVIDERS}
+ACTIVE_LABELS = {**LABEL_BY_ID, "t3code": ("T3 Code", "T3")}
 WINDOW_LABELS = {300: "5h", 1440: "24h", 10080: "7d", 43200: "30d"}
 
 
@@ -25,7 +26,7 @@ def active_provider() -> str:
         out = subprocess.check_output(
             [resolver, "get"], text=True, stderr=subprocess.DEVNULL, timeout=3
         ).strip()
-        if out in LABEL_BY_ID:
+        if out in ACTIVE_LABELS:
             return out
     except (OSError, subprocess.SubprocessError):
         pass
@@ -187,7 +188,7 @@ def main() -> int:
     args = parser.parse_args()
 
     active = active_provider()
-    label, short = LABEL_BY_ID[active]
+    label, short = ACTIVE_LABELS[active]
     enabled_map = enabled_providers()
 
     rows = []

@@ -90,6 +90,7 @@ CREDENTIAL = re.compile(
     r"|(\.claude|CLAUDE_CONFIG_DIR)\}?/\.credentials\.json$"  # Claude Code login
     r"|(\.codex|CODEX_HOME)\}?/auth\.json$"                   # Codex login
     r"|(^|/)(?:\.config|\.gemini|(?i:(?:%appdata%|appdata(?:/roaming)?)))/(?i:antigravity/byok-secrets\.json)$"  # Antigravity BYOK API key
+    r"|(?i:\.t3|t3code_home)\}?/(?i:userdata/(?:secrets|clerk))(/|$)"  # T3 Code secrets and auth session
     r"|(^|/)(?:gh|(?:(?i:github)\s+)?(?i:cli))/hosts\.yml$|GH_CONFIG_DIR\}?/hosts\.yml$"  # GitHub CLI tokens (Windows: `GitHub CLI`)
     r"|(^|/)\.git-credentials$|(^|/)\.(aws|gnupg)(/|$)|(^|/)\.ssh(/(?!.*\.pub$)|$)")
 SAFE_SECRET_SUFFIXES = (".example", ".template", ".sample")
@@ -97,6 +98,8 @@ SAFE_SECRET_SUFFIXES = (".example", ".template", ".sample")
 CREDENTIAL_SAMPLES = (".claude.json", ".claude/.credentials.json", ".codex/auth.json",
                       ".config/antigravity/byok-secrets.json", "appdata/roaming/antigravity/byok-secrets.json",
                       "appdata/antigravity/byok-secrets.json", ".gemini/antigravity/byok-secrets.json",
+                      ".t3/userdata/secrets", ".t3/userdata/clerk",
+                      ".t3/userdata/secrets/tokens.json", ".t3/userdata/clerk/session.json",
                       "gh/hosts.yml", ".git-credentials", ".aws/credentials", ".gnupg/pubring.kbx",
                       ".ssh/id_ed25519")
 CREDENTIAL_TEXT = re.compile(

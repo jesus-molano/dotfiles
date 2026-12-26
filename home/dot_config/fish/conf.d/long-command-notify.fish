@@ -31,7 +31,7 @@ if status is-interactive
 
         switch "$cmd"
             case nvim vim vi nano micro less more man btop htop top y yazi \
-                lazygit lg zellij tmux ssh claude codex agy ai watch tail \
+                lazygit lg zellij tmux ssh claude codex agy t3 ai watch tail \
                 journalctl fzf tv fish bash zsh python python3 node iex psql \
                 sqlite3 mpv
                 return 0
