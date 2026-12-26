@@ -1,0 +1,6 @@
+interface:
+  display_name: "File PR"
+  short_description: "Draft and open concise PRs"
+  default_prompt: "Use $file-pr to draft and open a PR for the current branch."
+policy:
+  allow_implicit_invocation: true

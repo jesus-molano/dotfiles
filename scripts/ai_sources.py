@@ -19,13 +19,13 @@ RETIRED_ROLES = frozenset({"catalog-writer", "reuse-scout"})
 # - USER: only the user runs them as /name (disable-model-invocation: true).
 # Codex has no name-only mode: NAMED and USER both get allow_implicit_invocation = false.
 IMPLICIT_SKILLS = frozenset({
-    "cachyos-host-audit", "clarify-change", "debug-web-flow", "engineering-flow",
-    "playwright-cli", "research-primary-sources", "review-web-pr",
-    "spec-and-standards-review", "systematic-debugging",
-    "verification-before-completion",
+    "babysit-pr", "cachyos-host-audit", "catch-up", "clarify-change", "council",
+    "debug-web-flow", "engineering-flow", "file-pr", "playwright-cli",
+    "research-primary-sources", "review-web-pr", "spec-and-standards-review",
+    "systematic-debugging", "verification-before-completion",
 })
 NAMED_SKILLS = frozenset({"test-driven-development", "verify", "verify-web-change"})
-USER_SKILLS = frozenset({"codebase-design", "domain-modeling", "ui-craft"})
+USER_SKILLS = frozenset({"codebase-design", "domain-modeling", "full-stop", "ui-craft"})
 EXPLICIT_SKILLS = NAMED_SKILLS | USER_SKILLS
 
 

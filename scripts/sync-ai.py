@@ -958,8 +958,18 @@ class Sync:
         # Lean Dec 2026 setup: global rules, on-demand skills, deterministic hooks,
         # and CLI settings. No persistent single-task custom agents under
         # ~/.gemini/config/agents/ (use Orchestrator + Skills + built-in research/browser).
-        base = self.home / ".gemini/config"
-        self.asset(base / "AGENTS.md", file_value(instructions("antigravity", self.platform, self.root, self.local_rules())))
+        gemini = self.home / ".gemini"
+        base = gemini / "config"
+        self.asset(gemini / "AGENTS.md", file_value(instructions("antigravity", self.platform, self.root, self.local_rules())))
+        legacy_agents = base / "AGENTS.md"
+        legacy_rel = str(legacy_agents.relative_to(self.home))
+        legacy_managed = legacy_rel in self.state and self.state[legacy_rel].get("value", {}).get("kind", "absent") != "absent"
+        if legacy_managed:
+            self.asset(legacy_agents, {"kind": "absent"})
+        else:
+            legacy_current = self.observe(legacy_agents)
+            if legacy_current["kind"] in {"file", "link"} and self.recognized(legacy_agents, legacy_current):
+                self.asset(legacy_agents, {"kind": "absent"}, legacy=True)
         hooks = hook_scripts(self.root)
         for name in ("ai-guard.py", "project-gate.py"):
             self.asset(base / "hooks" / name, file_value(hooks[name]))

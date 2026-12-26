@@ -1,0 +1,6 @@
+interface:
+  display_name: "Babysit PR"
+  short_description: "Watch PR checks and review bots"
+  default_prompt: "Use $babysit-pr to monitor this PR through CI and reviews."
+policy:
+  allow_implicit_invocation: true

@@ -717,7 +717,8 @@ class AISyncTest(unittest.TestCase):
         })
         backup = self.build("windows", "antigravity").apply()
         self.assertIsNotNone(backup)
-        self.assertTrue((self.home / ".gemini/config/AGENTS.md").is_file())
+        self.assertTrue((self.home / ".gemini/AGENTS.md").is_file())
+        self.assertFalse((self.home / ".gemini/config/AGENTS.md").exists(), "avoid duplicate global rules")
         self.assertFalse((self.home / ".gemini/config/GEMINI.md").exists(), "avoid duplicate global rules")
         self.assertFalse((self.home / ".gemini/config/agents").exists(), "no persistent single-task custom agents")
         self.assertTrue((self.home / ".gemini/config/skills/engineering-flow/SKILL.md").is_file())
@@ -766,11 +767,98 @@ class AISyncTest(unittest.TestCase):
         self.assertEqual(self.build("windows", "antigravity").operations, [])
         # Rollback restores every file cleanly.
         sync.Sync(self.home, "windows", "antigravity").rollback(backup)
-        self.assertFalse((self.home / ".gemini/config/AGENTS.md").exists())
+        self.assertFalse((self.home / ".gemini/AGENTS.md").exists())
         self.assertEqual((self.home / ".gemini/config/mcp_config.json").read_text(encoding="utf-8"), "")
         self.assertEqual(sync.read_json(self.home / ".gemini/config/hooks.json"),
                          {"custom-plugin": {"Stop": [{"command": "echo ok"}]},
                           "notify": {"Stop": [{"type": "command", "command": "custom-notify"}]}})
+
+    def test_antigravity_retires_legacy_config_agents_md_and_keeps_foreign(self):
+        legacy = self.home / ".gemini/config/AGENTS.md"
+        legacy.parent.mkdir(parents=True)
+        generated = sync.instructions("antigravity", "windows", sync.ROOT)
+        legacy.write_text(generated, encoding="utf-8")
+        # 1. Previously managed legacy copy is deleted and restored cleanly on rollback.
+        first = self.build("windows", "antigravity")
+        first.state[str(legacy.relative_to(self.home))] = {"value": sync.snapshot(legacy)}
+        first.next_state = sync.copy.deepcopy(first.state)
+        first.operations.clear()
+        first.asset_expected.clear()
+        first.plan()
+        backup = first.apply()
+        self.assertIsNotNone(backup)
+        self.assertTrue((self.home / ".gemini/AGENTS.md").is_file())
+        self.assertFalse(legacy.exists())
+        self.assertEqual(self.build("windows", "antigravity").operations, [])
+        sync.Sync(self.home, "windows", "antigravity").rollback(backup)
+        self.assertTrue(legacy.is_file())
+        self.assertEqual(legacy.read_text(encoding="utf-8"), generated)
+        self.assertFalse((self.home / ".gemini/AGENTS.md").exists())
+        # 2. Recognized repo-generated copy without a ledger is retired cleanly.
+        with tempfile.TemporaryDirectory(prefix="ai sync legacy ") as tmp2:
+            home2 = Path(tmp2) / "home"
+            legacy2 = home2 / ".gemini/config/AGENTS.md"
+            legacy2.parent.mkdir(parents=True)
+            legacy2.write_text(generated, encoding="utf-8")
+            obj2 = sync.Sync(home2, "windows", "antigravity")
+            obj2.plan()
+            obj2.apply()
+            self.assertTrue((home2 / ".gemini/AGENTS.md").is_file())
+            self.assertFalse(legacy2.exists())
+            self.assertEqual(sync.Sync(home2, "windows", "antigravity").plan(), [])
+        # 3. Foreign user-authored copy is left untouched.
+        with tempfile.TemporaryDirectory(prefix="ai sync foreign ") as tmp3:
+            home3 = Path(tmp3) / "home"
+            foreign = home3 / ".gemini/config/AGENTS.md"
+            foreign.parent.mkdir(parents=True)
+            foreign.write_text("# My custom personal notes\n", encoding="utf-8")
+            obj3 = sync.Sync(home3, "windows", "antigravity")
+            obj3.plan()
+            obj3.apply()
+            self.assertTrue((home3 / ".gemini/AGENTS.md").is_file())
+            self.assertEqual(foreign.read_text(encoding="utf-8"), "# My custom personal notes\n")
+        # 4. Concurrent replacement of a recognized legacy copy fails closed.
+        with tempfile.TemporaryDirectory(prefix="ai sync race ") as tmp4:
+            home4 = Path(tmp4) / "home"
+            raced = home4 / ".gemini/config/AGENTS.md"
+            raced.parent.mkdir(parents=True)
+            raced.write_text(generated, encoding="utf-8")
+            obj4 = sync.Sync(home4, "windows", "antigravity")
+            real_recognized = obj4.recognized
+
+            def replace_on_check(path, value):
+                result = real_recognized(path, value)
+                if path == raced and result:
+                    raced.write_text("# Replaced concurrently\n", encoding="utf-8")
+                return result
+
+            with patch.object(obj4, "recognized", side_effect=replace_on_check):
+                with self.assertRaisesRegex(ValueError, "Concurrent change while reading"):
+                    obj4.plan()
+        # 5. Symlink into the repo is retired; foreign symlink is preserved.
+        if os.name != "nt":
+            with tempfile.TemporaryDirectory(prefix="ai sync links ") as tmp5:
+                home5 = Path(tmp5) / "home"
+                repo_link = home5 / ".gemini/config/AGENTS.md"
+                repo_link.parent.mkdir(parents=True)
+                repo_link.symlink_to(sync.ROOT / "ai/adapters/antigravity.md")
+                obj5 = sync.Sync(home5, "linux", "antigravity")
+                obj5.plan()
+                obj5.apply()
+                self.assertTrue((home5 / ".gemini/AGENTS.md").is_file())
+                self.assertFalse(repo_link.exists() or repo_link.is_symlink())
+            with tempfile.TemporaryDirectory(prefix="ai sync extlink ") as tmp6:
+                home6 = Path(tmp6) / "home"
+                outside = Path(tmp6) / "custom-agents.md"
+                outside.write_text("# Foreign linked rules\n", encoding="utf-8")
+                ext_link = home6 / ".gemini/config/AGENTS.md"
+                ext_link.parent.mkdir(parents=True)
+                ext_link.symlink_to(outside)
+                obj6 = sync.Sync(home6, "linux", "antigravity")
+                obj6.plan()
+                obj6.apply()
+                self.assertTrue(ext_link.is_symlink())
+                self.assertEqual(ext_link.read_text(encoding="utf-8"), "# Foreign linked rules\n")
 
     def test_antigravity_retires_managed_verify_and_keeps_user_defaults(self):
         # Simulate a prior Windows deployment that still owned `.gemini/config/skills/verify`.
@@ -925,7 +1013,7 @@ class AISyncTest(unittest.TestCase):
         targets = (
             self.home / ".claude/CLAUDE.md",
             self.home / ".codex/AGENTS.md",
-            self.home / ".gemini/config/AGENTS.md",
+            self.home / ".gemini/AGENTS.md",
         )
         for target in targets:
             content = target.read_text(encoding="utf-8")
@@ -956,7 +1044,7 @@ class AISyncTest(unittest.TestCase):
         self.assertIn(marker, codex_md.read_text(encoding="utf-8"))
         self.assertFalse(override.exists())
         self.assertIn(marker, (self.home / ".claude/CLAUDE.md").read_text(encoding="utf-8"))
-        self.assertIn(marker, (self.home / ".gemini/config/AGENTS.md").read_text(encoding="utf-8"))
+        self.assertIn(marker, (self.home / ".gemini/AGENTS.md").read_text(encoding="utf-8"))
         self.assertEqual(self.build("linux", "all").operations, [])
         # Removing the overlay removes it cleanly from AGENTS.md as well.
         overlay.unlink()

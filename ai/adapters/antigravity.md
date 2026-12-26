@@ -1,8 +1,8 @@
 # Antigravity adapter (App, CLI and IDE extensions)
 
-- Global rules live in `~/.gemini/config/AGENTS.md` and project rules in
-  `AGENTS.md`. Do not create a parallel `GEMINI.md` that duplicates or
-  contradicts them.
+- Global rules live in `~/.gemini/AGENTS.md` and project rules in
+  `AGENTS.md`. Do not create a parallel `~/.gemini/config/AGENTS.md` or
+  `GEMINI.md` that duplicates or contradicts them.
 - Make file edits with `edit_file` or `write_file` so hooks and checkpoints
   see them. In `run_command`, run generators and formatters, never edit files
   with `sed -i`, heredocs or redirections.
@@ -42,6 +42,9 @@
 - Suggest `/grill-me` and `/plan` before ambiguous changes, `/compact <focus>`
   after milestones, `/btw` for read-only side questions, `/rewind` or Revert
   (or `/fork` for experiments), and `/learn` to save durable lessons.
+- Inside T3 Code, invoke Antigravity slash commands (`/plan`, `/goal`,
+  `/compact`) at character 0, use `:skill-name` or `/skill-name` for
+  user-only skills, and prefer `delegate_task` for cross-provider reviews.
 - Engram's global MCP server starts in `$HOME`, not the workspace root: pass an
   explicit `project` matching the active repository name to `mem_context`,
   `mem_search` and `mem_save` (never store under the `$HOME` basename). If the
