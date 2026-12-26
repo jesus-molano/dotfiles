@@ -1,0 +1,6 @@
+interface:
+  display_name: "Catch Up"
+  short_description: "Drop or resume old threads and PRs"
+  default_prompt: "Use $catch-up to check this branch or thread against main and summarize whether to drop or continue."
+policy:
+  allow_implicit_invocation: true

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://t3.codes/schema/t3.json",
+  "defaultThreadEnvMode": "worktree",
+  "scripts": [
+    {
+      "name": "Check (Chezmoi)",
+      "command": "just check",
+      "icon": "test"
+    },
+    {
+      "name": "AI Checks",
+      "command": "just skills-check && just ai-tests && python3 scripts/render-ai.py --check",
+      "icon": "test"
+    },
+    {
+      "name": "AI Plan (read-only)",
+      "command": "just ai-plan",
+      "icon": "debug"
+    },
+    {
+      "name": "Lint (config-only)",
+      "command": "just lint",
+      "icon": "lint"
+    },
+    {
+      "name": "Full CI",
+      "command": "just ci",
+      "icon": "build"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+interface:
+  display_name: "Full Stop"
+  short_description: "End-to-end delivery to ready PR"
+  default_prompt: "Use $full-stop to finish, verify, review, open and babysit this PR without merging."
+policy:
+  allow_implicit_invocation: false

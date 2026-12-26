@@ -21,9 +21,9 @@ Design goals, in order:
 
 | Piece | Source | Claude Code | Codex | Antigravity |
 |---|---|---|---|---|
-| Global rules | `ai/rules/common.md` + `ai/adapters/<client>.md` + `ai/adapters/<platform>.md` (+ optional `~/.config/dotfiles/ai-rules.local.md`) | `~/.claude/CLAUDE.md` (generated) | `~/.codex/AGENTS.md` (generated, versioned; on Linux, local rules use `~/.codex/AGENTS.override.md`) | `~/.gemini/config/AGENTS.md` (generated; no parallel `GEMINI.md`) |
+| Global rules | `ai/rules/common.md` + `ai/adapters/<client>.md` + `ai/adapters/<platform>.md` (+ optional `~/.config/dotfiles/ai-rules.local.md`) | `~/.claude/CLAUDE.md` (generated) | `~/.codex/AGENTS.md` (generated, versioned; on Linux, local rules use `~/.codex/AGENTS.override.md`) | `~/.gemini/AGENTS.md` (generated; no parallel `~/.gemini/config/AGENTS.md` or `GEMINI.md`) |
 | Project rules | Each repository | `CLAUDE.md` and `AGENTS.md` (`claude-md-and-agents-md`) | `AGENTS.md` | `AGENTS.md` |
-| Skills | `ai/skills/` (15 own + vendored `playwright-cli`) | `~/.claude/skills/` | `~/.agents/skills/` | `~/.gemini/config/skills/` *(excludes Claude-only `verify`, and Linux-only `cachyos-host-audit` on Windows)* |
+| Skills | `ai/skills/` (20 own + vendored `playwright-cli`) | `~/.claude/skills/` | `~/.agents/skills/` | `~/.gemini/config/skills/` *(excludes Claude-only `verify`, and Linux-only `cachyos-host-audit` on Windows)* |
 | Roles | `ai/roles/*.json` | `~/.claude/agents/*.md` | `~/.codex/agents/*.toml` | — *(uses Orchestrator + skills + built-in `research` and `browser` to avoid subagent token overhead)* |
 | Hooks | `ai/hooks/*.py` | `~/.claude/hooks/` + `settings.json` | `~/.codex/hooks/` + `hooks.json` | `~/.gemini/config/hooks/` + `hooks.json` |
 | Settings | `scripts/sync-ai.py` | managed keys in `~/.claude/settings.json` | managed keys in `~/.codex/config.toml` | managed keys in `~/.gemini/antigravity-cli/settings.json` *(App GUI `config.json` stays untouched)* |
@@ -73,7 +73,7 @@ local `model` choice and `trustedWorkspaces` are never modified.
 
 | Piece | Managed value | Why |
 |---|---|---|
-| `~/.gemini/config/AGENTS.md` | `common.md` + `antigravity.md` + `<platform>.md` (+ optional `ai-rules.local.md`) | Always-on rules (~150 lines, well under Antigravity's 24 KB file cap and 20k-token rules budget; any local overlay counts toward the cap). No parallel `GEMINI.md`, because Antigravity loads both cumulatively. |
+| `~/.gemini/AGENTS.md` | `common.md` + `antigravity.md` + `<platform>.md` (+ optional `ai-rules.local.md`) | Always-on rules (~155 lines, well under Antigravity's 24 KB file cap and 20k-token rules budget; any local overlay counts toward the cap). Shared by Antigravity App, CLI, IDE, Remote Agents, and T3 Code's isolated `GEMINI_HOME`. `sync-ai.py` retires legacy managed `~/.gemini/config/AGENTS.md` (and leaves foreign copies untouched) to prevent cumulative duplication, and creates no parallel `GEMINI.md`. Note: T3 Code deliberately isolates `hooks.json`, so `ai-guard.py` and `project-gate.py` run in Antigravity App/CLI/IDE and in Claude/Codex under T3 Code, not inside T3 Code's Antigravity profile. |
 | `~/.gemini/config/skills/` | Links (Linux) or copies (Windows) of `ai/skills/`, excluding `verify` (Claude Code pre-commit skill) and `cachyos-host-audit` on Windows | Shared by App, CLI and IDE. Antigravity natively honors `disable-model-invocation: true` on user skills. |
 | `~/.gemini/config/agents/` | None *(deliberately empty)* | Avoids the subagent cold-start token multiplier and shared 20k customization-budget tax. Antigravity uses a single thread or **Orchestrator** plus skills, and falls back to the tuned built-in `research` and `browser` subagents only when isolation genuinely helps. |
 | `~/.gemini/config/hooks.json` | Named blocks `ai-guard` (`PreToolUse`, `PreInvocation`), `project-gate` (`SessionStart`, `PostToolUse`, `PreToolUse`, `Stop`), and on Linux `notify` (`Stop` via `antigravity-notify`) | Foreign and plugin hooks stay untouched. Both Python scripts auto-detect Antigravity's camelCase protojson protocol and return `exit 0` with `{"decision": "deny"|"allow"|"continue"|"stop"}` because non-zero exits fail open in Antigravity user hooks. `ai-guard.py` fast-paths non-initial `PreInvocation` calls before importing heavy modules, and `project-gate.py session-start` advertises active `ai.*` repo config once per session. |
@@ -309,11 +309,16 @@ To close the messaging path completely, deny the tool
 | `research-primary-sources` | automatic | Decisions that depend on current official sources. |
 | `cachyos-host-audit` | automatic (Linux) | Read-only host audit. |
 | `playwright-cli` | automatic | Browser checks. |
+| `council` | automatic | Parallel read-only reviews across distinct models/providers until consensus. |
+| `babysit-pr` | automatic | Watch a PR through CI and review bots (`watch_pull_request` in T3 Code), verifying findings before fixing. |
+| `catch-up` | automatic | Re-evaluate an old branch, PR or thread against `main` to drop or resume with a concise summary. |
+| `file-pr` | automatic | Draft and open a concise PR focused on problem, fix and verification (explicit push/PR gate). |
 | `test-driven-development` | named | RED-GREEN for isolatable behavior. |
 | `verify` | named | Claude Code runs a skill with this name before each commit, except docs-only and tests-only commits ([changelog 2.1.286](https://code.claude.com/docs/en/changelog)). It loads `verification-before-completion`. |
 | `verify-web-change` | named | Focused web verification, high-on-sight blockers and `dom-probe.js`. |
 | `codebase-design` | `/name` | Module boundaries and contracts. |
 | `domain-modeling` | `/name` | Business concepts and invariants. |
+| `full-stop` | `/name` | End-to-end delivery from branch to ready-to-merge PR, never merging or force-pushing. |
 | `ui-craft` | `/name` | Distinctive UI design and UX/visual polish (web and mobile). |
 
 The invocation policy lives in `scripts/ai_sources.py` and drives the Codex
@@ -563,6 +568,30 @@ without hiding the overlay. Switching never closes or starts sessions. If Deskto
 missing (or `--cli` is passed), the CLI of the same provider opens in
 Ghostty/Zellij (`ai.kdl`). End-of-turn notifications (`claude-notify`,
 `codex-notify`, `antigravity-notify` on Linux) are generic.
+
+## T3 Code
+
+- **Worktree-by-default workflow:** this repo ships `t3.json` with
+  `"defaultThreadEnvMode": "worktree"` and read-only/check actions (`just check`,
+  `just skills-check`, `just ai-plan`, `just lint`, `just ci`), deliberately
+  omitting `just apply` / `just ai-sync` so unmerged worktrees never deploy to
+  live `$HOME`. Recommended machine settings: **Automatically pull** on clean
+  default branches, **Delete worktrees with deleted threads**, and **Delete old
+  tool calls** (Labs) to keep the database small.
+- **Cross-provider delegation:** mention `@model` in a prompt or let the agent
+  call `delegate_task` (`role: "review"` or isolated `worktree`) to run tasks
+  on Claude, Codex, or Antigravity without changing the thread's model. Use
+  `council` for parallel read-only review rounds across distinct providers.
+- **Linked environments and `full-access`:** thread permission mode controls
+  autonomy, `runOnWorktreeCreate` / `worktreeLayout`, and administrative T3
+  tools; link access controls whether a peer agent is fenced to threads it
+  created (`linkOrigin`). Keep `full-access` links only between machines you
+  own and trust (e.g. `cachyos-laptop` and `cachyos-desktop`).
+- **Antigravity inside T3 Code:** native slash commands (`/plan`, `/goal`,
+  `/compact`) are not skills (`$`) and appear in `/` only at character 0; T3
+  hides the Plan mode toggle because ACP does not emit proposed-plan cards.
+  Until upstream `#39324` lands, invoke `disable-model-invocation: true`
+  skills via `:skill-name` (inlines `SKILL.md`) or `/skill-name` at index 0.
 
 ## Updating without drift
 
