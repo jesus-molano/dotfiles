@@ -10,13 +10,28 @@ Before starting a round, address known issues and run the relevant checks.
 ## Reviewers
 
 Run up to three read-only reviewers in parallel across distinct enabled
-providers (for example flagship models from Claude, Codex, and Antigravity,
-or whichever models the user names).
+providers (or whichever models the user names). When the user does not name
+specific models or efforts, use these flagship defaults in T3 Code:
+
+- **Claude (`claudeAgent`):** latest `claude-opus-*` with
+  `options: { effort: "medium" }`.
+- **Antigravity (`antigravity`):** latest standalone `gemini-<version>-neon`
+  (e.g. `gemini-4-neon`, never `gemini-*-orchestrator-*`) with
+  `options: { thought_level: "high" }`.
+- **Codex (`codex`):** include only when a flagship reasoning model (e.g.
+  `gpt-6*-sol` or `gpt-6*-astra`, not lightweight `gpt-6-luna` alone) is
+  advertised in `orchestrator_capabilities`, or when the user explicitly
+  requests Codex/Luna; if Codex reports `omittedModels > 0` without a flagship
+  model listed, run one targeted `orchestrator_capabilities` lookup with
+  `search: "gpt-6"` before omitting Codex (this does not break the
+  once-per-thread rule).
 
 - **In T3 Code:** call `orchestrator_capabilities` once per thread, then launch
   each reviewer via `delegate_task` with `role: "review"` and explicit target
-  provider/model/options. Never fall back silently to a different provider if
-  a requested model is unavailable.
+  provider/model/options. When only two flagship providers are enabled, run a
+  two-provider council and note why the third provider was omitted—never
+  silently downgrade to a lightweight model, fake a third provider, or fall
+  back silently if a requested model is unavailable.
 - **Outside T3 Code:** use the available read-only reviewer subagents; report
   if fewer than three distinct providers are available.
 
