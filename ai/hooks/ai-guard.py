@@ -64,6 +64,7 @@ if __name__ == "__main__":
 import bisect
 import fnmatch
 import os
+import posixpath
 import re
 import subprocess
 import time
@@ -91,6 +92,8 @@ CREDENTIAL = re.compile(
     r"|(\.codex|CODEX_HOME)\}?/auth\.json$"                   # Codex login
     r"|(^|/)(?:\.config|\.gemini|(?i:(?:%appdata%|appdata(?:/roaming)?)))/(?i:antigravity/byok-secrets\.json)$"  # Antigravity BYOK API key
     r"|(?i:\.t3|t3code_home)\}?/(?i:userdata/(?:secrets|clerk))(/|$)"  # T3 Code secrets and auth session
+    r"|(?i:\.t3|t3code_home)\}?/(?i:service\.env)$"  # T3 Code background service environment
+    r"|(^|/)secrets/files/[0-9a-f]{32}$"  # T3 Code request_secret (`delivery: "file"`) temp file
     r"|(^|/)(?:gh|(?:(?i:github)\s+)?(?i:cli))/hosts\.yml$|GH_CONFIG_DIR\}?/hosts\.yml$"  # GitHub CLI tokens (Windows: `GitHub CLI`)
     r"|(^|/)\.git-credentials$|(^|/)\.(aws|gnupg)(/|$)|(^|/)\.ssh(/(?!.*\.pub$)|$)")
 SAFE_SECRET_SUFFIXES = (".example", ".template", ".sample")
@@ -98,8 +101,9 @@ SAFE_SECRET_SUFFIXES = (".example", ".template", ".sample")
 CREDENTIAL_SAMPLES = (".claude.json", ".claude/.credentials.json", ".codex/auth.json",
                       ".config/antigravity/byok-secrets.json", "appdata/roaming/antigravity/byok-secrets.json",
                       "appdata/antigravity/byok-secrets.json", ".gemini/antigravity/byok-secrets.json",
-                      ".t3/userdata/secrets", ".t3/userdata/clerk",
+                      ".t3/userdata/secrets", ".t3/userdata/clerk", ".t3/service.env",
                       ".t3/userdata/secrets/tokens.json", ".t3/userdata/clerk/session.json",
+                      ".t3/userdata/secrets/files/0123456789abcdef0123456789abcdef",
                       "gh/hosts.yml", ".git-credentials", ".aws/credentials", ".gnupg/pubring.kbx",
                       ".ssh/id_ed25519")
 CREDENTIAL_TEXT = re.compile(
@@ -141,6 +145,18 @@ NAMES_ONLY = {"echo", "printf", "print", "touch", "ls", "stat", "du", "test", "[
               "test-path", "write-host", "write-output"}
 WRITERS = {"set-content", "add-content", "new-item", "out-file"}  # PowerShell cmdlets that write the named file
 ECHOES = {"echo", "printf", "print"}
+
+# Exact path of a T3 Code request_secret (`delivery: "file"`) temporary file.
+T3_SECRET_FILE = re.compile(
+    r"^(?:\$\{?T3CODE_HOME\}?|(?:~|\$HOME|\$\{HOME\}|/[^/\s*?[\]{}'\"]+(?:/[^/\s*?[\]{}'\"]+)*)/\.t3)"
+    r"/userdata/secrets/files/[0-9a-f]{32}$"
+)
+# Allowlist for `sudo -S -v` credential priming only (never passes the secret file to another command).
+SUDO_VALIDATE_BOOL_FLAGS = set("SkvB")
+SUDO_VALIDATE_LONG_BOOL_FLAGS = {"--stdin", "--reset-timestamp", "--validate", "--bell"}
+SUDO_VALIDATE_VALUE_FLAGS = set("pu")
+SUDO_VALIDATE_LONG_VALUE_FLAGS = {"--prompt", "--user"}
+T3_SUDO_REASON = "feed T3 request_secret files only with their literal path to `sudo -S -p '' -v < /path/to/file` (then run `sudo -n <cmd>`); never assign or pass them to another command"
 
 SECRET_REASON = "secret files (.env*) and credential stores are never read or shown; use with-secrets"
 PLAIN_PUSH = "git push runs only in the plain form `git push [-u] [remote] [branch]` as its own command"
@@ -211,16 +227,34 @@ def secret_kind(token: str, wildcards: bool = True) -> str | None:
     """'credential' or 'dotenv' when a path-like token names one, directly, with braces or as a glob.
     Without wildcards, a token such as `/*/*` counts only for the names it spells out."""
     kinds = set()
+    cwd = None
     for name in expand_braces(token):
         if name.endswith(SAFE_SECRET_SUFFIXES):
             continue
-        glob, last = bool(re.search(r"[*?[]", name)), name.rsplit("/", 1)[-1]
-        if CREDENTIAL.search(name) or wildcards and glob and any(glob_matches(name, s) for s in CREDENTIAL_SAMPLES):
+        flat = name.replace("\\", "/")
+        norm = posixpath.normpath(flat) if "/" in flat else flat
+        glob, last = bool(re.search(r"[*?[]", norm)), norm.rsplit("/", 1)[-1]
+        if CREDENTIAL.search(norm) or wildcards and glob and any(glob_matches(norm, s) for s in CREDENTIAL_SAMPLES):
             kinds.add("credential")
         # `find -name` and `grep --include` match a leading dot, so `*.env` counts too.
-        elif DOTENV.search(name) or glob and (last.startswith(".env") or wildcards and any(
+        elif DOTENV.search(norm) or glob and (last.startswith(".env") or wildcards and any(
                 glob_matches(last, s, dotted="env" not in last.lower()) for s in (".env", ".env.local"))):
             kinds.add("dotenv")
+        elif (
+            flat and not flat.startswith(("-", "/", "~", "$", "%"))
+            and not re.match(r"^[A-Za-z]:/", flat)
+        ):
+            if cwd is None:
+                cwd = normalize_guard_path(os.getcwd())
+            resolved = normalize_guard_path(f"{cwd.rstrip('/')}/{norm}")
+            if resolved.endswith(SAFE_SECRET_SUFFIXES):
+                continue
+            if CREDENTIAL.search(resolved) or wildcards and glob and any(
+                glob_matches(resolved, s) for s in CREDENTIAL_SAMPLES if s.startswith(".")
+            ):
+                kinds.add("credential")
+            elif DOTENV.search(resolved):
+                kinds.add("dotenv")
     return "credential" if "credential" in kinds else "dotenv" if kinds else None
 
 
@@ -307,6 +341,7 @@ class Simple:
         self.words: list[str] = []
         self.spans: list = []
         self.writes: list[tuple[str, Span]] = []
+        self.reads: list[tuple[str, str, Span]] = []
         self.stdin: list[list[tuple[str, list]]] = []  # (text, spans); here-doc bodies arrive at the line end
         self.inherited = 0                            # leading stdin entries that came through a pipe
         self.piped = False                            # its output feeds the next command
@@ -404,7 +439,7 @@ class ShellParser:
                 command.stdin.append(value)
             elif kind == "word" and pending:
                 if pending in ("<", "<>"):
-                    self.commands.append(Simple(nested).add("<", None).add(value, span))  # an input file is read
+                    command.reads.append((pending, value, span))  # an input file is read
                 elif pending == "<<<":
                     command.stdin.append([(value, [span])])
                 elif pending != "<&":
@@ -414,7 +449,7 @@ class ShellParser:
                 command.add(value, span)
             else:
                 command.piped = value in ("|", "|&")
-                if command.words or command.stdin or command.writes:
+                if command.words or command.stdin or command.writes or command.reads:
                     self.commands.append(command)
                 follow = Simple(nested)
                 if command.piped:  # a shell at the end of a pipe runs what it reads
@@ -423,7 +458,7 @@ class ShellParser:
                         follow.stdin.append([(" ".join(command.words[1:]), command.spans[1:])])
                     follow.inherited = len(follow.stdin)
                 command = follow
-        if command.words or command.stdin or command.writes:
+        if command.words or command.stdin or command.writes or command.reads:
             self.commands.append(command)
 
     def heredoc_bodies(self, i: int, pending: list) -> int:
@@ -591,8 +626,8 @@ def check_bash(command: str, depth: int = 0) -> str | None:
         return None
     context = Context(command)
     context.credit(parser.comments)
-    for simple in commands:
-        if reason := check_simple(simple, depth, context):
+    for idx, simple in enumerate(commands):
+        if reason := check_simple(simple, depth, context, first_in_line=(idx == 0)):
             return reason
     return context.unaccounted(command)
 
@@ -634,11 +669,84 @@ def candidates(words: list[str]) -> list[int]:
     return found
 
 
-def check_simple(simple: Simple, depth: int, context: Context) -> str | None:
+def is_t3_secret_file(word: str) -> bool:
+    """True only for an exact T3 Code request_secret (`delivery: "file"`) temporary file path."""
+    flat = word.replace("\\", "/")
+    if "$(…)" in flat or ".." in flat.split("/"):
+        return False
+    return bool(T3_SECRET_FILE.fullmatch(flat))
+
+
+def is_sudo_validate_stdin(words: list[str]) -> bool:
+    """Allow redirected secret files only for `sudo -S ... -v` with no subcommand or env overrides."""
+    first, assigned = command_start(words)
+    if assigned or not first or first[0] not in {"sudo", "/usr/bin/sudo", "/bin/sudo"}:
+        return False
+    has_stdin = False
+    has_validate = False
+    i = 1
+    while i < len(first):
+        word = first[i]
+        if not word.startswith("-") or word in ("-", "--"):
+            return False
+        if word.startswith("--"):
+            name, has_eq, _ = word.partition("=")
+            if name in SUDO_VALIDATE_LONG_BOOL_FLAGS:
+                if has_eq:
+                    return False
+                if name == "--stdin":
+                    has_stdin = True
+                elif name == "--validate":
+                    has_validate = True
+                i += 1
+            elif name in SUDO_VALIDATE_LONG_VALUE_FLAGS:
+                if has_eq:
+                    i += 1
+                elif i + 1 < len(first):
+                    i += 2
+                else:
+                    return False
+            else:
+                return False
+            continue
+        takes_next = False
+        for idx, ch in enumerate(word[1:]):
+            if ch in SUDO_VALIDATE_BOOL_FLAGS:
+                if ch == "S":
+                    has_stdin = True
+                elif ch == "v":
+                    has_validate = True
+            elif ch in SUDO_VALIDATE_VALUE_FLAGS:
+                if idx == len(word[1:]) - 1:
+                    takes_next = True
+                break
+            else:
+                return False
+        if takes_next:
+            if i + 1 >= len(first):
+                return False
+            i += 2
+        else:
+            i += 1
+    return has_stdin and has_validate
+
+
+def check_simple(simple: Simple, depth: int, context: Context, first_in_line: bool = True) -> str | None:
     context.credit([span for _, span in simple.writes], "dotenv")  # a credential store is never written
     starts = candidates(simple.words)
     # Text that ends on the screen or in a file is data; text piped on or substituted may become code.
     data = not simple.piped and not simple.nested
+    for op, value, span in simple.reads:
+        if (depth == 0 and first_in_line and op == "<" and not simple.nested and not simple.piped
+                and span is not None and is_t3_secret_file(value)
+                and is_sudo_validate_stdin(simple.words)):
+            context.credit([span], "credential")
+        elif (op == "<" and is_t3_secret_file(value)
+              and (first := command_start(simple.words)[0])
+              and os.path.basename(first[0]) == "sudo"):
+            return T3_SUDO_REASON
+        elif reason := secret_use("<", ["<", value], [None, span], context, data):
+            return reason
     program = os.path.basename(simple.words[starts[0]]) if starts else ""
     if program not in SHELLS | {"eval"} and (data or program not in ECHOES):
         context.credit(simple.spans[1:], "alias")  # an alias name as an argument is only data
@@ -1103,12 +1211,165 @@ def decide_antigravity(event: dict) -> str | None:
         if path is not None:
             if names_grants(path):
                 return GRANT_REASON
-            target = path.replace("\\", "/")
-            # NTFS is case-insensitive, so lowercase before matching case-sensitive secret patterns.
-            if os.name == "nt":
-                target = target.lower()
+            target = normalize_guard_path(path)
             if secret_kind(target) in ("credential", "dotenv"):
                 return SECRET_REASON
+    return None
+
+
+def normalize_guard_path(path: str) -> str:
+    target = path.replace("\\", "/")
+    if target:
+        target = re.sub(r"^/{2,}", "/", posixpath.normpath(target))
+    # NTFS is case-insensitive, so lowercase before matching case-sensitive secret patterns.
+    return target.lower() if os.name == "nt" else target
+
+
+def resolve_real_path(raw: str, base_dir: str | None = None) -> str:
+    home = normalize_guard_path(os.path.expanduser("~"))
+    flat = raw.replace("\\", "/")
+    prefixes = (
+        ("~", home),
+        ("$HOME", home),
+        ("${HOME}", home),
+        ("$T3CODE_HOME", normalize_guard_path(os.environ.get("T3CODE_HOME") or f"{home}/.t3")),
+        ("${T3CODE_HOME}", normalize_guard_path(os.environ.get("T3CODE_HOME") or f"{home}/.t3")),
+        ("$CLAUDE_CONFIG_DIR", normalize_guard_path(os.environ.get("CLAUDE_CONFIG_DIR") or f"{home}/.claude")),
+        ("${CLAUDE_CONFIG_DIR}", normalize_guard_path(os.environ.get("CLAUDE_CONFIG_DIR") or f"{home}/.claude")),
+        ("$CODEX_HOME", normalize_guard_path(os.environ.get("CODEX_HOME") or f"{home}/.codex")),
+        ("${CODEX_HOME}", normalize_guard_path(os.environ.get("CODEX_HOME") or f"{home}/.codex")),
+        ("$GH_CONFIG_DIR", normalize_guard_path(os.environ.get("GH_CONFIG_DIR") or f"{home}/.config/gh")),
+        ("${GH_CONFIG_DIR}", normalize_guard_path(os.environ.get("GH_CONFIG_DIR") or f"{home}/.config/gh")),
+        ("$XDG_STATE_HOME", normalize_guard_path(os.environ.get("XDG_STATE_HOME") or f"{home}/.local/state")),
+        ("${XDG_STATE_HOME}", normalize_guard_path(os.environ.get("XDG_STATE_HOME") or f"{home}/.local/state")),
+    )
+    expanded = flat
+    for prefix, target in prefixes:
+        if flat == prefix:
+            expanded = target
+            break
+        if flat.startswith(prefix + "/"):
+            expanded = f"{target.rstrip('/')}/{flat[len(prefix) + 1:]}"
+            break
+    if not expanded.startswith("/") and not re.match(r"^[A-Za-z]:/", expanded):
+        root = base_dir if base_dir is not None else normalize_guard_path(os.getcwd())
+        expanded = f"{root.rstrip('/')}/{expanded}"
+    return normalize_guard_path(expanded)
+
+
+def is_home_or_ancestor(path: str, home: str) -> bool:
+    if path == home:
+        return True
+    prefix = path.rstrip("/") + "/"
+    if home.startswith(prefix):
+        return True
+    return re.fullmatch(r"/(?:home(?:/[^/]+)?|Users(?:/[^/]+)?|root)?", path) is not None
+
+
+def rg_glob_may_match_file(pattern: str, filename: str) -> bool:
+    for expanded in expand_braces(pattern):
+        for pat in re.split(r"[\s,]+", expanded):
+            if not pat:
+                continue
+            clean = pat.replace("\\", "/")
+            if clean.startswith("!"):
+                return True
+            if clean.startswith("./"):
+                clean = clean[2:]
+            if "/" not in clean:
+                if fnmatch.fnmatchcase(filename, clean):
+                    return True
+            else:
+                parts = clean.split("/")
+                if fnmatch.fnmatchcase(parts[-1], filename) and all(p in ("", "*", "**") for p in parts[:-1]):
+                    return True
+                if fnmatch.fnmatchcase(filename, parts[-1]) and all(p in ("", "*", "**") for p in parts[:-1]):
+                    return True
+    return False
+
+
+def _is_sensitive_wildcard_root(path: str, home: str, t3_home: str, claude_dir: str, codex_dir: str) -> bool:
+    if path.startswith(f"{t3_home}/worktrees/") or path == f"{t3_home}/worktrees":
+        return False
+    if path.startswith(f"{t3_home}/userdata/providers/") or path == f"{t3_home}/userdata/providers":
+        return False
+    for root in (t3_home, f"{home}/.ssh", f"{home}/.gnupg", f"{home}/.aws", claude_dir, codex_dir):
+        if path == root or path.startswith(root.rstrip("/") + "/"):
+            return True
+    return False
+
+
+def check_grep(data: dict) -> str | None:
+    home = normalize_guard_path(os.path.expanduser("~"))
+    t3_home = normalize_guard_path(os.environ.get("T3CODE_HOME") or f"{home}/.t3")
+    claude_dir = normalize_guard_path(os.environ.get("CLAUDE_CONFIG_DIR") or f"{home}/.claude")
+    codex_dir = normalize_guard_path(os.environ.get("CODEX_HOME") or f"{home}/.codex")
+    gh_dir = normalize_guard_path(os.environ.get("GH_CONFIG_DIR") or f"{home}/.config/gh")
+    state_home = normalize_guard_path(os.environ.get("XDG_STATE_HOME") or f"{home}/.local/state")
+
+    raw_path = data.get("path")
+    raw_glob = data.get("glob")
+    if isinstance(raw_path, str) and raw_path:
+        if names_grants(raw_path):
+            return GRANT_REASON
+        base = resolve_real_path(raw_path)
+    else:
+        base = normalize_guard_path(os.getcwd())
+    if names_grants(base):
+        return GRANT_REASON
+    if base == f"{state_home}/dotfiles/ai":
+        if not isinstance(raw_glob, str) or not raw_glob or names_grants(raw_glob) or rg_glob_may_match_file(raw_glob, "workflow-grants"):
+            return GRANT_REASON
+    if secret_kind(base) in ("credential", "dotenv") or is_home_or_ancestor(base, home):
+        return SECRET_REASON
+    if base in {t3_home, f"{t3_home}/userdata"} or re.search(r"(?:^|/)(?i:\.t3|t3code_home)\}?(?:/(?i:userdata))?$", base):
+        return SECRET_REASON
+
+    single_secret_parents = {
+        claude_dir: ".credentials.json",
+        codex_dir: "auth.json",
+        gh_dir: "hosts.yml",
+        normalize_guard_path(f"{home}/.config/antigravity"): "byok-secrets.json",
+        normalize_guard_path(f"{home}/.gemini/antigravity"): "byok-secrets.json",
+        normalize_guard_path(f"{home}/AppData/Roaming/antigravity"): "byok-secrets.json",
+        normalize_guard_path(f"{home}/AppData/Roaming/GitHub CLI"): "hosts.yml",
+    }
+    secret_file = single_secret_parents.get(base)
+    if secret_file is None and re.search(
+        r"(?:^|/)(?:\.config/gh|(?i:appdata/roaming/github cli)|(?:\.config|\.gemini|(?i:appdata/roaming))/(?i:antigravity))$",
+        base,
+    ):
+        secret_file = "hosts.yml" if "gh" in base.lower() or "github cli" in base.lower() else "byok-secrets.json"
+    if secret_file is not None:
+        if not isinstance(raw_glob, str) or not raw_glob or rg_glob_may_match_file(raw_glob, secret_file):
+            return SECRET_REASON
+
+    if isinstance(raw_glob, str) and raw_glob:
+        if names_grants(raw_glob):
+            return GRANT_REASON
+        norm_glob = raw_glob.replace("\\", "/")
+        for expanded in expand_braces(norm_glob):
+            for variant in re.split(r"[\s,]+", expanded):
+                if not variant or variant.endswith(SAFE_SECRET_SUFFIXES):
+                    continue
+                if re.search(r"(?:^|/|\*)\.env(?:\.[^/]*)?$", variant) or re.search(r"(?:^|/)\.env\*", variant):
+                    return SECRET_REASON
+                joined = resolve_real_path(variant, base)
+                if names_grants(joined):
+                    return GRANT_REASON
+                if CREDENTIAL.search(joined) or DOTENV.search(joined) or joined in {t3_home, f"{t3_home}/userdata"}:
+                    return SECRET_REASON
+                if re.search(r"[*?[]", variant) and (
+                    ".." in variant.split("/")
+                    or _is_sensitive_wildcard_root(joined, home, t3_home, claude_dir, codex_dir)
+                ):
+                    if any(glob_matches(joined, s) for s in CREDENTIAL_SAMPLES if s.startswith(".")):
+                        return SECRET_REASON
+                    last = joined.rsplit("/", 1)[-1]
+                    if last.startswith(".env") or any(
+                        glob_matches(last, s, dotted="env" not in last.lower()) for s in (".env", ".env.local")
+                    ):
+                        return SECRET_REASON
     return None
 
 
@@ -1130,10 +1391,32 @@ def decide(event: dict) -> str | None:
             return MESSAGING_REASON
         if carries_opt_in(data["command"]):
             return OPT_IN_REASON
-    if tool in {"Write", "Edit", "MultiEdit"} and names_grants(data.get("file_path")):
-        return GRANT_REASON
-    if tool == "apply_patch" and any(names_grants(path) for path in patch_paths(data)):
-        return GRANT_REASON
+    if tool == "Read" and isinstance((file_path := data.get("file_path")), str):
+        resolved = resolve_real_path(file_path)
+        if names_grants(file_path) or names_grants(resolved):
+            return GRANT_REASON
+        if secret_kind(resolved) in ("credential", "dotenv"):
+            return SECRET_REASON
+    if tool == "Grep":
+        if reason := check_grep(data):
+            return reason
+    if tool in {"Write", "Edit", "MultiEdit"}:
+        file_path = data.get("file_path")
+        if names_grants(file_path):
+            return GRANT_REASON
+        if isinstance(file_path, str):
+            resolved = resolve_real_path(file_path)
+            if names_grants(resolved):
+                return GRANT_REASON
+            if secret_kind(resolved) == "credential":
+                return SECRET_REASON
+    if tool == "apply_patch":
+        paths = patch_paths(data)
+        resolved_paths = [resolve_real_path(path) for path in paths]
+        if any(names_grants(path) for path in paths) or any(names_grants(path) for path in resolved_paths):
+            return GRANT_REASON
+        if any(secret_kind(path) == "credential" for path in resolved_paths):
+            return SECRET_REASON
     # Monitor runs a shell command in the background, with the same shell as Bash.
     if tool in {"Bash", "Monitor"} and isinstance(data.get("command"), str):
         # Codex on Windows may report PowerShell commands as Bash: check both there.

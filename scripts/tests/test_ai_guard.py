@@ -557,6 +557,10 @@ class AntigravityGuardTest(unittest.TestCase):
         for cmd in ("cat ~/.t3/userdata/secrets",
                     "cat ~/.t3/userdata/secrets/tokens.json",
                     "cat ~/.t3/userdata/clerk/session.json",
+                    "cat ~/.t3/service.env",
+                    'cat "$T3CODE_HOME/service.env"',
+                    "echo X=1 >> ~/.t3/service.env",
+                    "cat ~/.t3/serv*",
                     'cat "$T3CODE_HOME/userdata/secrets/x"',
                     "cat ~/.t3/userdata/secrets/*",
                     "cp -r ~/.t3/userdata/* /tmp",
@@ -564,11 +568,184 @@ class AntigravityGuardTest(unittest.TestCase):
                     "cat ~/.t3/userdata/sec*"):
             self.assertEqual(bash(cmd).returncode, 2, cmd)
             self.assertEqual(self.pre("run_command", {"CommandLine": cmd})["decision"], "deny", cmd)
+        self.assertEqual(bash("ls -la ~/.t3/service.env").returncode, 0)
+        self.assertEqual(bash("chmod 600 ~/.t3/service.env").returncode, 0)
+        self.assertEqual(bash("cat ~/.t3/service.env.example").returncode, 0)
         self.assertEqual(bash("cat ~/.t3/userdata/settings.json").returncode, 0)
         self.assertEqual(bash("cat ~/.t3/userdata/*.json").returncode, 0)
         self.assertEqual(bash("ls ~/.t3/userdata/*").returncode, 0)
+        secret_hex = "0123456789abcdef0123456789abcdef"
+        secret_abs = f"/home/u/.t3/userdata/secrets/files/{secret_hex}"
+        # Windows also parses Bash and Antigravity run_command as PowerShell, which has no sudo -S -v exception.
+        if os.name != "nt":
+            for cmd in (
+                f'sudo -S -p "" -v < "{secret_abs}"',
+                f"sudo -S -p '' -k -v < ~/.t3/userdata/secrets/files/{secret_hex}",
+                f'sudo -Sp "" -v < "$T3CODE_HOME/userdata/secrets/files/{secret_hex}"',
+                f'sudo --stdin --prompt="" --validate < "{secret_abs}" && sudo -n pacman -Syu',
+                f'sudo -S -p "" -u root -v < "$HOME/.t3/userdata/secrets/files/{secret_hex}"',
+            ):
+                result = bash(cmd)
+                self.assertEqual((result.returncode, result.stderr), (0, ""), cmd)
+                self.assertEqual(self.pre("run_command", {"CommandLine": cmd}), {"decision": "allow"}, cmd)
+        for cmd in (
+            f'cat "{secret_abs}"',
+            f'cat < "{secret_abs}"',
+            f'sudo -S -p "" cat < "{secret_abs}"',
+            f'sudo -S -p "" sort < "{secret_abs}"',
+            f'sudo -S -p "" cp /dev/stdin /tmp/leak < "{secret_abs}"',
+            f'sudo -S -p "" bash -c id < "{secret_abs}"',
+            f'sudo -S -p "" -s < "{secret_abs}"',
+            f'sudo -S -p "" -i < "{secret_abs}"',
+            f'sudo -S -p "" -v cat < "{secret_abs}"',
+            f'sudo -p "" pacman -Syu < "{secret_abs}"',
+            f'PATH=/tmp sudo -S -p "" -v < "{secret_abs}"',
+            f'/tmp/sudo -S -p "" -v < "{secret_abs}"',
+            f'sudo -S -p "" -v < "{secret_abs}" | cat',
+            f"bash -c 'sudo -S -p \"\" -v < \"{secret_abs}\"'",
+            f'sudo -S -p "" true <> "{secret_abs}"',
+            f'sudo -S -p "" rm -rf / < "{secret_abs}"',
+            'sudo -S -p "" -v < ~/.t3/userdata/secrets/salt.bin',
+            'sudo -S -p "" -v < ~/.t3/userdata/secrets/files/*',
+            f'sudo -S -p "" -v < ~/.t3/userdata/secrets/files/{secret_hex}.partial',
+            'sudo -S -p "" -v < ~/.t3/service.env',
+            'sudo -S -p "" -v < .env',
+        ):
+            self.assertEqual(bash(cmd).returncode, 2, cmd)
+            self.assertEqual(self.pre("run_command", {"CommandLine": cmd})["decision"], "deny", cmd)
+        # On Windows, Antigravity run_command runs the PowerShell parser where `""` closes the echo literal.
+        subshell_cmd = f'echo "$(sudo -S -p "" -v < "{secret_abs}")"'
+        self.assertEqual(bash(subshell_cmd).returncode, 2, subshell_cmd)
+        if os.name != "nt":
+            self.assertEqual(self.pre("run_command", {"CommandLine": subshell_cmd})["decision"], "deny", subshell_cmd)
+        # Non-validate sudo with a T3 secret file explains the `sudo -S -p '' -v` pattern.
+        sudo_cmd_result = bash(f'sudo -S -p "" pacman -Syu < "{secret_abs}"')
+        self.assertEqual(sudo_cmd_result.returncode, 2)
+        self.assertIn("sudo -S -p '' -v", sudo_cmd_result.stderr)
+        # Claude Code Read, Grep, Write, Edit and Codex apply_patch enforce the same secret limits.
+        for tool, tool_input in (
+            ("Read", {"file_path": secret_abs}),
+            ("Read", {"file_path": "/home/u/.t3/userdata/secrets/salt.bin"}),
+            ("Read", {"file_path": "/home/u/.t3/service.env"}),
+            ("Read", {"file_path": "/repo/.env"}),
+            ("Read", {"file_path": "/home/u/.local/state/dotfiles/ai/workflow-grants/s1.json"}),
+            ("Grep", {"pattern": "x", "path": secret_abs}),
+            ("Grep", {"pattern": "x", "path": "/home/u/.t3/userdata/secrets/files"}),
+            ("Grep", {"pattern": "x", "path": "/home/u/.t3/service.env"}),
+            ("Grep", {"pattern": "x", "path": "~/.t3/userdata", "glob": "secrets/files/*"}),
+            ("Grep", {"pattern": "x", "path": "~/.t3", "glob": "service.env"}),
+            ("Grep", {"pattern": "x", "path": "~/.t3/userdata"}),
+            ("Grep", {"pattern": "x", "path": "~/.t3"}),
+            ("Grep", {"pattern": "x", "path": "~"}),
+            ("Grep", {"pattern": "x", "path": "/home/u"}),
+            ("Grep", {"pattern": "x", "path": "/home"}),
+            ("Grep", {"pattern": "x", "path": "/"}),
+            ("Grep", {"pattern": "x", "path": "~", "glob": "**/files/*"}),
+            ("Grep", {"pattern": "x", "path": "~", "glob": "**/secrets/**"}),
+            ("Grep", {"pattern": "x", "path": "~", "glob": ".t3/*/secrets/files/*"}),
+            ("Grep", {"pattern": "x", "path": "~", "glob": ".t3/userdata/secrets/files/*"}),
+            ("Grep", {"pattern": "x", "path": "~", "glob": ".t3/service.env"}),
+            ("Grep", {"pattern": "x", "path": "~", "glob": ".t3/serv*"}),
+            ("Grep", {"pattern": "x", "path": "~/.claude"}),
+            ("Grep", {"pattern": "x", "path": "~/.claude", "glob": "*.json"}),
+            ("Grep", {"pattern": "x", "path": "/home/u/.t3/worktrees/../userdata/secrets/files"}),
+            ("Read", {"file_path": f"/home/u/.t3/worktrees/../userdata/secrets/files/{secret_hex}"}),
+            ("Grep", {"pattern": "x", "glob": "*.env"}),
+            ("Write", {"file_path": secret_abs, "content": "x"}),
+            ("Edit", {"file_path": secret_abs, "old_string": "a", "new_string": "b"}),
+            ("Write", {"file_path": "/home/u/.t3/service.env", "content": "x"}),
+            ("Edit", {"file_path": "/home/u/.t3/service.env", "old_string": "a", "new_string": "b"}),
+            ("apply_patch", {"command": f"*** Update File: {secret_abs}\n-a\n+b"}),
+            ("apply_patch", {"command": "*** Update File: /home/u/.t3/service.env\n-a\n+b"}),
+        ):
+            result = run("ai-guard.py", {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": tool_input})
+            self.assertEqual(result.returncode, 2, (tool, tool_input))
+        # Relative and unnormalized Bash/Grep/apply_patch paths resolved against cwd.
+        worktree_cwd = Path(self.tmp.name) / ".t3/worktrees/.dotfiles/t3-abc"
+        t3_root_cwd = Path(self.tmp.name) / ".t3"
+        cli_repo_cwd = Path(self.tmp.name) / "dev/cli"
+        worktree_cwd.mkdir(parents=True)
+        cli_repo_cwd.mkdir(parents=True)
+        for cmd in (
+            f"cat ../../../userdata/secrets/files/{secret_hex}",
+            f"sudo -S -p '' sort < ../../../userdata/secrets/files/{secret_hex}",
+            "cat ../../../service.env",
+            f"cat ~/.t3/./userdata/secrets/files/{secret_hex}",
+            f"cat ~/.t3//userdata/secrets/files/{secret_hex}",
+            f"cat ~/.t3/worktrees/../userdata/secrets/files/{secret_hex}",
+            "cat ~/.t3/*/secrets/files/*",
+            "cat ~/.t3/userdata/s*/files/*",
+            f"sudo(){{ cat; }}; sudo -S -v < \"{secret_abs}\"",
+            f"alias sudo=cat; sudo -S -v < \"{secret_abs}\"",
+            f"export PATH=/tmp; sudo -S -p \"\" -v < \"{secret_abs}\"",
+            f"cd ~/.t3/userdata && cat secrets/files/{secret_hex}",
+        ):
+            ev = {"hook_event_name": "PreToolUse", "cwd": str(worktree_cwd),
+                  "tool_name": "Bash", "tool_input": {"command": cmd}}
+            self.assertEqual(run("ai-guard.py", ev, self.env).returncode, 2, cmd)
+        for tool, tool_input, cwd in (
+            ("Grep", {"pattern": "x", "path": "../../../userdata/secrets/files"}, worktree_cwd),
+            ("Grep", {"pattern": "x", "path": "../../.."}, worktree_cwd),
+            ("Grep", {"pattern": "x", "path": "../../../userdata", "glob": "secrets/files/*"}, worktree_cwd),
+            ("Grep", {"pattern": "x", "glob": "../../../userdata/secrets/files/*"}, worktree_cwd),
+            ("Grep", {"pattern": "x", "path": "."}, t3_root_cwd),
+            ("Grep", {"pattern": "x", "path": "userdata"}, t3_root_cwd),
+            ("Grep", {"pattern": "x", "path": "//home/u"}, cli_repo_cwd),
+            ("Grep", {"pattern": "x", "path": "~/.claude", "glob": "!*.md"}, cli_repo_cwd),
+            ("Grep", {"pattern": "x", "path": "~/.claude", "glob": "*.md *.json"}, cli_repo_cwd),
+            ("Grep", {"pattern": "x", "path": "~/.claude", "glob": "*.md,*.json"}, cli_repo_cwd),
+            ("Grep", {"pattern": "x", "glob": "*.ts,.env"}, cli_repo_cwd),
+            ("apply_patch", {"command": "*** Add File: ../../../service.env\n+x"}, worktree_cwd),
+        ):
+            ev = {"hook_event_name": "PreToolUse", "cwd": str(cwd), "tool_name": tool, "tool_input": tool_input}
+            self.assertEqual(run("ai-guard.py", ev, self.env).returncode, 2, (tool, tool_input, cwd))
+        # Windows temp paths start with a drive letter rather than `/`.
+        if os.name != "nt":
+            tmp_no_slash = self.tmp.name.lstrip("/")
+            for tool, tool_input in (
+                ("Grep", {"pattern": "x", "path": f"//{tmp_no_slash}"}),
+                ("Grep", {"pattern": "x", "path": f"//{tmp_no_slash}/.claude"}),
+            ):
+                ev = {"hook_event_name": "PreToolUse", "cwd": str(cli_repo_cwd),
+                      "tool_name": tool, "tool_input": tool_input}
+                self.assertEqual(run("ai-guard.py", ev, self.env).returncode, 2, (tool, tool_input, cli_repo_cwd))
+        # Ordinary Grep patterns and repo/config directories stay allowed.
+        for tool, tool_input, cwd in (
+            ("Grep", {"pattern": "x", "glob": "src/**/*"}, cli_repo_cwd),
+            ("Grep", {"pattern": "x", "glob": "ai/**/*"}, cli_repo_cwd),
+            ("Grep", {"pattern": "x", "glob": "scripts/*/*"}, cli_repo_cwd),
+            ("Grep", {"pattern": "x", "glob": ".github/**/*"}, cli_repo_cwd),
+            ("Grep", {"pattern": "x", "glob": "{src,test}/**/*"}, cli_repo_cwd),
+            ("Grep", {"pattern": "x", "path": "src/cli"}, cli_repo_cwd),
+            ("Grep", {"pattern": "x", "path": "cmd/gh"}, cli_repo_cwd),
+            ("Grep", {"pattern": "x", "path": "/repo/cli"}, cli_repo_cwd),
+            ("Grep", {"pattern": "x", "path": "/repo/.claude"}, cli_repo_cwd),
+            ("Grep", {"pattern": "x", "path": "/repo/.codex"}, cli_repo_cwd),
+            ("Grep", {"pattern": "x"}, cli_repo_cwd),
+            ("Grep", {"pattern": "x", "path": "~/.claude", "glob": "*.md"}, cli_repo_cwd),
+            ("Grep", {"pattern": "x", "path": "~/.claude/skills", "glob": "**/*"}, cli_repo_cwd),
+            ("Grep", {"pattern": "x", "path": "~/.claude/skills", "glob": "**/*.yml"}, cli_repo_cwd),
+            ("Grep", {"pattern": "x", "path": "~/.claude", "glob": "skills/*/*"}, cli_repo_cwd),
+            ("Grep", {"pattern": "x", "path": "~/.codex/skills", "glob": "**/*"}, cli_repo_cwd),
+            ("Grep", {"pattern": "x", "path": "~/.t3/userdata/logs", "glob": "**/*"}, cli_repo_cwd),
+        ):
+            ev = {"hook_event_name": "PreToolUse", "cwd": str(cwd), "tool_name": tool, "tool_input": tool_input}
+            result = run("ai-guard.py", ev, self.env)
+            self.assertEqual((result.returncode, result.stderr), (0, ""), (tool, tool_input, cwd))
+        for tool, tool_input in (
+            ("Read", {"file_path": "/repo/.env.example"}),
+            ("Read", {"file_path": "/home/u/.ssh/id_ed25519.pub"}),
+            ("Read", {"file_path": "/repo/src/app.ts"}),
+            ("Grep", {"pattern": "ultracode", "path": "docs/", "glob": "**/*.md"}),
+            ("Grep", {"pattern": "x", "glob": "**/*.yml"}),
+            ("Grep", {"pattern": "x", "path": "/home/u/.t3/worktrees/.dotfiles/t3-abc", "glob": "**/*.py"}),
+            ("Grep", {"pattern": "x", "path": "/home/u/.t3/userdata/providers/antigravity/abc/brain/conv", "glob": "**/*.md"}),
+        ):
+            result = run("ai-guard.py", {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": tool_input})
+            self.assertEqual((result.returncode, result.stderr), (0, ""), (tool, tool_input))
         for ps_cmd in (r"Get-Content C:\Users\me\.t3\userdata\secrets\a",
-                       r"Get-Content C:\Users\me\.T3\userdata\secrets\a"):
+                       r"Get-Content C:\Users\me\.T3\userdata\secrets\a",
+                       r"Get-Content C:\Users\me\.t3\service.env"):
             self.assertEqual(
                 run("ai-guard.py", {"tool_name": "PowerShell",
                                     "tool_input": {"command": ps_cmd}}).returncode,
@@ -580,6 +757,10 @@ class AntigravityGuardTest(unittest.TestCase):
                            ("read_file", "/home/u/AppData/Roaming/antigravity/byok-secrets.json"),
                            ("read_file", "/home/u/.gemini/antigravity/byok-secrets.json"),
                            ("read_file", "/home/u/.t3/userdata/secrets/tokens.json"),
+                           ("read_file", secret_abs),
+                           ("read_file", f"/home/u/.t3/worktrees/../userdata/secrets/files/{secret_hex}"),
+                           ("read_file", "/home/u/.t3/service.env"),
+                           ("write_file", "/home/u/.t3/service.env"),
                            ("read_file", "/home/u/.t3/userdata/sec*"),
                            ("write_file", "/home/u/.t3/userdata/clerk/session.json"),
                            ("read_file", r"C:\Users\me\.t3\userdata\secrets\a"),
