@@ -3,7 +3,7 @@
 Esta guía describe el uso diario keyboard-first. No sustituye la
 instalación del [README](../README.md). La composición trata desarrollo, gaming y
 multimedia como flujos principales. En desarrollo combina **Antigravity**,
-**Claude** y **Codex / ChatGPT** mediante el selector `ai-provider` (y el widget
+**Claude**, **Codex / ChatGPT** y **T3 Code** mediante el selector `ai-provider` (y el widget
 **AI Hub** de Noctalia), junto con Neovim para editar, ejecutar tareas,
 diagnosticar y preparar contexto.
 
@@ -13,7 +13,7 @@ diagnosticar y preparar contexto.
 
 1. Pulsa `Hyper + J` para abrir `/proj`.
 2. Selecciona el repositorio por nombre y ruta.
-3. Trabaja con el proveedor activo (`ai-provider`: Antigravity, Claude o Codex) y su CLI (`ai`) desde el terminal que abre la sesión.
+3. Trabaja con el proveedor activo (`ai-provider`: Antigravity, Claude, Codex o T3 Code) y su CLI (`ai`) desde el terminal que abre la sesión.
 4. Abre Nvim solo cuando necesites editar, ejecutar Task Hub, investigar un
    diagnóstico o revisar contexto.
 
@@ -71,6 +71,7 @@ y abre Ghostty/Zellij en el directorio del proyecto.
 | `Open Antigravity and terminal` | Enfoca o abre Antigravity en el directorio del repositorio. |
 | `Open Claude and terminal` | Enfoca o abre Claude y su terminal. |
 | `Open Codex and terminal` | Enfoca o abre Codex y su terminal. |
+| `Open T3 Code and terminal` | Enfoca o abre T3 Code en el directorio del repositorio y su terminal. |
 | `Open AI CLI session` | Abre el CLI de la IA activa en Ghostty + Zellij (`ai.kdl`). |
 | `Open terminal` | Abre o recupera el terminal Zellij del repositorio. |
 | `Open in Nvim` | Abre Nvim de forma explícita. Úsalo para código, contexto o diagnóstico. |
@@ -154,14 +155,14 @@ El launcher también ofrece estos proveedores de trabajo:
 
 | Prefijo | Resultado |
 |---|---|
-| `/ai` | Abrir Antigravity/Claude/Codex, `agy agentview`, CLI activo o cambiar la IA predeterminada. |
+| `/ai` | Abrir Antigravity/Claude/Codex/T3 Code, `agy agentview`, CLI activo o cambiar la IA predeterminada. |
 | `/appearance` | Aplica una escena de color y fondo coordinados. |
 | `/keys` | Separa los atajos activos por función; cada categoría abre una lista buscable. |
 | `/ports` | Lista solo los servidores TCP del usuario y abre el puerto revalidado. |
 | `/crash` | Prepara contexto Markdown de un coredump reciente y enfoca la IA seleccionada. |
 | `/typing` | Abre Ttyper en inglés, ejercicios de código o Keybr. |
 
-En **Fish** puedes usar `ai` (lanza el CLI de la IA activa: `agy`, `claude` o `codex`), `aip` (`ai-provider`), `aiv` (`agy agentview`), `agp` (`agy -i --mode plan`), `zai` (`zellij -l ai`) y `proj -s` (reabrir sesión de proyecto con `project-session`). Además, cualquier comando no interactivo que supere 15 segundos sin foco en el terminal envía un aviso mediante `desktop-notify`.
+En **Fish** puedes usar `ai` (lanza el CLI de la IA activa: `agy`, `claude`, `codex` o `t3`), `aip` (`ai-provider`), `aiv` (`agy agentview`), `agp` (`agy -i --mode plan`), `zai` (`zellij -l ai`) y `proj -s` (reabrir sesión de proyecto con `project-session`). Además, cualquier comando no interactivo que supere 15 segundos sin foco en el terminal envía un aviso mediante `desktop-notify`.
 
 `/typing` usa el teclado inglés del desktop. La práctica rápida abre 50 palabras
 de `english1000`; la larga abre 100. Los modos de código ofrecen Python,

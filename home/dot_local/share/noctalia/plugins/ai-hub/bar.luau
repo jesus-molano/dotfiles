@@ -12,6 +12,7 @@ local PROVIDER_META = {
 	antigravity = { glyph = "sparkles", color = "tertiary", label = "Antigravity", short = "AGY" },
 	claude = { glyph = "message-chatbot", color = "secondary", label = "Claude", short = "CLD" },
 	codex = { glyph = "brand-openai", color = "primary", label = "Codex", short = "CDX" },
+	t3code = { glyph = "terminal-2", color = "primary", label = "T3 Code", short = "T3" },
 }
 
 local function activeRow()

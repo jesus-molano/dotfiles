@@ -69,6 +69,7 @@ ANTIGRAVITY_DENY_READ_REL = (
     ".ssh", ".gnupg", ".aws", ".git-credentials", ".config/gh/hosts.yml",
     ".claude.json", ".claude/.credentials.json", ".codex/auth.json",
     ".config/antigravity/byok-secrets.json", ".gemini/antigravity/byok-secrets.json",
+    ".t3/userdata/secrets", ".t3/userdata/clerk",
 )
 ANTIGRAVITY_DENY_WRITE_REL = (GRANTS,)
 def optional_notifier(program: str, otherwise: str = "") -> str:
@@ -116,6 +117,7 @@ DENY = ["Read(**/.env)", "Read(**/.env.*)",
         "Read(~/.codex/auth.json)", "Read(~/.config/antigravity/byok-secrets.json)",
         "Read(~/.gemini/antigravity/byok-secrets.json)",
         "Read(~/AppData/Roaming/antigravity/byok-secrets.json)",
+        "Read(~/.t3/userdata/secrets/**)", "Read(~/.t3/userdata/clerk/**)",
         # Workflow opt-in markers (ai-guard.py grant_path): %USERPROFILE%\.local\state on
         # Windows, the default XDG_STATE_HOME on Linux. Claude Code also adds Edit deny
         # paths to the sandbox denyWrite list.
@@ -138,7 +140,8 @@ SANDBOX_KEYS = {
 SANDBOX_DENY_READ = ["~/.env", "~/.env.op", "~/.ssh", "~/.gnupg", "~/.aws", "~/.git-credentials",
                      "~/.config/gh/hosts.yml", "~/.claude.json", "~/.claude/.credentials.json",
                      "~/.codex/auth.json", "~/.config/antigravity/byok-secrets.json",
-                     "~/.gemini/antigravity/byok-secrets.json"]
+                     "~/.gemini/antigravity/byok-secrets.json",
+                     "~/.t3/userdata/secrets", "~/.t3/userdata/clerk"]
 # Narrower than the ~/.ssh deny, so it re-opens only the public signer list that
 # `git log --show-signature` and `git verify-commit` read.
 SANDBOX_ALLOW_READ = ["~/.ssh/allowed_signers"]

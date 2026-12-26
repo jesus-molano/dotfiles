@@ -28,7 +28,7 @@
 
 ## 3. AI — Proveedor activo + Copilot
 
-`ai-provider` elige el cliente principal (`antigravity`, `claude` o `codex`).
+`ai-provider` elige el cliente principal (`antigravity`, `claude`, `codex` o `t3code`).
 Su CLI (`ai`) se ejecuta fuera de Neovim, en el terminal Ghostty/Zellij del
 proyecto. `Hyper + W` alterna o enfoca el cliente activo mediante `hypr-ai`.
 

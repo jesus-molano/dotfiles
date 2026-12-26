@@ -161,6 +161,11 @@ assert_contains $'DRY-RUN\tai' "$antigravity_output"
 assert_contains '--provider' "$antigravity_output"
 assert_contains 'antigravity' "$antigravity_output"
 assert_contains $'DRY-RUN\tterminal' "$antigravity_output"
+t3code_output=$("$project_session" --dry-run t3code "$project")
+assert_contains $'DRY-RUN\tai' "$t3code_output"
+assert_contains '--provider' "$t3code_output"
+assert_contains 't3code' "$t3code_output"
+assert_contains $'DRY-RUN\tterminal' "$t3code_output"
 aicli_output=$("$project_session" --dry-run ai-cli "$project")
 assert_contains $'DRY-RUN\tai-cli' "$aicli_output"
 assert_contains '--cli' "$aicli_output"

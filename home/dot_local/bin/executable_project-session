@@ -23,7 +23,7 @@ dry_run=false
 
 usage() {
 	printf '%s\n' \
-		'Uso: project-session [--dry-run] {resume|ai|antigravity|claude|codex|chatgpt|ai-cli|terminal|nvim|tasks|preview|has-tasks|has-preview} RUTA' \
+		'Uso: project-session [--dry-run] {resume|ai|antigravity|claude|codex|t3code|chatgpt|ai-cli|terminal|nvim|tasks|preview|has-tasks|has-preview} RUTA' \
 		'' \
 		'Acciones:' \
 		'  resume    abre la IA seleccionada y un terminal Zellij reutilizable' \
@@ -130,7 +130,7 @@ launch_ai() {
 	local path=$1 provider=${2:-}
 	local -a arguments=(--focus --directory "$path")
 	[[ -z "$provider" ]] || arguments+=(--provider "$provider")
-	# Neither desktop has a documented local folder argument except Antigravity. Keep cwd in terminal.
+	# Only Antigravity and T3 Code expose a local folder launch action. Keep cwd in terminal.
 	launch_detached ai "$(resolve_sibling hypr-ai)" "${arguments[@]}"
 }
 
@@ -204,7 +204,7 @@ resume)
 	launch_terminal "$path"
 	;;
 ai) launch_ai "$path"; launch_terminal "$path" ;;
-antigravity | claude | codex) launch_ai "$path" "$action"; launch_terminal "$path" ;;
+antigravity | claude | codex | t3code) launch_ai "$path" "$action"; launch_terminal "$path" ;;
 chatgpt) launch_ai "$path" codex; launch_terminal "$path" ;;
 ai-cli) launch_ai_cli "$path" ;;
 terminal) launch_terminal "$path" ;;

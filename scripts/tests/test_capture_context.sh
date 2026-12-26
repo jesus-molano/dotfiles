@@ -83,6 +83,15 @@ HOME="$test_root/home" \
 	"$helper" --image "$test_root/input.png" --no-annotate --no-ocr --focus antigravity >/dev/null
 [[ "$(<"$test_root/hypr-ai")" == '--provider antigravity --focus' ]]
 
+HOME="$test_root/home" \
+	XDG_STATE_HOME="$test_root/state" \
+	PATH="$test_root/bin:$PATH" \
+	TEST_CLIPBOARD="$test_root/clipboard" \
+	TEST_WL_COPY_ARGS="$test_root/wl-copy-args" \
+	TEST_HYPR_AI_LOG="$test_root/hypr-ai" \
+	"$helper" --image "$test_root/input.png" --no-annotate --no-ocr --focus t3code >/dev/null
+[[ "$(<"$test_root/hypr-ai")" == '--provider t3code --focus' ]]
+
 cat >"$test_root/bin/tesseract" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' 'FAIL: OCR ejecutado con --no-ocr' >&2
@@ -117,7 +126,7 @@ pid_2=$!
 wait "$pid_1" "$pid_2"
 mapfile -t images < <(find "$test_root/home/Pictures/Screenshots" -maxdepth 1 -type f \
 	-name 'context-2026-08-19_23-00-00-*.png' -printf '%f\n' | sort -u)
-[[ ${#images[@]} -eq 5 ]]
+[[ ${#images[@]} -eq 6 ]]
 cmp -s "$test_root/output-1" "$test_root/clipboard-1"
 cmp -s "$test_root/output-2" "$test_root/clipboard-2"
 if cmp -s "$test_root/output-1" "$test_root/output-2"; then

@@ -93,7 +93,7 @@ legacy_project_token_for_selection() {
 	local selection=$1 token
 	[[ "$selection" == *$'\t'* ]] || return 1
 	token=${selection%%$'\t'*}
-	[[ "$token" =~ ^(session|ai|antigravity|claude|codex|chatgpt|aicli|term|nvim|tasks|preview)_[[:alnum:]_-]+_[0-9a-f]{12}$ ]] || return 1
+	[[ "$token" =~ ^(session|ai|antigravity|claude|codex|t3code|chatgpt|aicli|term|nvim|tasks|preview)_[[:alnum:]_-]+_[0-9a-f]{12}$ ]] || return 1
 	printf '%s' "$token"
 }
 
@@ -112,6 +112,7 @@ project_records() {
 		emit_record "$(project_token antigravity "$path")" 'Open Antigravity and terminal' "$action_context"
 		emit_record "$(project_token claude "$path")" 'Open Claude and terminal' "$action_context"
 		emit_record "$(project_token codex "$path")" 'Open Codex and terminal' "$action_context"
+		emit_record "$(project_token t3code "$path")" 'Open T3 Code and terminal' "$action_context"
 		emit_record "$(project_token aicli "$path")" 'Open AI CLI session' "$action_context"
 		emit_record "$(project_token term "$path")" 'Open terminal' "$action_context"
 		emit_record "$(project_token nvim "$path")" 'Open in Nvim' "$action_context"
@@ -137,7 +138,7 @@ find_project() {
 	local selection=$1 action path
 	action=${selection%%_*}
 	case "$action" in
-	session | ai | antigravity | claude | codex | chatgpt | aicli | term | nvim | tasks | preview) ;;
+	session | ai | antigravity | claude | codex | t3code | chatgpt | aicli | term | nvim | tasks | preview) ;;
 	*) return 1 ;;
 	esac
 	while IFS= read -r -d '' path; do
@@ -391,15 +392,17 @@ ai_records() {
 	emit_record open_antigravity 'Open Antigravity' 'Focus or open Antigravity IDE'
 	emit_record open_claude 'Open Claude' 'Focus or open Claude Desktop or CLI'
 	emit_record open_codex 'Open Codex' 'Focus or open Codex Desktop or CLI'
+	emit_record open_t3code 'Open T3 Code' 'Focus or open T3 Code desktop'
 	emit_record open_agentview 'Antigravity Agent View' 'Inspect all Antigravity agent conversations'
 	emit_record open_ai_cli 'Open active AI CLI' 'Launch active AI CLI in Ghostty + Zellij'
 	emit_record open_ai_hub 'Open AI Hub panel' 'Show quotas and switcher in Noctalia'
-	for provider in antigravity claude codex; do
+	for provider in antigravity claude codex t3code; do
 		suffix=''
 		case "$provider" in
 		antigravity) label='Antigravity' ;;
 		claude) label='Claude' ;;
 		codex) label='Codex' ;;
+		t3code) label='T3 Code' ;;
 		esac
 		[[ "$provider" == "$active" ]] && suffix=' (active)'
 		emit_record "set_$provider" "Default AI — $label" "Set Hyper+W and capture target$suffix"
@@ -413,9 +416,11 @@ command_records() {
 	emit_record ai_antigravity_default 'IA predeterminada — Antigravity' 'Cambiar preferencia; conservar sesiones'
 	emit_record ai_claude_default 'IA predeterminada — Claude' 'Cambiar preferencia; conservar sesiones'
 	emit_record ai_codex_default 'IA predeterminada — Codex' 'Cambiar preferencia; conservar sesiones'
+	emit_record ai_t3code_default 'IA predeterminada — T3 Code' 'Cambiar preferencia; conservar sesiones'
 	emit_record ai_antigravity_open 'Abrir Antigravity' 'Antigravity Desktop o agy CLI'
 	emit_record ai_claude_open 'Abrir Claude' 'Claude Desktop o su CLI'
 	emit_record ai_codex_open 'Abrir Codex' 'Codex Desktop o su CLI'
+	emit_record ai_t3code_open 'Abrir T3 Code' 'T3 Code Desktop o CLI'
 	emit_record ai_agentview 'Antigravity Agent View' 'Open agy agentview in Ghostty'
 	emit_record doctor_host 'Audit this computer' 'Check configuration and current host state'
 	emit_record system_monitor 'System monitor' 'Open btop in Ghostty'
@@ -636,10 +641,11 @@ run_ai() {
 	open_antigravity) exec hypr-ai --provider antigravity --focus ;;
 	open_claude) exec hypr-ai --provider claude --focus ;;
 	open_codex) exec hypr-ai --provider codex --focus ;;
+	open_t3code) exec hypr-ai --provider t3code --focus ;;
 	open_agentview) open_agentview ;;
 	open_ai_cli) exec hypr-ai --cli ;;
 	open_ai_hub) exec noctalia msg panel-toggle noctalia/ai-hub:panel ;;
-	set_antigravity | set_claude | set_codex) set_default_ai "${id#set_}" ;;
+	set_antigravity | set_claude | set_codex | set_t3code) set_default_ai "${id#set_}" ;;
 	web_gemini) exec uwsm app -- /usr/bin/google-chrome-stable --app='https://gemini.google.com/' ;;
 	web_chatgpt) exec uwsm app -- /usr/bin/google-chrome-stable --app='https://chatgpt.com/' ;;
 	*) return 2 ;;
@@ -653,9 +659,11 @@ run_command() {
 	ai_antigravity_default) set_default_ai antigravity ;;
 	ai_claude_default) set_default_ai claude ;;
 	ai_codex_default) set_default_ai codex ;;
+	ai_t3code_default) set_default_ai t3code ;;
 	ai_antigravity_open) exec hypr-ai --provider antigravity --focus ;;
 	ai_claude_open) exec hypr-ai --provider claude --focus ;;
 	ai_codex_open) exec hypr-ai --provider codex --focus ;;
+	ai_t3code_open) exec hypr-ai --provider t3code --focus ;;
 	ai_agentview) open_agentview ;;
 	doctor_host)
 		dotfiles_root="$(readlink -f -- "$HOME/.dotfiles" 2>/dev/null || true)"

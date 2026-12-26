@@ -31,6 +31,8 @@ class AIDesktopTest(unittest.TestCase):
             CLAUDE_DESKTOP_BIN=str(self.bin / 'desktop'), CLAUDE_DESKTOP_RUNTIME=str(self.bin / 'desktop'),
             CHATGPT_BIN=str(self.bin / 'desktop'), CHATGPT_RUNTIME=str(self.bin / 'desktop'),
             ANTIGRAVITY_BIN=str(self.bin / 'desktop'), ANTIGRAVITY_RUNTIME=str(self.bin / 'desktop'),
+            T3CODE_BIN=str(self.bin / 'desktop'), T3CODE_RUNTIME=str(self.bin / 'desktop'),
+            T3_CLI_BIN=str(self.bin / 't3'),
             TEST_LOG=str(self.log), TEST_CLIENTS=str(self.clients), TEST_VISIBLE='false',
             TEST_CLASS='com.anthropic.Claude', TEST_WORKSPACE='ai',
             TEST_ACTIVE_CLASS='', TEST_ACTIVE_WORKSPACE='')
@@ -38,6 +40,17 @@ class AIDesktopTest(unittest.TestCase):
         self.script('agy', 'exit 0')
         self.script('claude', 'exit 0')
         self.script('codex', 'exit 0')
+        self.script('t3', '''if [[ -n "${TEST_T3_FAIL_COUNT:-}" ]]; then
+  count_file="${TEST_LOG}.t3count"
+  count=$(cat "$count_file" 2>/dev/null || echo 0)
+  count=$((count + 1))
+  printf '%s' "$count" > "$count_file"
+  if ((count <= TEST_T3_FAIL_COUNT)); then
+    printf 't3-fail:%s\\n' "$*" >> "$TEST_LOG"
+    exit 1
+  fi
+fi
+printf 't3:%s\\n' "$*" >> "$TEST_LOG"''')
         self.script('desktop-notify', 'printf "notify:%s\\n" "$*" >> "$TEST_LOG"')
         self.script('hyprctl', '''case "$1" in
 clients) cat "$TEST_CLIENTS" ;;
@@ -79,7 +92,12 @@ fi''')
         self.assertTrue((path.parent / '.ai-provider.lock').exists())
         self.provider('set', 'codex')
         self.assertEqual(self.provider(), 'codex')
-        self.assertEqual(self.provider('list').splitlines(), ['antigravity', 'claude', 'codex'])
+        self.assertEqual(self.provider('list').splitlines(), ['antigravity', 'claude', 'codex', 't3code'])
+        self.assertEqual(self.provider('cycle'), 't3code')
+        self.assertEqual(self.provider('label'), 'T3 Code')
+        self.assertEqual(self.provider('cli'), 't3')
+        self.assertEqual(self.provider('class'), 'com.t3tools.T3Code')
+        self.assertEqual(self.provider('workspace'), 'ai')
         self.assertEqual(self.provider('cycle'), 'antigravity')
         self.assertEqual(self.provider('label'), 'Antigravity')
         self.assertEqual(self.provider('cli'), 'agy')
@@ -97,7 +115,7 @@ fi''')
             release.touch()
 
     def test_toggle_and_focus_visible_do_not_launch(self):
-        for name in ('antigravity', 'claude', 'codex'):
+        for name in ('antigravity', 'claude', 'codex', 't3code'):
             self.assertEqual(self.provider('workspace', name), 'ai')
         self.clients.write_text(json.dumps([{'class': 'com.anthropic.Claude', 'workspace': {'name': 'special:ai'}}]))
         # 1. Hidden special:ai reveals it and focuses the active provider tab.
@@ -262,6 +280,88 @@ fi''')
         )
         self.assertEqual(by_id['codex']['remaining'], 65)
         self.assertEqual(by_id['codex']['error'], '')
+
+    def test_t3code_opens_project_via_t3_app_and_toggles_cleanly(self):
+        repo = self.home / 'T3 Repo'
+        repo.mkdir()
+        # 1. Cold start launches t3code, focuses it, retries t3 app until IPC is ready.
+        cold = self.run_app(
+            '--provider', 't3code', '--directory', str(repo),
+            TEST_CLASS='com.t3tools.T3Code', TEST_WORKSPACE='ai', TEST_T3_FAIL_COUNT='1',
+        )
+        self.assertIn(f'launch:app -- {self.bin / "desktop"}', cold)
+        self.assertIn(r'com\\.t3tools\\.T3Code', cold)
+        self.assertIn(f't3-fail:app {repo}', cold)
+        self.assertIn(f't3:app {repo}', cold)
+
+        # 2. Already running focuses without relaunching uwsm and invokes t3 app directly.
+        self.log.write_text('')
+        warm = self.run_app(
+            '--provider', 't3code', '--focus', '--directory', str(repo),
+            TEST_VISIBLE='true', TEST_ACTIVE_CLASS='antigravity-app',
+            TEST_CLASS='com.t3tools.T3Code', TEST_WORKSPACE='ai',
+        )
+        self.assertNotIn('launch:', warm)
+        self.assertIn(r'com\\.t3tools\\.T3Code', warm)
+        self.assertIn(f't3:app {repo}', warm)
+
+        # 3. Toggle without --directory hides special:ai and does not invoke t3 app.
+        self.log.write_text('')
+        toggle = self.run_app(
+            '--provider', 't3code',
+            TEST_VISIBLE='true', TEST_ACTIVE_CLASS='com.t3tools.T3Code',
+            TEST_CLASS='com.t3tools.T3Code', TEST_WORKSPACE='ai',
+        )
+        self.assertIn('toggle_special("ai")', toggle)
+        self.assertNotIn('t3:', toggle)
+
+        # 4. Background startup launches without focus or calling t3 app.
+        self.log.write_text('')
+        self.clients.write_text('[]')
+        background = self.run_app(
+            '--provider', 't3code', '--background', '--directory', str(repo),
+            TEST_CLASS='com.t3tools.T3Code', TEST_WORKSPACE='ai',
+        )
+        self.assertEqual(background.count('launch:'), 1)
+        self.assertNotIn('eval:', background)
+        self.assertNotIn('t3:', background)
+
+        # 5. Passing --directory without --focus keeps an active T3 Code window visible and opens the repo.
+        self.log.write_text('')
+        self.clients.write_text(json.dumps([{'class': 'com.t3tools.T3Code', 'workspace': {'name': 'special:ai'}}]))
+        keep_open = self.run_app(
+            '--provider', 't3code', '--directory', str(repo),
+            TEST_VISIBLE='true', TEST_ACTIVE_CLASS='com.t3tools.T3Code',
+            TEST_CLASS='com.t3tools.T3Code', TEST_WORKSPACE='ai',
+        )
+        self.assertIn('hl.dsp.focus', keep_open)
+        self.assertNotIn('toggle_special', keep_open)
+        self.assertIn(f't3:app {repo}', keep_open)
+
+    def test_ai_hub_status_supports_t3code_without_querying_codexbar_for_it(self):
+        cfg = self.home / '.config/codexbar/config.json'
+        cfg.parent.mkdir(parents=True)
+        cfg.write_text(json.dumps({
+            'providers': [
+                {'id': 'antigravity', 'enabled': True},
+                {'id': 'codex', 'enabled': True},
+                {'id': 'claude', 'enabled': False},
+                {'id': 't3code', 'enabled': True},
+            ]
+        }))
+        self.script('codexbar', '''printf '%s\\n' "$*" >> "$TEST_LOG"
+if [[ "$*" == *"--provider t3code"* ]]; then exit 99; fi
+printf '[{"provider":"ok","usage":{"primary":{"usedPercent":10,"windowMinutes":300}}}]'
+''')
+        self.provider('set', 't3code')
+        proc = subprocess.run([str(HUB_STATUS)], env=dict(self.env, CODEXBAR_CONFIG=str(cfg),
+                              CODEXBAR_BIN=str(self.bin / 'codexbar')), capture_output=True, text=True, check=True)
+        data = json.loads(proc.stdout)
+        self.assertEqual(data['active'], 't3code')
+        self.assertEqual(data['label'], 'T3 Code')
+        self.assertEqual(data['short'], 'T3')
+        self.assertEqual([row['id'] for row in data['providers']], ['antigravity', 'claude', 'codex'])
+        self.assertNotIn('--provider t3code', self.log.read_text())
 
 
 if __name__ == '__main__':

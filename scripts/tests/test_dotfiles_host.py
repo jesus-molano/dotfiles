@@ -119,13 +119,14 @@ fi
         by_scope: dict[str, set[str]] = {}
         for scope, _category, package, _source in rows:
             by_scope.setdefault(scope, set()).add(package)
-        self.assertEqual(len(by_scope["base"]), 126)
-        self.assertEqual(len({package for packages in by_scope.values() for package in packages}), 147)
+        self.assertEqual(len(by_scope["base"]), 127)
+        self.assertEqual(len({package for packages in by_scope.values() for package in packages}), 148)
         self.assertIn("chezmoi", by_scope["base"])
         self.assertIn("gum", by_scope["base"])
         self.assertIn("bat", by_scope["base"])
         self.assertIn("google-chrome", by_scope["base"])
         self.assertIn("antigravity-cli", by_scope["base"])
+        self.assertIn("t3code-bin", by_scope["base"])
         self.assertIn("npm", by_scope["base"])
         self.assertEqual(len(by_scope["bundle:gaming-core"]), 6)
         self.assertEqual(len(by_scope["bundle:gaming-launchers"]), 4)
@@ -666,7 +667,9 @@ frame_rate = 75
     def test_serialize_host_accepts_antigravity_provider_and_rejects_unknown(self) -> None:
         text = HOST_MODULE.serialize_host({"schema": 1, "bundles": [], "ai": {"provider": "antigravity"}})
         self.assertIn('[ai]\nprovider = "antigravity"', text)
-        with self.assertRaisesRegex(ValueError, "antigravity, claude o codex"):
+        t3_text = HOST_MODULE.serialize_host({"schema": 1, "bundles": [], "ai": {"provider": "t3code"}})
+        self.assertIn('[ai]\nprovider = "t3code"', t3_text)
+        with self.assertRaisesRegex(ValueError, "antigravity, claude, codex o t3code"):
             HOST_MODULE.serialize_host({"schema": 1, "bundles": [], "ai": {"provider": "invalid"}})
 
     def test_chezmoi_data_resolves_modes_bundles_and_env_overrides(self) -> None:
