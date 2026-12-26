@@ -764,6 +764,53 @@ frame_rate = 60
             self.assertFalse(noctalia.exists())
             self.assertEqual(qmd.read_text(encoding="utf-8"), "user customized\n")
 
+    def test_install_staged_configs_preserves_shared_parent_directory_modes(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config, state = root / "config", root / "state"
+            noctalia_dir = config / "noctalia"
+            restic_dir = config / "restic"
+            noctalia_dir.mkdir(parents=True, exist_ok=True)
+            restic_dir.mkdir(parents=True, exist_ok=True)
+            os.chmod(noctalia_dir, 0o755)
+            os.chmod(restic_dir, 0o755)
+            caps = root / "caps.json"
+            caps.write_text('{"schema": 1, "gpu_vendors": []}', encoding="utf-8")
+            host = root / "host.toml"
+            host.write_text(
+                """schema = 1
+bundles = ["backup", "productivity-extra"]
+
+[backup]
+repository = "/tmp/restic-test"
+
+[noctalia.location]
+auto_locate = false
+latitude = 40.0
+longitude = -3.0
+custom_schedule = false
+sunrise = "07:30"
+sunset = "20:30"
+
+[noctalia.screen_recorder]
+resolution = "1920x1080"
+frame_rate = 60
+""",
+                encoding="utf-8",
+            )
+            env = {"XDG_CONFIG_HOME": str(config), "XDG_STATE_HOME": str(state), "HOME": str(root / "home")}
+            self.run_tool(
+                "resolve", "--host-config", str(host), "--capabilities", str(caps),
+                "--write", "--install-staged", env=env,
+            )
+            self.assertEqual((noctalia_dir / "zz-host-overrides.toml").stat().st_mode & 0o777, 0o600)
+            self.assertEqual((restic_dir / "repository").stat().st_mode & 0o777, 0o600)
+            self.assertEqual((config / "qmd" / "index.yml").stat().st_mode & 0o777, 0o600)
+            self.assertEqual(noctalia_dir.stat().st_mode & 0o777, 0o755)
+            self.assertEqual(restic_dir.stat().st_mode & 0o777, 0o755)
+            self.assertEqual((state / "dotfiles").stat().st_mode & 0o777, 0o700)
+            self.assertEqual((config / "dotfiles").stat().st_mode & 0o777, 0o700)
+
 
 if __name__ == "__main__":
     unittest.main()
