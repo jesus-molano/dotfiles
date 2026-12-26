@@ -1196,7 +1196,7 @@ class AISyncTest(unittest.TestCase):
                 self.build("linux", "claude")
 
     def test_t3_secrets_deny_migrates_without_conflict(self):
-        self.build("linux", "claude").apply()
+        self.build("windows", "claude").apply()
         settings_path = self.home / ".claude/settings.json"
         settings = sync.read_json(settings_path)
         deny = settings["permissions"]["deny"]
@@ -1224,7 +1224,7 @@ class AISyncTest(unittest.TestCase):
                 entry[1]["matcher"] = old_matcher
         state_path.write_text(sync.json_text(state), encoding="utf-8")
 
-        self.build("linux", "claude").apply()
+        self.build("windows", "claude").apply()
         migrated_settings = sync.read_json(settings_path)
         migrated = migrated_settings["permissions"]["deny"]
         self.assertNotIn(old_rule, migrated)
@@ -1234,7 +1234,7 @@ class AISyncTest(unittest.TestCase):
         pre_matchers = [entry["matcher"] for entry in migrated_settings["hooks"]["PreToolUse"]]
         self.assertIn(sync.GUARD_MATCHER, pre_matchers)
         self.assertNotIn(old_matcher, pre_matchers)
-        self.assertEqual(self.build("linux", "claude").operations, [])
+        self.assertEqual(self.build("windows", "claude").operations, [])
 
 
 if __name__ == "__main__":

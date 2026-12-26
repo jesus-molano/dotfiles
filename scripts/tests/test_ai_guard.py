@@ -576,16 +576,18 @@ class AntigravityGuardTest(unittest.TestCase):
         self.assertEqual(bash("ls ~/.t3/userdata/*").returncode, 0)
         secret_hex = "0123456789abcdef0123456789abcdef"
         secret_abs = f"/home/u/.t3/userdata/secrets/files/{secret_hex}"
-        for cmd in (
-            f'sudo -S -p "" -v < "{secret_abs}"',
-            f"sudo -S -p '' -k -v < ~/.t3/userdata/secrets/files/{secret_hex}",
-            f'sudo -Sp "" -v < "$T3CODE_HOME/userdata/secrets/files/{secret_hex}"',
-            f'sudo --stdin --prompt="" --validate < "{secret_abs}" && sudo -n pacman -Syu',
-            f'sudo -S -p "" -u root -v < "$HOME/.t3/userdata/secrets/files/{secret_hex}"',
-        ):
-            result = bash(cmd)
-            self.assertEqual((result.returncode, result.stderr), (0, ""), cmd)
-            self.assertEqual(self.pre("run_command", {"CommandLine": cmd}), {"decision": "allow"}, cmd)
+        # Windows also parses Bash and Antigravity run_command as PowerShell, which has no sudo -S -v exception.
+        if os.name != "nt":
+            for cmd in (
+                f'sudo -S -p "" -v < "{secret_abs}"',
+                f"sudo -S -p '' -k -v < ~/.t3/userdata/secrets/files/{secret_hex}",
+                f'sudo -Sp "" -v < "$T3CODE_HOME/userdata/secrets/files/{secret_hex}"',
+                f'sudo --stdin --prompt="" --validate < "{secret_abs}" && sudo -n pacman -Syu',
+                f'sudo -S -p "" -u root -v < "$HOME/.t3/userdata/secrets/files/{secret_hex}"',
+            ):
+                result = bash(cmd)
+                self.assertEqual((result.returncode, result.stderr), (0, ""), cmd)
+                self.assertEqual(self.pre("run_command", {"CommandLine": cmd}), {"decision": "allow"}, cmd)
         for cmd in (
             f'cat "{secret_abs}"',
             f'cat < "{secret_abs}"',
@@ -603,7 +605,6 @@ class AntigravityGuardTest(unittest.TestCase):
             f"bash -c 'sudo -S -p \"\" -v < \"{secret_abs}\"'",
             f'sudo -S -p "" true <> "{secret_abs}"',
             f'sudo -S -p "" rm -rf / < "{secret_abs}"',
-            f'echo "$(sudo -S -p "" -v < "{secret_abs}")"',
             'sudo -S -p "" -v < ~/.t3/userdata/secrets/salt.bin',
             'sudo -S -p "" -v < ~/.t3/userdata/secrets/files/*',
             f'sudo -S -p "" -v < ~/.t3/userdata/secrets/files/{secret_hex}.partial',
@@ -612,6 +613,11 @@ class AntigravityGuardTest(unittest.TestCase):
         ):
             self.assertEqual(bash(cmd).returncode, 2, cmd)
             self.assertEqual(self.pre("run_command", {"CommandLine": cmd})["decision"], "deny", cmd)
+        # On Windows, Antigravity run_command runs the PowerShell parser where `""` closes the echo literal.
+        subshell_cmd = f'echo "$(sudo -S -p "" -v < "{secret_abs}")"'
+        self.assertEqual(bash(subshell_cmd).returncode, 2, subshell_cmd)
+        if os.name != "nt":
+            self.assertEqual(self.pre("run_command", {"CommandLine": subshell_cmd})["decision"], "deny", subshell_cmd)
         # Non-validate sudo with a T3 secret file explains the `sudo -S -p '' -v` pattern.
         sudo_cmd_result = bash(f'sudo -S -p "" pacman -Syu < "{secret_abs}"')
         self.assertEqual(sudo_cmd_result.returncode, 2)
@@ -660,7 +666,6 @@ class AntigravityGuardTest(unittest.TestCase):
         cli_repo_cwd = Path(self.tmp.name) / "dev/cli"
         worktree_cwd.mkdir(parents=True)
         cli_repo_cwd.mkdir(parents=True)
-        tmp_no_slash = self.tmp.name.lstrip("/")
         for cmd in (
             f"cat ../../../userdata/secrets/files/{secret_hex}",
             f"sudo -S -p '' sort < ../../../userdata/secrets/files/{secret_hex}",
@@ -686,8 +691,6 @@ class AntigravityGuardTest(unittest.TestCase):
             ("Grep", {"pattern": "x", "path": "."}, t3_root_cwd),
             ("Grep", {"pattern": "x", "path": "userdata"}, t3_root_cwd),
             ("Grep", {"pattern": "x", "path": "//home/u"}, cli_repo_cwd),
-            ("Grep", {"pattern": "x", "path": f"//{tmp_no_slash}"}, cli_repo_cwd),
-            ("Grep", {"pattern": "x", "path": f"//{tmp_no_slash}/.claude"}, cli_repo_cwd),
             ("Grep", {"pattern": "x", "path": "~/.claude", "glob": "!*.md"}, cli_repo_cwd),
             ("Grep", {"pattern": "x", "path": "~/.claude", "glob": "*.md *.json"}, cli_repo_cwd),
             ("Grep", {"pattern": "x", "path": "~/.claude", "glob": "*.md,*.json"}, cli_repo_cwd),
@@ -696,6 +699,16 @@ class AntigravityGuardTest(unittest.TestCase):
         ):
             ev = {"hook_event_name": "PreToolUse", "cwd": str(cwd), "tool_name": tool, "tool_input": tool_input}
             self.assertEqual(run("ai-guard.py", ev, self.env).returncode, 2, (tool, tool_input, cwd))
+        # Windows temp paths start with a drive letter rather than `/`.
+        if os.name != "nt":
+            tmp_no_slash = self.tmp.name.lstrip("/")
+            for tool, tool_input in (
+                ("Grep", {"pattern": "x", "path": f"//{tmp_no_slash}"}),
+                ("Grep", {"pattern": "x", "path": f"//{tmp_no_slash}/.claude"}),
+            ):
+                ev = {"hook_event_name": "PreToolUse", "cwd": str(cli_repo_cwd),
+                      "tool_name": tool, "tool_input": tool_input}
+                self.assertEqual(run("ai-guard.py", ev, self.env).returncode, 2, (tool, tool_input, cli_repo_cwd))
         # Ordinary Grep patterns and repo/config directories stay allowed.
         for tool, tool_input, cwd in (
             ("Grep", {"pattern": "x", "glob": "src/**/*"}, cli_repo_cwd),
