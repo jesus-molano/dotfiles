@@ -108,7 +108,83 @@ run_chezmoi_case ai_only ai-only '' '{"schema":1,"gpu_vendors":[],"monitors":[],
 [[ ! -e "$work/ai_only/home/.config/hypr/hyprland.lua" ]]
 [[ ! -e "$work/ai_only/home/.local/bin/dotf" ]]
 
-# 5. Full hermetic lint (including Hyprland/Noctalia/Kanata validators when installed)
+# 5. Repeated chezmoi apply keeps shared .config/noctalia and .config/restic at 0755 without conflicts
+perm_case="$work/perm_idempotent"
+mkdir -p \
+	"$perm_case/home/.config/chezmoi" \
+	"$perm_case/home/.config/dotfiles" \
+	"$perm_case/state/dotfiles/hardware" \
+	"$perm_case/cache" \
+	"$perm_case/data" \
+	"$perm_case/runtime"
+chmod 700 "$perm_case/runtime"
+cat >"$perm_case/home/.config/dotfiles/host.toml" <<'EOF'
+schema = 1
+bundles = ["backup"]
+
+[backup]
+repository = "/tmp/restic-test"
+
+[noctalia.location]
+auto_locate = false
+latitude = 40.0
+longitude = -3.0
+custom_schedule = false
+sunrise = "07:30"
+sunset = "20:30"
+
+[noctalia.screen_recorder]
+resolution = "1920x1080"
+frame_rate = 60
+EOF
+printf '%s\n' '{"schema":1,"gpu_vendors":[],"monitors":[],"backlights":[],"inputs":[]}' \
+	>"$perm_case/state/dotfiles/hardware/capabilities.json"
+perm_env=(
+	HOME="$perm_case/home"
+	XDG_CONFIG_HOME="$perm_case/home/.config"
+	XDG_STATE_HOME="$perm_case/state"
+	XDG_CACHE_HOME="$perm_case/cache"
+	XDG_DATA_HOME="$perm_case/data"
+	XDG_RUNTIME_DIR="$perm_case/runtime"
+	DOTFILES_MODE=desktop
+	DOTFILES_SKIP_PACKAGES=1
+	DOTFILES_SKIP_AI=1
+	DOTFILES_SKIP_RELOAD=1
+	DOTFILES_SAFE_DEFAULTS=1
+	DOTFILES_HOST_CONFIG="$perm_case/home/.config/dotfiles/host.toml"
+	DOTFILES_CAPABILITIES_JSON="$perm_case/state/dotfiles/hardware/capabilities.json"
+)
+perm_chezmoi_args=(
+	--source "$repo_root"
+	--config "$perm_case/home/.config/chezmoi/chezmoi.toml"
+	--persistent-state "$perm_case/state/chezmoi/chezmoistate.boltdb"
+	--destination "$perm_case/home"
+)
+env "${perm_env[@]}" chezmoi init "${perm_chezmoi_args[@]}" --apply --no-tty </dev/null
+for run in 1 2; do
+	if ! output="$(env "${perm_env[@]}" chezmoi apply "${perm_chezmoi_args[@]}" --no-tty </dev/null 2>&1)"; then
+		printf 'FAIL: chezmoi apply falló en ejecución %s:\n%s\n' "$run" "$output" >&2
+		exit 1
+	fi
+	if [[ -n "$output" ]]; then
+		printf 'FAIL: chezmoi apply produjo salida en ejecución %s:\n%s\n' "$run" "$output" >&2
+		exit 1
+	fi
+done
+if ! diff_output="$(env "${perm_env[@]}" chezmoi diff "${perm_chezmoi_args[@]}" --exclude=scripts --no-tty </dev/null 2>&1)"; then
+	printf 'FAIL: chezmoi diff falló:\n%s\n' "$diff_output" >&2
+	exit 1
+fi
+if [[ -n "$diff_output" ]]; then
+	printf 'FAIL: chezmoi diff detectó cambios inesperados:\n%s\n' "$diff_output" >&2
+	exit 1
+fi
+[[ "$(stat -c '%a' "$perm_case/home/.config/noctalia")" == 755 ]]
+[[ "$(stat -c '%a' "$perm_case/home/.config/restic")" == 755 ]]
+[[ "$(stat -c '%a' "$perm_case/home/.config/noctalia/zz-host-overrides.toml")" == 600 ]]
+[[ "$(stat -c '%a' "$perm_case/home/.config/restic/repository")" == 600 ]]
+
+# 6. Full hermetic lint (including Hyprland/Noctalia/Kanata validators when installed)
 DOTFILES_CAPABILITIES_JSON="$work/base/caps.json" "$repo_root/scripts/chezmoi-lint.sh"
 
-printf '%s\n' 'PASS: Chezmoi apply hermético (base, bundles, remove, ai-only, lint)'
+printf '%s\n' 'PASS: Chezmoi apply hermético (base, bundles, remove, ai-only, staged perms, lint)'

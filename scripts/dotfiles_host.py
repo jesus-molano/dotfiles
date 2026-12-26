@@ -78,9 +78,10 @@ def repo_registry_path() -> Path:
     return config_root() / "repo"
 
 
-def write_private(path: Path, contents: str) -> None:
+def write_private(path: Path, contents: str, *, chmod_parent: bool = True) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    os.chmod(path.parent, 0o700)
+    if chmod_parent:
+        os.chmod(path.parent, 0o700)
     fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
@@ -948,7 +949,7 @@ def install_staged_configs(plan: dict[str, Any]) -> None:
             if target.is_dir() and not target.is_symlink():
                 raise ValueError(f"El destino generado es un directorio: {target}")
             contents = source.read_text(encoding="utf-8")
-            write_private(target, contents)
+            write_private(target, contents, chmod_parent=False)
             current[key] = hashlib.sha256(contents.encode("utf-8")).hexdigest()
         elif key in previous and target.is_file() and not target.is_symlink():
             actual = hashlib.sha256(target.read_bytes()).hexdigest()
