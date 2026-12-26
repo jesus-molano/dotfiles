@@ -4,7 +4,7 @@
   "instructions": "Review without modifying files. Compare each change with explicit\nrequirements, local conventions and applicable standards. Prioritize observable\nviolations, security risks, compatibility and missing verification. Every\nfinding needs severity, file/line, scenario and evidence. Make no style comments\nand never expose secrets or configuration values.",
   "claude": {
     "model": "opus",
-    "effort": "high",
+    "effort": "medium",
     "tools": [
       "Read",
       "Glob",

@@ -12,13 +12,17 @@
   burn.
 - Keep the user's selected model, Orchestrator pairing and thinking level.
   Do not add persistent single-task custom agents under `~/.gemini/config/agents/`.
-  References in shared skills to `reviewer-*` map here to the built-in
-  read-only `research` subagent (`Model: "flash"` for bounded searches and
-  `Model: "inherit"` for unbiased clean-slate reviews, because the `pro` tier
-  does not guarantee the user's Gemini 4 Neon choice) when isolation is
-  justified (medium or large diff per `engineering-flow` step 7), and inline
+  Inside T3 Code, for `engineering-flow` step 7 (`medium`/`large` diffs) and
+  cross-provider reviews, prefer `delegate_task` (`role: "review"`,
+  `mode: "async"`) targeting `claudeAgent` (latest `claude-opus-*`,
+  `effort: "medium"`) when enabled in `orchestrator_capabilities`. Outside T3
+  Code (or when no alternate flagship provider is enabled), references in
+  shared skills to `reviewer-*` map to the built-in read-only `research`
+  subagent (`Model: "inherit"`, because the `pro` tier does not guarantee the
+  user's Gemini 4 Neon choice) when isolation is justified, and inline
   execution otherwise. Pass the diff, test results and review criteria in its
-  prompt. Keep the built-in `browser` subagent on `Model: "flash"`.
+  prompt. Keep `Model: "flash"` for bounded searches and the built-in `browser`
+  subagent.
 - Browser checks: use the built-in `browser` subagent (`Model: "flash"`) for
   interactive visual inspection, live UI flows or authenticated pages; use
   `playwright-cli` for reproducible scripted checks or headless CLI/CI
@@ -43,8 +47,9 @@
   after milestones, `/btw` for read-only side questions, `/rewind` or Revert
   (or `/fork` for experiments), and `/learn` to save durable lessons.
 - Inside T3 Code, invoke Antigravity slash commands (`/plan`, `/goal`,
-  `/compact`) at character 0, use `:skill-name` or `/skill-name` for
-  user-only skills, and prefer `delegate_task` for cross-provider reviews.
+  `/compact`) at character 0 and use `:skill-name` or `/skill-name` for
+  user-only skills; cross-provider reviews follow the `delegate_task` rule
+  above.
 - Engram's global MCP server starts in `$HOME`, not the workspace root: pass an
   explicit `project` matching the active repository name to `mem_context`,
   `mem_search` and `mem_save` (never store under the `$HOME` basename). If the

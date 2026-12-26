@@ -10,6 +10,14 @@
 - Bounded reuse searches use the built-in `Explore` subagent. Custom
   read-only reviewer roles: use `reviewer-web`, `reviewer-standards`,
   `reviewer-spec` or `reviewer-linux` for scoped reviews.
+- Inside T3 Code, for `engineering-flow` step 7 (`medium`/`large` diffs) and
+  cross-provider reviews, prefer `delegate_task` (`role: "review"`,
+  `mode: "async"`) targeting `antigravity` (latest standalone
+  `gemini-<version>-neon`, e.g. `gemini-4-neon`, never
+  `gemini-*-orchestrator-*`, `thought_level: "high"`) when enabled in
+  `orchestrator_capabilities`; outside T3 Code or when no alternate flagship
+  provider is enabled, use the local `reviewer-*` roles (`opus`, `medium`
+  effort).
 - The `ai-guard` hook and the `permissions.deny` rules block the hard limits;
   every other limit above still applies.
 - A stop or commit blocked by `project-gate` means the project's checks failed

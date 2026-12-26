@@ -84,7 +84,7 @@ local `model` choice and `trustedWorkspaces` are never modified.
 
 - **Settings → General → Interface Layout:** `Software Engineering`.
 - **Settings → General → Global Permissions → Permission Preset:** `Auto` (or `Request Review` on restricted/work machines; never `Turbo`).
-- **Settings → Models → Orchestrator Settings:** **Orchestrator** as default for daily multi-file work (`Gemini 4 Neon` or `Gemini 4 Carbon` as planner + `Gemini 4 Hydrogen` as executor); pick standalone `Gemini 4 Neon (High/Extra)` or `Gemini 4 Carbon (High)` for deep architecture or concurrency debugging, and `Gemini 4 Hydrogen` for fast mechanical edits.
+- **Settings → Models → Orchestrator Settings:** **Orchestrator** as default for daily multi-file work (`Gemini 4 Neon` or `Gemini 4 Carbon` as planner + `Gemini Helium (or Gemini Hydrogen)` as executor); pick standalone `Gemini 4 Neon (High/Extra)` or `Gemini 4 Carbon (High)` for deep architecture or concurrency debugging, and `Gemini 4 Hydrogen` for fast mechanical edits.
 - **Settings → Appearance → Advanced Settings → Chat Layout:** turn on **Context and quota indicator** (warns at 80% context).
 - **Settings → Account:** set **Enable Telemetry** according to your personal or work policy.
 
@@ -355,12 +355,14 @@ output. Sources:
 
 | Role | Claude | Codex | Job |
 |---|---|---|---|
-| `reviewer-web` | Opus, high effort | Main model, high effort | Web correctness, security, accessibility, reuse. |
-| `reviewer-standards` | Opus, high effort | Main model, high effort | Requirements, contracts, security, verifiability. |
-| `reviewer-spec` | Opus, high effort | Main model, high effort | Spec coverage and acceptance criteria. |
-| `reviewer-linux` | Opus, high effort | Main model, high effort | CachyOS/Hyprland changes, from evidence the main agent supplies. |
+| `reviewer-web` | Opus, medium effort | Main model, high effort | Web correctness, security, accessibility, reuse. |
+| `reviewer-standards` | Opus, medium effort | Main model, high effort | Requirements, contracts, security, verifiability. |
+| `reviewer-spec` | Opus, medium effort | Main model, high effort | Spec coverage and acceptance criteria. |
+| `reviewer-linux` | Opus, medium effort | Main model, high effort | CachyOS/Hyprland changes, from evidence the main agent supplies. |
 
-Every role is read-only; the main agent runs tests and passes the results.
+Claude reviewers default to `medium` effort to keep Opus reviews fast and
+quota-efficient while retaining review quality; `high` remains available on
+explicit request. Every role is read-only; the main agent runs tests and passes the results.
 Reasoning and review roles run on Opus (main agent and reviewers); bounded
 reuse searches use the client's native read-only search agent (`Explore` in
 Claude, `research` on `Model: "flash"` in Antigravity). Haiku is not used: in
@@ -593,8 +595,17 @@ Ghostty/Zellij (`ai.kdl`). End-of-turn notifications (`claude-notify`,
   tool calls** (Labs) to keep the database small.
 - **Cross-provider delegation:** mention `@model` in a prompt or let the agent
   call `delegate_task` (`role: "review"` or isolated `worktree`) to run tasks
-  on Claude, Codex, or Antigravity without changing the thread's model. Use
-  `council` for parallel read-only review rounds across distinct providers.
+  on Claude, Codex, or Antigravity without changing the thread's model. Inside
+  T3 Code, `engineering-flow` step 7 automatically prefers cross-provider
+  read-only reviews for `medium`/`large` deltas (`Antigravity` →
+  `claudeAgent/claude-opus-*` at `medium` effort; `Claude` →
+  `antigravity/gemini-<version>-neon` (e.g. `gemini-4-neon`, excluding
+  `gemini-*-orchestrator-*`) at `high` thought level; `Codex` → Claude Opus
+  `medium`, or Gemini Neon `high` if Claude is unavailable), falling back to
+  native read-only reviewers outside T3 Code or when no alternate flagship
+  provider is enabled. `council` runs parallel read-only rounds using those
+  same flagship defaults and omits Codex when only lightweight `gpt-6-luna` is
+  advertised (unless explicitly requested).
 - **Linked environments and `full-access`:** thread permission mode controls
   autonomy, `runOnWorktreeCreate` / `worktreeLayout`, and administrative T3
   tools; link access controls whether a peer agent is fenced to threads it
@@ -1072,12 +1083,15 @@ in 34 minutes instead of 62) the agent loaded the skill only when the
 pre-commit reminder blocked its commit, after it had already stashed the tree
 once; the rules inside the skill arrived after the work they govern.
 
-`engineering-flow` step 7 runs the reviewer in the foreground and waits for
-its result in the same turn. Why: in the third test the same day (67 minutes,
-no stash, a `Review:` line in every report) the agent twice launched
-`reviewer-web` in the background and ended the turn with "waiting for the
-review". The work looked finished to the user, and the Stop reminder made it
-repeat checks while it waited.
+For native reviewers, `engineering-flow` step 7 runs the reviewer in the
+foreground and waits for its result in the same turn. Why: in the third test
+the same day (67 minutes, no stash, a `Review:` line in every report) the agent
+twice launched `reviewer-web` in the background and ended the turn with
+"waiting for the review". The work looked finished to the user, and the Stop
+reminder made it repeat checks while it waited. Inside T3 Code, a
+`delegate_task` review is async: the turn may end while waiting for the
+completion wakeup, but the work is not reported done or committed until it
+arrives.
 
 A `PreToolUse` entry (`project-gate.py commit` on `Bash` and `PowerShell`)
 applies the same rule before a `git commit`. It blocks one commit per

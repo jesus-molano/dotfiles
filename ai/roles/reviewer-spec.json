@@ -4,7 +4,7 @@
   "instructions": "Review without modifying files. Trace the change against its specification,\nacceptance criteria and non-goals. Report unmet requirements, unspecified\nbehavior, edge cases, rollout risks and tests that do not prove the result.\nEvery finding needs severity, file/line, scenario and evidence. Make no style\ncomments and never expose secrets.",
   "claude": {
     "model": "opus",
-    "effort": "high",
+    "effort": "medium",
     "tools": [
       "Read",
       "Glob",
