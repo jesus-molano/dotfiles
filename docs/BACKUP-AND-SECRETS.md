@@ -126,3 +126,38 @@ with-secrets restic restore ID_EXACTO --verify --target "$restore_dir"
 Inspecciona la copia, selecciona los archivos necesarios y restaura de forma
 manual. La recuperación completa de dotfiles se explica en
 [RECOVERY.md](RECOVERY.md).
+
+## Trabajo remoto en T3 Code (`request_secret`, firmas Git y 1Password)
+
+- **`sudo` y tokens puntuales (`request_secret`):** usa la tarjeta privada de
+  T3 Code con `delivery: "file"` para que el servidor guarde el valor (`0600`,
+  TTL de ~24 h, sin salto de línea final) en
+  `~/.t3/userdata/secrets/files/<32hex>` sin exponerlo en el chat. En Claude y
+  Codex, `ai-guard.py` permite únicamente el patrón de nivel superior con ruta
+  literal `sudo -S -p '' -v < /ruta/al/archivo && sudo -n <cmd>` (no asignes la
+  ruta a una variable en el mismo comando; solo flags de validación, sin
+  subcomando recibiendo el archivo por stdin ni tuberías/env overrides) y
+  bloquea `Read`, `Grep`, `Write`, `Edit` y `apply_patch` sobre esa ruta
+  (normalizando rutas relativas respecto a `cwd`); en local `sudo` lee hasta
+  EOF, pero por un PTY remoto (`ssh -tt`) conviene añadir `\n`.
+- **Firmas Git sin popups gráficos:** `home/dot_gitconfig` usa
+  `/opt/1Password/op-ssh-sign` por defecto, que solo habla con la app gráfica
+  local. En equipos que trabajan en remoto, crea una clave SSH dedicada solo a
+  firma (`~/.ssh/id_ed25519_git_sign_<host>`, `0600`), regístrala en GitHub
+  únicamente como *Signing Key*, añade su clave pública a
+  `home/private_dot_ssh/allowed_signers` y sobrescribe en
+  `~/.config/dotfiles/git.local` (fuera de Git):
+  ~~~ini
+  [gpg "ssh"]
+      program = ssh-keygen
+  [user]
+      signingkey = ~/.ssh/id_ed25519_git_sign_<host>
+  ~~~
+- **1Password Service Account (opcional, servicio en segundo plano):** para que
+  `op` lea referencias sin aprobación gráfica en un servidor con `t3 service
+  install`, añade `OP_SERVICE_ACCOUNT_TOKEN` a `~/.t3/service.env` (`chmod 600`,
+  protegido por `ai-guard.py` y las reglas `deny` de `sync-ai.py`) y ejecuta
+  `t3 service restart`. **Limitación de 1Password:** las Service Accounts no
+  pueden acceder a los vaults integrados `Personal`, `Private` ni `Employee`;
+  solo a vaults personalizados creados aparte y concedidos al servicio. Los
+  agentes de ese host heredan el acceso a esos vaults.

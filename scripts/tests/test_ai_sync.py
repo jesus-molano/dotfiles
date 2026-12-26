@@ -69,16 +69,19 @@ class AISyncTest(unittest.TestCase):
         self.assertTrue((self.home / ".claude/hooks/ai-guard.py").is_file())
         self.assertIn("Read(**/.env)", settings["permissions"]["deny"])
         self.assertIn("Read(~/.codex/auth.json)", settings["permissions"]["deny"])
-        self.assertIn("Read(~/.t3/userdata/secrets/**)", settings["permissions"]["deny"])
+        self.assertIn("Read(~/.t3/userdata/secrets/*.bin)", settings["permissions"]["deny"])
         self.assertIn("Read(~/.t3/userdata/clerk/**)", settings["permissions"]["deny"])
+        self.assertIn("Read(~/.t3/service.env)", settings["permissions"]["deny"])
+        self.assertIn("Edit(~/.t3/service.env)", settings["permissions"]["deny"])
+        self.assertNotIn("Read(~/.t3/userdata/secrets/**)", settings["permissions"]["deny"])
         self.assertEqual(settings["autoMode"]["soft_deny"][0], "$defaults")
         self.assertEqual(len(settings["autoMode"]["soft_deny"]), len(sync.AUTO_SOFT_DENY))
         self.assertTrue(settings["statusLine"]["command"].startswith(f'"{Path(sys.executable).as_posix()}" '))
         matcher = re.compile(settings["hooks"]["PreToolUse"][0]["matcher"])
-        for tool in ("Bash", "PowerShell", "Monitor", "Workflow", "Write", "Edit", "MultiEdit", "CronCreate",
+        for tool in ("Bash", "PowerShell", "Monitor", "Workflow", "Read", "Grep", "Write", "Edit", "MultiEdit", "CronCreate",
                      "ScheduleWakeup", "RemoteTrigger", "SendMessage", "mcp__github__search_code"):
             self.assertTrue(matcher.search(tool), tool)
-        for tool in ("NotebookEdit", "Read", "Grep", "EditFile", "xmcp__a__b"):
+        for tool in ("NotebookEdit", "EditFile", "xmcp__a__b"):
             self.assertFalse(matcher.search(tool), f"anchored matcher must skip {tool}")
         self.assertIn("Edit(~/.local/state/dotfiles/ai/workflow-grants/**)", settings["permissions"]["deny"])
         deny = settings["permissions"]["deny"]
@@ -463,7 +466,7 @@ class AISyncTest(unittest.TestCase):
         self.assertEqual(sandbox["filesystem"]["denyRead"], ["~/private", *sync.SANDBOX_DENY_READ])
         for path in ("~/.env", "~/.env.op", "~/.ssh", "~/.gnupg", "~/.aws", "~/.git-credentials",
                      "~/.config/gh/hosts.yml", "~/.claude.json", "~/.claude/.credentials.json", "~/.codex/auth.json",
-                     "~/.t3/userdata/secrets", "~/.t3/userdata/clerk"):
+                     "~/.t3/userdata/secrets", "~/.t3/userdata/clerk", "~/.t3/service.env"):
             self.assertIn(path, sandbox["filesystem"]["denyRead"])
         # No read glob that makes Claude Code walk the whole HOME.
         self.assertFalse([p for p in sandbox["filesystem"]["denyRead"] if p.startswith("~/**")])
@@ -760,6 +763,7 @@ class AISyncTest(unittest.TestCase):
         self.assertTrue(any(r.endswith("/.gemini/antigravity/byok-secrets.json)") for r in cli["permissions"]["deny"]))
         self.assertTrue(any(r.endswith("/.t3/userdata/secrets)") for r in cli["permissions"]["deny"]))
         self.assertTrue(any(r.endswith("/.t3/userdata/clerk)") for r in cli["permissions"]["deny"]))
+        self.assertTrue(any(r.endswith("/.t3/service.env)") for r in cli["permissions"]["deny"]))
         self.assertFalse(any(".t3/userdata/providers" in r for r in cli["permissions"]["deny"]))
         self.assertTrue(any(r.endswith("/AppData/Roaming/antigravity/byok-secrets.json)") for r in cli["permissions"]["deny"]))
         self.assertTrue(any(r.endswith("/AppData/Roaming/GitHub CLI/hosts.yml)") for r in cli["permissions"]["deny"]))
@@ -1190,6 +1194,47 @@ class AISyncTest(unittest.TestCase):
             overlay.symlink_to(target)
             with self.assertRaisesRegex(ValueError, "Linked local AI rules"):
                 self.build("linux", "claude")
+
+    def test_t3_secrets_deny_migrates_without_conflict(self):
+        self.build("linux", "claude").apply()
+        settings_path = self.home / ".claude/settings.json"
+        settings = sync.read_json(settings_path)
+        deny = settings["permissions"]["deny"]
+        old_rule = "Read(~/.t3/userdata/secrets/**)"
+        new_rule = "Read(~/.t3/userdata/secrets/*.bin)"
+        deny.remove(new_rule)
+        deny.append(old_rule)
+        deny.remove("Read(~/.t3/service.env)")
+        deny.remove("Edit(~/.t3/service.env)")
+        old_matcher = ("^(Bash|PowerShell|Monitor|Workflow|Write|Edit|MultiEdit"
+                       "|CronCreate|ScheduleWakeup|RemoteTrigger|SendMessage|mcp__.*)$")
+        settings["hooks"]["PreToolUse"][0]["matcher"] = old_matcher
+        settings_path.write_text(sync.json_text(settings), encoding="utf-8")
+
+        state_path = self.home / ".local/state/dotfiles/ai/managed.json"
+        state = sync.read_json(state_path)
+        rel = str(Path(".claude/settings.json"))
+        entries = state[rel]["entries"]
+        entries.remove([["permissions", "deny"], new_rule])
+        entries.append([["permissions", "deny"], old_rule])
+        entries.remove([["permissions", "deny"], "Read(~/.t3/service.env)"])
+        entries.remove([["permissions", "deny"], "Edit(~/.t3/service.env)"])
+        for entry in entries:
+            if entry[0] == ["hooks", "PreToolUse"] and entry[1].get("matcher") == sync.GUARD_MATCHER:
+                entry[1]["matcher"] = old_matcher
+        state_path.write_text(sync.json_text(state), encoding="utf-8")
+
+        self.build("linux", "claude").apply()
+        migrated_settings = sync.read_json(settings_path)
+        migrated = migrated_settings["permissions"]["deny"]
+        self.assertNotIn(old_rule, migrated)
+        self.assertIn(new_rule, migrated)
+        self.assertIn("Read(~/.t3/service.env)", migrated)
+        self.assertIn("Edit(~/.t3/service.env)", migrated)
+        pre_matchers = [entry["matcher"] for entry in migrated_settings["hooks"]["PreToolUse"]]
+        self.assertIn(sync.GUARD_MATCHER, pre_matchers)
+        self.assertNotIn(old_matcher, pre_matchers)
+        self.assertEqual(self.build("linux", "claude").operations, [])
 
 
 if __name__ == "__main__":

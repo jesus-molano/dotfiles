@@ -43,15 +43,15 @@ kept, including foreign hooks, deny rules, models and projects.
 | `model` (default) | `opus` when absent | The main agent executes and reasons on Opus; the alias follows the latest one. Set only when missing and never owned, so a later `/model` or local choice is kept. |
 | `permissions.defaultMode` | `auto` | A classifier approves routine actions and stops risky ones; no technical prompts. |
 | `permissions.disableBypassPermissionsMode` | `disable` | Claude Code refuses `bypassPermissions`. That mode skips the classifier and the `soft_deny` rules. |
-| `permissions.deny` (entries) | `.env*` read/edit (templates `.env.example`, `.env.sample`, `.env.template` carved out of the read and edit rules with `!` negations), `~/.ssh`, `~/.gnupg`, `~/.aws`, Git and gh credentials, `~/.claude.json`, the Claude and Codex logins (`~/.claude/.credentials.json`, `~/.codex/auth.json`), Antigravity's Linux BYOK key (`~/.config/antigravity/byok-secrets.json`), T3 Code secrets and auth session (`~/.t3/userdata/secrets`, `~/.t3/userdata/clerk`), `Edit` of the [workflow opt-in](#workflow-opt-in) markers | Deny rules apply before the classifier; `Edit` rules cover every file write. `Read` and `Edit` rules also cover the shell commands Claude Code recognizes (`cat`, `head`, `tail`, `sed`, `tee`, redirections), but not indirect reads such as `grep -r` or scripts that open files. `ai-guard.py` blocks shell commands that name these files. |
-| `hooks.PreToolUse` (entry) | `ai-guard.py` on `Bash`, `PowerShell`, `Monitor`, `Workflow`, `Write`, `Edit`, `MultiEdit`, `CronCreate`, `ScheduleWakeup`, `RemoteTrigger`, `SendMessage` and `mcp__.*`, as the anchored regular expression `^(...)$` | Blocks the hard limits deterministically. A matcher with characters other than letters, digits, `_`, `-`, spaces, `,` and `\|` is a "JavaScript regular expression, unanchored", so the sync anchors it ([hooks](https://code.claude.com/docs/en/hooks#matcher-patterns)). |
+| `permissions.deny` (entries) | `.env*` read/edit (templates `.env.example`, `.env.sample`, `.env.template` carved out of the read and edit rules with `!` negations), `~/.ssh`, `~/.gnupg`, `~/.aws`, Git and gh credentials, `~/.claude.json`, the Claude and Codex logins (`~/.claude/.credentials.json`, `~/.codex/auth.json`), Antigravity's Linux BYOK key (`~/.config/antigravity/byok-secrets.json`), T3 Code secrets store (`~/.t3/userdata/secrets/*.bin`), auth session (`~/.t3/userdata/clerk`) and service env read/edit (`~/.t3/service.env`), `Edit` of the [workflow opt-in](#workflow-opt-in) markers | Deny rules apply before the classifier; `Edit` rules cover every file write. `Read` and `Edit` rules also cover the shell commands Claude Code recognizes (`cat`, `head`, `tail`, `sed`, `tee`, redirections), but not indirect reads such as `grep -r` or scripts that open files. Narrowing `secrets/**` to `secrets/*.bin` lets `sudo -S -p '' -v < /path/to/file` (literal path, followed by `sudo -n <cmd>`) prime credentials from T3 `request_secret` (`delivery: "file"`) files under `secrets/files/<32hex>`, while `ai-guard.py` on `Read`, `Grep`, `Write`, `Edit`, `MultiEdit`, `apply_patch` and `Bash` blocks recognized accesses (normalizing relative paths against `cwd`) while remaining a path/command guardrail rather than an OS sandbox. |
+| `hooks.PreToolUse` (entry) | `ai-guard.py` on `Bash`, `PowerShell`, `Monitor`, `Workflow`, `Read`, `Grep`, `Write`, `Edit`, `MultiEdit`, `CronCreate`, `ScheduleWakeup`, `RemoteTrigger`, `SendMessage` and `mcp__.*`, as the anchored regular expression `^(...)$` | Blocks the hard limits deterministically. A matcher with characters other than letters, digits, `_`, `-`, spaces, `,` and `\|` is a "JavaScript regular expression, unanchored", so the sync anchors it ([hooks](https://code.claude.com/docs/en/hooks#matcher-patterns)). |
 | `hooks.UserPromptSubmit`, `hooks.UserPromptExpansion` (entries) | `ai-guard.py` (the second only for `workflow-authoring`) | Records the user's per-session workflow opt-in. See [Workflow opt-in](#workflow-opt-in). |
 | `hooks.PostToolUse` (entry) | `project-gate.py format` on `Write`, `Edit`, `MultiEdit` | Formats the edited file in opted-in projects. See [Project gate](#project-gate). |
 | `hooks.PreToolUse` (entry) | `project-gate.py commit` on `^(Bash\|PowerShell)$` | Blocks one `git commit` of edits made after the last verification. See [Project gate](#project-gate). |
 | `hooks.Stop` (entry) | `project-gate.py check` | Runs the project's fast checks before the turn ends, in opted-in projects, and reminds Claude once to verify edits made after the last verification. |
 | `hooks.Stop` (entry, Linux) | `claude-notify`, only if installed | Generic desktop notification at end of turn. A machine with only the AI layer has no notifier, and the hook stays silent. |
 | `sandbox.enabled`, `sandbox.autoAllowBashIfSandboxed`, `sandbox.allowUnsandboxedCommands` (Linux) | `false`, `false`, `true` | The sandbox is off by choice; the other keys act only when it is on. See [Sandbox](#sandbox). |
-| `sandbox.filesystem.denyRead`, `sandbox.filesystem.allowRead`, `sandbox.filesystem.denyWrite`, `sandbox.excludedCommands` (entries, Linux) | secret and credential paths; `~/.ssh/allowed_signers`; `~/.local/state/dotfiles/ai` and its `workflow-grants`; eight `just` recipes, the Git network commands, `git commit` and `gh` | See [Sandbox](#sandbox). |
+| `sandbox.filesystem.denyRead`, `sandbox.filesystem.allowRead`, `sandbox.filesystem.denyWrite`, `sandbox.excludedCommands` (entries, Linux) | secret and credential paths (including `~/.t3/userdata/secrets`, `~/.t3/userdata/clerk` and `~/.t3/service.env`); `~/.ssh/allowed_signers`; `~/.local/state/dotfiles/ai` and its `workflow-grants`; eight `just` recipes, the Git network commands, `git commit` and `gh` | See [Sandbox](#sandbox). |
 | `autoMode.soft_deny` (entries) | `$defaults` + the authority rules below | Teaches the classifier the authority rules. |
 | `statusLine` | `statusline.py` | Model, project:branch, context %, 5h and 7d plan use. |
 | `attribution.*` | empty / `false` | No co-author trailers or session links. |
@@ -109,9 +109,9 @@ blocks only what is never part of a normal task:
 | `gh repo delete`, `gh pr merge --admin`, `gh api -X DELETE`, `gh api` writes to `git/refs` or `git/tags`, and GraphQL `deleteRef`, `updateRef(s)` or `createRef` | Destructive publication is the user's. |
 | `stow` with a glob of packages | Never run Stow over every directory. |
 | `rm -r` of `/`, `~`, `$HOME`, `${HOME:?}` or the dotfiles checkout | No catastrophic deletion. |
-| A command or Antigravity file call that names a secret file or credential store, except the harmless uses listed below the table: `.env*` in any form (globs such as `.env*`, `.en?` or `*.env` for `find -name` and `grep --include`, braces such as `.en{v,}`, `HEAD:.env`, `@.env`, `< .env`, inside strings or scripts), `~/.claude.json`, `~/.claude/.credentials.json`, `~/.codex/auth.json`, Antigravity `byok-secrets.json` (`~/.config/antigravity/`, `~/.gemini/antigravity/`, `%APPDATA%/antigravity/`), T3 Code secrets and auth session (`~/.t3/userdata/secrets`, `~/.t3/userdata/clerk`), gh `hosts.yml` (including Windows `AppData/Roaming/GitHub CLI/hosts.yml`), `~/.git-credentials`, `~/.ssh` (except `*.pub`), `~/.gnupg`, `~/.aws`; also `op read`, `op inject`, `op item`, `op document`, `op run --no-masking`, `gh auth token`, `git credential fill` | Secrets only through `with-secrets`. |
+| A command or Antigravity file call that names a secret file or credential store, except the harmless uses listed below the table: `.env*` in any form (globs such as `.env*`, `.en?` or `*.env` for `find -name` and `grep --include`, braces such as `.en{v,}`, `HEAD:.env`, `@.env`, `< .env`, inside strings or scripts), `~/.claude.json`, `~/.claude/.credentials.json`, `~/.codex/auth.json`, Antigravity `byok-secrets.json` (`~/.config/antigravity/`, `~/.gemini/antigravity/`, `%APPDATA%/antigravity/`), T3 Code secrets, auth session and service env (`~/.t3/userdata/secrets`, `~/.t3/userdata/clerk`, `~/.t3/service.env`), gh `hosts.yml` (including Windows `AppData/Roaming/GitHub CLI/hosts.yml`), `~/.git-credentials`, `~/.ssh` (except `*.pub`), `~/.gnupg`, `~/.aws`; also `op read`, `op inject`, `op item`, `op document`, `op run --no-masking`, `gh auth token`, `git credential fill` | Secrets only through `with-secrets`. |
 | `Workflow`, `run_workflow` and `swarm` tools, unless the user opted in for this session | Multi-agent workflows and swarms only on request. See [Workflow opt-in](#workflow-opt-in). |
-| Any shell command, `Write`, `Edit`, `MultiEdit`, `apply_patch`, `read_file`, `write_file` or `edit_file` that names `workflow-grants` (reads too: interpreter code cannot be told apart from a write) | Only the user grants the workflow opt-in. |
+| Any shell command, `Read`, `Grep`, `Write`, `Edit`, `MultiEdit`, `apply_patch`, `read_file`, `write_file` or `edit_file` that names `workflow-grants` (reads too: interpreter code cannot be told apart from a write) | Only the user grants the workflow opt-in. |
 | `CronCreate`, `ScheduleWakeup`, `RemoteTrigger`, `SendMessage`, `schedule`, `send_message`, `call_mcp_tool`, any `mcp__*` or `mcp_*` tool and any shell command whose input holds `ultracode` as a word, `/workflow-authoring`, `/run-workflow` or `/swarm`; any shell command that names `CLAUDE_CODE_MESSAGING_*` or `cc-socks-` | A scheduled or sent prompt can come back as a prompt of this session. See [Workflow opt-in](#workflow-opt-in). |
 
 Secrets and publication fail closed. The guard scans the raw command text for
@@ -119,6 +119,19 @@ them, independently of the parser, and every mention must lie inside a part of
 the text that the parser understood as harmless:
 
 - a plain push, as above;
+- a top-level `sudo -S ... -v` (or `--stdin ... --validate`) credential
+  priming redirection with the **literal path** (do not assign it to a shell
+  variable in the same command) of an exact T3 Code `request_secret`
+  (`delivery: "file"`) file (`~/.t3/userdata/secrets/files/<32hex>` or
+  `$T3CODE_HOME/userdata/secrets/files/<32hex>`), with only allowlisted flags
+  (`-S`/`--stdin`, `-v`/`--validate`, `-k`/`--reset-timestamp`, `-B`/`--bell`,
+  `-p`/`--prompt`, `-u`/`--user`), no subcommand, no env overrides on the
+  command, no pipe, and no command substitution, followed by `sudo -n <cmd>`.
+  Direct reads (`Read`, `Grep`, `cat`), writes (`Write`, `Edit`,
+  `apply_patch`), globs, `*.partial`, `*.bin`, `clerk`, `~/.t3/service.env`,
+  and `sudo -S <cmd>` remain blocked. T3 writes those temp files without a
+  trailing newline: local `< /path/to/file` works on EOF, while `ssh -tt` needs
+  `\n`;
 - a file named in `echo`, `printf`, `touch`, `ls`, `stat`, `du`, `test`,
   `chmod` or `mkdir`, `git check-ignore` or `git rm --cached`, and here-doc
   text given to `cat` or `tee` (`cat >> .gitignore <<'EOF'`). This holds only
@@ -592,6 +605,16 @@ Ghostty/Zellij (`ai.kdl`). End-of-turn notifications (`claude-notify`,
   hides the Plan mode toggle because ACP does not emit proposed-plan cards.
   Until upstream `#39324` lands, invoke `disable-model-invocation: true`
   skills via `:skill-name` (inlines `SKILL.md`) or `/skill-name` at index 0.
+- **Remote Git signing and `request_secret`:** each host uses its own
+  dedicated SSH signing key (`~/.ssh/id_ed25519_git_sign_<host>`) configured in
+  unversioned `~/.config/dotfiles/git.local` (`user.signingkey` pointing to the
+  private key and `gpg.ssh.program = ssh-keygen`), registered as a *Signing
+  Key* on GitHub and listed in `home/private_dot_ssh/allowed_signers` so remote
+  commits never hang waiting for a local 1Password GUI popup. For `sudo`
+  passwords or one-off tokens across linked machines, use `request_secret`
+  (`delivery: "file"` with the literal path:
+  `sudo -S -p '' -v < /path/to/file && sudo -n <cmd>`; see
+  [BACKUP-AND-SECRETS.md](BACKUP-AND-SECRETS.md)).
 
 ## Updating without drift
 

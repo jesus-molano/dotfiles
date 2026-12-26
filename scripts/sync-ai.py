@@ -31,7 +31,7 @@ LOCAL_RULES_REL = ".config/dotfiles/ai-rules.local.md"
 ALL_CLIENTS = ("claude", "codex", "antigravity")
 # Anchored regex (a plain `A|B` list is exact names, but `mcp__.*` needs the regex path).
 # The prompt senders and MCP tools are checked only for the workflow opt-in keyword.
-GUARD_MATCHER = ("^(Bash|PowerShell|Monitor|Workflow|Write|Edit|MultiEdit"
+GUARD_MATCHER = ("^(Bash|PowerShell|Monitor|Workflow|Read|Grep|Write|Edit|MultiEdit"
                  "|CronCreate|ScheduleWakeup|RemoteTrigger|SendMessage|mcp__.*)$")
 ANTIGRAVITY_GUARD_MATCHER = ("^(run_command|read_file|view_file|write_file|edit_file"
                              "|write_to_file|replace_file_content|multi_replace_file_content"
@@ -69,7 +69,7 @@ ANTIGRAVITY_DENY_READ_REL = (
     ".ssh", ".gnupg", ".aws", ".git-credentials", ".config/gh/hosts.yml",
     ".claude.json", ".claude/.credentials.json", ".codex/auth.json",
     ".config/antigravity/byok-secrets.json", ".gemini/antigravity/byok-secrets.json",
-    ".t3/userdata/secrets", ".t3/userdata/clerk",
+    ".t3/userdata/secrets", ".t3/userdata/clerk", ".t3/service.env",
 )
 ANTIGRAVITY_DENY_WRITE_REL = (GRANTS,)
 def optional_notifier(program: str, otherwise: str = "") -> str:
@@ -117,7 +117,8 @@ DENY = ["Read(**/.env)", "Read(**/.env.*)",
         "Read(~/.codex/auth.json)", "Read(~/.config/antigravity/byok-secrets.json)",
         "Read(~/.gemini/antigravity/byok-secrets.json)",
         "Read(~/AppData/Roaming/antigravity/byok-secrets.json)",
-        "Read(~/.t3/userdata/secrets/**)", "Read(~/.t3/userdata/clerk/**)",
+        "Read(~/.t3/userdata/secrets/*.bin)", "Read(~/.t3/userdata/clerk/**)",
+        "Read(~/.t3/service.env)", "Edit(~/.t3/service.env)",
         # Workflow opt-in markers (ai-guard.py grant_path): %USERPROFILE%\.local\state on
         # Windows, the default XDG_STATE_HOME on Linux. Claude Code also adds Edit deny
         # paths to the sandbox denyWrite list.
@@ -141,7 +142,7 @@ SANDBOX_DENY_READ = ["~/.env", "~/.env.op", "~/.ssh", "~/.gnupg", "~/.aws", "~/.
                      "~/.config/gh/hosts.yml", "~/.claude.json", "~/.claude/.credentials.json",
                      "~/.codex/auth.json", "~/.config/antigravity/byok-secrets.json",
                      "~/.gemini/antigravity/byok-secrets.json",
-                     "~/.t3/userdata/secrets", "~/.t3/userdata/clerk"]
+                     "~/.t3/userdata/secrets", "~/.t3/userdata/clerk", "~/.t3/service.env"]
 # Narrower than the ~/.ssh deny, so it re-opens only the public signer list that
 # `git log --show-signature` and `git verify-commit` read.
 SANDBOX_ALLOW_READ = ["~/.ssh/allowed_signers"]
