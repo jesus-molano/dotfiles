@@ -696,12 +696,15 @@ frame_rate = 75
             self.assertEqual(desktop["bundles"], ["gaming-core", "backup"])
             self.assertTrue(desktop["gpu_nvidia"])
             self.assertEqual(desktop["ai_clients"], "claude,antigravity")
-            self.assertNotIn(".local/bin/game-run", desktop["excluded_paths"])
-            self.assertNotIn(".config/restic/dotfiles.paths", desktop["excluded_paths"])
-            self.assertNotIn(".config/fish/functions/dgpu.fish", desktop["excluded_paths"])
-            self.assertIn(".local/bin/gaming-launcher", desktop["excluded_paths"])
-            self.assertIn(".local/bin/game-bench-report", desktop["excluded_paths"])
-            self.assertIn(".config/noctalia/zz-productivity-extra.toml", desktop["excluded_paths"])
+            excluded = HOST_MODULE.excluded_managed_paths(
+                HOST_MODULE.load_contract(ROOT), ["gaming-core", "backup"], ["gpu-nvidia"]
+            )
+            self.assertNotIn(".local/bin/game-run", excluded)
+            self.assertNotIn(".config/restic/dotfiles.paths", excluded)
+            self.assertNotIn(".config/fish/functions/dgpu.fish", excluded)
+            self.assertIn(".local/bin/gaming-launcher", excluded)
+            self.assertIn(".local/bin/game-bench-report", excluded)
+            self.assertIn(".config/noctalia/zz-productivity-extra.toml", excluded)
 
             host.write_text(
                 'schema = 1\nbundles = []\n\n[ai]\nclients = ["claude", "antigravity", "codex"]\n',

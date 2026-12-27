@@ -1265,11 +1265,6 @@ def cmd_chezmoi_data(args: argparse.Namespace) -> int:
         "gpu_nvidia": "gpu-nvidia" in plan["capabilities"],
         "ai_clients": ai_clients,
         "package_scopes": plan["package_scopes"],
-        "excluded_paths": (
-            excluded_managed_paths(load_contract(repo), plan["bundles"], plan["capabilities"])
-            if mode == "desktop"
-            else []
-        ),
     }
     print(json.dumps(payload, sort_keys=True))
     return 0

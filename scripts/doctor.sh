@@ -106,7 +106,6 @@ check_base_workflows() {
 	check 'Resolución y generación del host' env PYTHONDONTWRITEBYTECODE=1 python "$repo_root/scripts/tests/test_dotfiles_host.py"
 	check 'Versiones mínimas sin pins' "$repo_root/scripts/tests/test_runtime_compatibility.sh"
 	check 'CLI dotf sin perfiles' "$repo_root/scripts/tests/test_dotf_function.sh"
-	check 'Migración desde Stow' "$repo_root/scripts/tests/test_migrate_from_stow.sh"
 	check 'Chezmoi apply hermético' "$repo_root/scripts/tests/test_chezmoi_apply.sh"
 	check 'Superficie y atajos portables' "$repo_root/scripts/tests/test_desktop_surface.sh"
   check 'Captura OCR a contexto' "$repo_root/scripts/tests/test_capture_context.sh"

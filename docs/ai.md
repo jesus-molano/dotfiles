@@ -35,8 +35,10 @@ Design goals, in order:
 | Settings | `scripts/sync-ai.py` | managed keys in `~/.claude/settings.json` | managed keys in `~/.gemini/antigravity-cli/settings.json` | managed keys in `~/.codex/config.toml` |
 | MCP | `scripts/sync-ai.py` | `~/.claude.json` (`engram`; `openaiDeveloperDocs` only when `codex` is active) | `~/.gemini/config/mcp_config.json` (`engram`) | `config.toml` (`engram`, `openaiDeveloperDocs`) |
 
-Linux links skills to the checkout; Windows copies them. Rules, roles and hooks
-are regular files. Generated files carry a header: edit the source, never the copy.
+Linux links Claude and Antigravity skills to the checkout, while Codex writes
+managed skill directories (carrying generated `agents/openai.yaml`); Windows
+copies all skills. Rules, roles and hooks are regular files. Generated files
+carry a header: edit the source, never the copy.
 
 ## Guardrails (balanced for `full-access`)
 

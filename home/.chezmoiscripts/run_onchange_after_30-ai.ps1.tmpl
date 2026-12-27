@@ -1,4 +1,4 @@
-# ai hash: {{ output "python" (joinPath .chezmoi.workingTree "scripts/chezmoi-hash.py") "ai" "scripts/sync-ai.py" "scripts/ai_sources.py" "scripts/sync-codex-config.py" "--optional-file" (joinPath .chezmoi.destDir ".config/dotfiles/ai-rules.local.md") | trim }}
+# ai hash: {{ output "python" (joinPath .chezmoi.workingTree "scripts/chezmoi-hash.py") "ai" "scripts/sync-ai.py" "scripts/ai_sources.py" "scripts/sync-codex-config.py" "home/dot_config/git/hooks" "--optional-file" (joinPath .chezmoi.destDir ".config/dotfiles/ai-rules.local.md") | trim }}
 # clients: {{ .ai_clients }}
 $ErrorActionPreference = 'Stop'
 if ($env:DOTFILES_SKIP_AI -eq '1') { exit 0 }
