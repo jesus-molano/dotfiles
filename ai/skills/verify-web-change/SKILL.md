@@ -29,10 +29,11 @@ description: Verify a completed Next.js, Nuxt or Vue change with the repository'
    CSS overrides that bypass a suitable supported component, citing its path
    and the compatibility evidence. Native markup is valid when it is the local
    convention or the existing abstraction is incompatible.
-6. When inspecting a rendered page via Playwright or browser tooling, you can
-   inject `scripts/dom-probe.js` (read-only) and call `window.unslopProbe()`
-   in one pass to measure accessible names, target sizes, contrast, clipping,
-   and horizontal overflow. Treat every probe hit as a lead to verify on screen.
+6. When inspecting a rendered page via Playwright or T3 Code's shared
+   `preview_*` browser (when browser work was requested), you can inject
+   `scripts/dom-probe.js` (read-only) and call `window.unslopProbe()` in one
+   pass to measure accessible names, target sizes, contrast, clipping, and
+   horizontal overflow. Treat every probe hit as a lead to verify on screen.
 7. Measure before and after when the change plausibly affects performance.
 
 Report commands and observations actually completed, plus every unverified

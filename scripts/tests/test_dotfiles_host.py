@@ -667,10 +667,12 @@ frame_rate = 75
     def test_serialize_host_accepts_antigravity_provider_and_rejects_unknown(self) -> None:
         text = HOST_MODULE.serialize_host({"schema": 1, "bundles": [], "ai": {"provider": "antigravity"}})
         self.assertIn('[ai]\nprovider = "antigravity"', text)
-        t3_text = HOST_MODULE.serialize_host({"schema": 1, "bundles": [], "ai": {"provider": "t3code"}})
-        self.assertIn('[ai]\nprovider = "t3code"', t3_text)
+        t3_text = HOST_MODULE.serialize_host({"schema": 1, "bundles": [], "ai": {"provider": "t3code", "clients": ["claude", "antigravity"]}})
+        self.assertIn('[ai]\nprovider = "t3code"\nclients = ["claude", "antigravity"]', t3_text)
         with self.assertRaisesRegex(ValueError, "antigravity, claude, codex o t3code"):
             HOST_MODULE.serialize_host({"schema": 1, "bundles": [], "ai": {"provider": "invalid"}})
+        with self.assertRaisesRegex(ValueError, "ai.clients"):
+            HOST_MODULE.serialize_host({"schema": 1, "bundles": [], "ai": {"clients": []}})
 
     def test_chezmoi_data_resolves_modes_bundles_and_env_overrides(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -693,7 +695,21 @@ frame_rate = 75
             self.assertEqual(desktop["mode"], "desktop")
             self.assertEqual(desktop["bundles"], ["gaming-core", "backup"])
             self.assertTrue(desktop["gpu_nvidia"])
-            self.assertEqual(desktop["ai_clients"], "all")
+            self.assertEqual(desktop["ai_clients"], "claude,antigravity")
+
+            host.write_text(
+                'schema = 1\nbundles = []\n\n[ai]\nclients = ["claude", "antigravity", "codex"]\n',
+                encoding="utf-8",
+            )
+            with_codex = json.loads(self.run_tool(
+                "chezmoi-data",
+                env={
+                    "DOTFILES_MODE": "desktop",
+                    "DOTFILES_HOST_CONFIG": str(host),
+                    "DOTFILES_CAPABILITIES_JSON": str(caps),
+                },
+            ).stdout)
+            self.assertEqual(with_codex["ai_clients"], "claude,antigravity,codex")
 
             ai_only = json.loads(self.run_tool(
                 "chezmoi-data",

@@ -20,22 +20,24 @@ Git says otherwise).
 - Add a short **Verification** section listing the real commands run and their
   results (`Tests kept: none` is fine when no permanent test cleared the bar).
 - Do not add `Co-authored-by`, session links, or AI attribution lines.
-- Scan the title, body, and diff for secrets or private details. If the body
-  mentions dotenv files, credential stores, or push commands, write it to a
-  file and pass `--body-file` to `gh pr create` so `ai-guard.py` accepts it.
+- Scan the title, body, and diff for secrets or private details. When using
+  `gh pr create` with a multi-line body, pass `--body-file`.
 
 ## Authorization gate
 
-Unless already explicitly authorized for this exact destination and commit,
-show repository, remote, branch, exact commit OID, and the draft PR title and
-body, and ask for confirmation before pushing or opening the PR. Never
-force-push or push tags.
+Unless already explicitly authorized for this repository, remote and branch,
+show repository, remote, branch, and the draft PR title and body, and ask for
+confirmation **before** calling `pull_request_create` (it pushes the branch
+automatically) or pushing via Git. Never force-push (`--force`/`-f`) or push
+tags; `--force-with-lease` on feature branches requires explicit authorization.
 
 ## After opening
 
 - Open a real PR (not a draft) unless the user asked for a draft.
-- Link the PR in T3 Code via `link_pull_request` (when `pull_request_create`
-  is not used).
+- In T3 Code, prefer `pull_request_create` (which pushes and links in one call);
+  outside T3 Code, use `gh pr create` (with `--body-file` for multi-line bodies)
+  and call `link_pull_request` when running inside T3 without
+  `pull_request_create`.
 - Chain to `babysit-pr` only if the user asked to monitor the PR.
 - Do not post follow-up comments unless needed and authorized, and never add
   AI attribution lines.

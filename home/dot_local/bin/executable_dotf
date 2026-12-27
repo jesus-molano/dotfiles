@@ -118,18 +118,31 @@ cmd_up() {
 	"$DOTFILES_DIR/scripts/doctor.sh" --live-only || true
 }
 
+resolve_ai_clients() {
+	if [[ -n "${DOTFILES_AI_CLIENTS:-}" ]]; then
+		printf '%s\n' "$DOTFILES_AI_CLIENTS"
+		return 0
+	fi
+	if command -v ai-provider >/dev/null 2>&1; then
+		ai-provider clients 2>/dev/null && return 0
+	fi
+	printf '%s\n' claude,antigravity
+}
+
 cmd_ai() {
 	local sub=${1:-}
+	local clients
+	clients="$(resolve_ai_clients)"
 	if [[ -z "$sub" ]] && has_gum; then
 		sub="$(gum choose --header "Capa de IA:" "plan" "sync" "check" "rules")" || return 0
 	fi
 	case "$sub" in
-	plan) python3 "$DOTFILES_DIR/scripts/sync-ai.py" plan ;;
+	plan) python3 "$DOTFILES_DIR/scripts/sync-ai.py" plan --clients "$clients" ;;
 	sync | apply)
 		if [[ -t 0 && -t 1 ]]; then
-			python3 "$DOTFILES_DIR/scripts/sync-ai.py" apply --interactive
+			python3 "$DOTFILES_DIR/scripts/sync-ai.py" apply --clients "$clients" --interactive
 		else
-			python3 "$DOTFILES_DIR/scripts/sync-ai.py" apply --non-interactive
+			python3 "$DOTFILES_DIR/scripts/sync-ai.py" apply --clients "$clients" --non-interactive
 		fi
 		;;
 	check) just --justfile "$JUSTFILE" ai-check ;;
@@ -226,7 +239,7 @@ cmd_tui() {
 		;;
 	"Ver cambios pendientes"*)
 		chezmoi diff || true
-		python3 "$DOTFILES_DIR/scripts/sync-ai.py" plan || true
+		python3 "$DOTFILES_DIR/scripts/sync-ai.py" plan --clients "$(resolve_ai_clients)" || true
 		;;
 	"Estado y salud rápida"*) "$DOTFILES_DIR/scripts/doctor.sh" --live-only ;;
 	"Gestionar IA"*) cmd_ai ;;
@@ -255,7 +268,7 @@ apply | a)
 diff | status)
 	shift
 	chezmoi diff "$@" || true
-	python3 "$DOTFILES_DIR/scripts/sync-ai.py" plan || true
+	python3 "$DOTFILES_DIR/scripts/sync-ai.py" plan --clients "$(resolve_ai_clients)" || true
 	;;
 check | c)
 	shift

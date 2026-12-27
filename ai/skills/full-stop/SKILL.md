@@ -25,9 +25,9 @@ Complete the task end-to-end until the PR is ready for the user to merge.
    (`verification-before-completion`).
 3. **Review:** size the read-only review per `engineering-flow` step 7 (or run
    `council` when requested) and resolve real blockers.
-4. **Authorize and open:** show repository, remote, branch, exact commit OID,
-   and draft PR title/body; once authorized, push that exact OID and open the
-   PR with `file-pr`.
+4. **Authorize and open:** show repository, remote, branch and draft PR
+   title/body; once authorized, open the PR with `file-pr`
+   (`pull_request_create` in T3 Code, which pushes and links in one step).
 5. **Babysit to ready:** monitor CI and review bots with `babysit-pr`
    (`watch_pull_request` in T3 Code). Verify every finding before editing;
    re-authorize before pushing follow-up fixes.

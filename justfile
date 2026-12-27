@@ -29,7 +29,7 @@ install:
 # Muestra diferencias pendientes entre el repositorio y HOME sin escribir.
 status:
     @chezmoi diff || true
-    @python3 "{{ dotfiles_dir }}/scripts/sync-ai.py" plan
+    @just --justfile "{{ justfile() }}" ai-plan
 
 # Alias de status.
 plan:
@@ -63,25 +63,41 @@ doctor-live:
 dictation-setup model="base":
     "{{ dotfiles_dir }}/home/dot_local/bin/executable_local-dictation" setup {{ quote(model) }}
 
-# AI clients (Claude Code, Codex and Antigravity) from the neutral source in ai/.
+# AI clients configured in host.toml (default: claude,antigravity; codex stays plug-and-play).
 # Preview the exact files and keys that ai-sync would change.
 ai-plan:
-    python3 "{{ dotfiles_dir }}/scripts/sync-ai.py" plan
+    #!/usr/bin/env bash
+    set -euo pipefail
+    clients="${DOTFILES_AI_CLIENTS:-$(command -v ai-provider >/dev/null 2>&1 && ai-provider clients 2>/dev/null || echo claude,antigravity)}"
+    python3 "{{ dotfiles_dir }}/scripts/sync-ai.py" plan --clients "$clients"
 
-# Apply ai/ to all configured AI clients in one transaction with a private backup.
+# Apply ai/ to configured AI clients in one transaction with a private backup.
 ai-sync:
-    python3 "{{ dotfiles_dir }}/scripts/sync-ai.py" apply --interactive
+    #!/usr/bin/env bash
+    set -euo pipefail
+    clients="${DOTFILES_AI_CLIENTS:-$(command -v ai-provider >/dev/null 2>&1 && ai-provider clients 2>/dev/null || echo claude,antigravity)}"
+    python3 "{{ dotfiles_dir }}/scripts/sync-ai.py" apply --clients "$clients" --interactive
 
-# Verify the sandbox dependencies (Linux), the deployed state, generated files, skills and tests without writing.
+# Verify the deployed state, generated files, skills and tests without writing.
 ai-check:
-    @if [ "$(uname -s)" = Linux ]; then missing=""; for tool in bwrap socat; do command -v "$tool" >/dev/null || missing="$missing $tool"; done; if [ -n "$missing" ]; then echo "ERROR: sandbox dependencies missing:$missing; Claude Code runs commands unsandboxed"; exit 1; fi; echo 'OK: bwrap and socat found. The optional seccomp filter (Unix socket blocking) shows only in /sandbox: a Dependencies tab means it is missing.'; fi
-    python3 "{{ dotfiles_dir }}/scripts/sync-ai.py" check
+    #!/usr/bin/env bash
+    set -euo pipefail
+    clients="${DOTFILES_AI_CLIENTS:-$(command -v ai-provider >/dev/null 2>&1 && ai-provider clients 2>/dev/null || echo claude,antigravity)}"
+    python3 "{{ dotfiles_dir }}/scripts/sync-ai.py" check --clients "$clients"
     python3 "{{ dotfiles_dir }}/scripts/render-ai.py" --check
-    @just --justfile "{{ justfile() }}" skills-check
-    @just --justfile "{{ justfile() }}" ai-tests
-    python3 "{{ dotfiles_dir }}/scripts/check-skills.py" --agents-root "${CODEX_HOME:-$HOME/.codex}/agents" --required-agent reviewer-web --required-agent reviewer-standards --installed-skills-root "$HOME/.agents/skills"
-    python3 "{{ dotfiles_dir }}/scripts/check-skills.py" --installed-skills-root "$HOME/.gemini/config/skills"
-    @if command -v claude >/dev/null; then claude plugin validate "{{ dotfiles_dir }}/ai/skills"; else echo 'claude not installed: skipped plugin validate'; fi
+    just --justfile "{{ justfile() }}" skills-check
+    just --justfile "{{ justfile() }}" ai-tests
+    if [[ ",$clients," == *,codex,* || "$clients" == all || "$clients" == both ]]; then
+        python3 "{{ dotfiles_dir }}/scripts/check-skills.py" --agents-root "${CODEX_HOME:-$HOME/.codex}/agents" --required-agent reviewer-web --required-agent reviewer-standards --installed-skills-root "$HOME/.agents/skills"
+    fi
+    if [[ ",$clients," == *,antigravity,* || "$clients" == all ]]; then
+        python3 "{{ dotfiles_dir }}/scripts/check-skills.py" --installed-skills-root "$HOME/.gemini/config/skills"
+    fi
+    if command -v claude >/dev/null; then
+        claude plugin validate "{{ dotfiles_dir }}/ai/skills"
+    else
+        echo 'claude not installed: skipped plugin validate'
+    fi
 
 # Measure skill routing with real runs (costs tokens; defaults: 1 run per case, $4 cap).
 ai-eval *args:

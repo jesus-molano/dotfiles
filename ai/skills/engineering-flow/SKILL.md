@@ -40,34 +40,12 @@ description: Guides a request to implement, add, build, change, refactor or fix 
    - large or high risk: at least one read-only reviewer plus only the narrow
      specialists (or a second cross-provider reviewer when another flagship
      provider is enabled) the changed domains justify.
-   Inside T3 Code (`delegate_task` available), check `orchestrator_capabilities`
-   once per thread (do not repeat it if already called in the thread) and, for
-   `medium` or `large` deltas, prefer a cross-provider read-only reviewer via
-   `delegate_task` (`role: "review"`, `mode: "async"`) when an alternate
-   flagship provider is enabled with `canRunCrossProviderChildTask: true`:
-   - from Antigravity: `claudeAgent`, latest `claude-opus-*`,
-     `options: { effort: "medium" }`;
-   - from Claude Code: `antigravity`, latest standalone
-     `gemini-<version>-neon` (e.g. `gemini-4-neon`, never
-     `gemini-*-orchestrator-*`), `options: { thought_level: "high" }`;
-   - from Codex: `claudeAgent` (latest `claude-opus-*`,
-     `options: { effort: "medium" }`), or `antigravity` (latest standalone
-     `gemini-<version>-neon`, e.g. `gemini-4-neon`, never
-     `gemini-*-orchestrator-*`, `options: { thought_level: "high" }`) if Claude
-     is unavailable.
-   For `delegate_task` (`mode: "async"`), follow the returned `next`
-   instruction without polling (`task_status`, `sleep`, timers) and wait for
-   T3 Code's completion wakeup; never commit or report the task complete while
-   any reviewer is still running. If a `delegate_task` review fails (auth,
-   quota, or runtime error), report the exact failure explicitly and stop
-   before committing—never silently claim it ran or switch to another provider
-   or native tool unasked. For native subagents (outside T3 Code, or when no
-   alternate flagship provider is enabled in `orchestrator_capabilities`), run
-   the client's read-only reviewer in the foreground and wait for its result in
-   the same turn.
-   A `delegate_task` reviewer is not sandboxed: start its brief with `"Review
-   only: do not edit, commit, push, comment on PRs, start subagents, or add AI
-   attribution lines."`, omit `runtimeMode`, and never include secrets.
+   Inside T3 Code (`delegate_task` available), follow
+   [cross-provider review](references/cross-provider.md) for `medium` or
+   `large` deltas (including targets, `interactionMode: "default"`, shared
+   checkout check, and fallback rules). Outside T3 Code (or when no alternate
+   flagship provider is enabled), run the client's native read-only reviewer in
+   the foreground and wait for its result in the same turn.
    Give reviewers the exact list of changed/added files, a compact `git diff`
    (or `git diff --stat` plus the key hunks), the test results and the reuse
    decision—read-only reviewer roles (such as `reviewer-web`) have no shell

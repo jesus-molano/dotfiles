@@ -321,11 +321,21 @@ def serialize_host(host: dict[str, Any]) -> str:
     ai = host.get("ai", {})
     if not isinstance(ai, dict):
         raise ValueError("ai debe ser una tabla")
-    reject_unknown(ai, {"provider"}, "ai")
+    reject_unknown(ai, {"provider", "clients"}, "ai")
     if ai.get("provider", "claude") not in {"antigravity", "claude", "codex", "t3code"}:
         raise ValueError("ai.provider debe ser antigravity, claude, codex o t3code")
+    if "clients" in ai:
+        clients = ai["clients"]
+        if (not isinstance(clients, list) or not clients
+                or any(not isinstance(item, str) or item not in {"claude", "antigravity", "codex"} for item in clients)
+                or len(set(clients)) != len(clients)):
+            raise ValueError("ai.clients debe ser una lista no vacía sin duplicados de claude, antigravity, codex")
     if ai:
-        lines.extend(["", "[ai]", "provider = " + toml_value(ai["provider"], "ai.provider")])
+        lines.extend(["", "[ai]"])
+        if "provider" in ai:
+            lines.append("provider = " + toml_value(ai["provider"], "ai.provider"))
+        if "clients" in ai:
+            lines.append("clients = " + toml_value(ai["clients"], "ai.clients"))
 
     hardware = host.get("hardware", {})
     if not isinstance(hardware, dict):
@@ -1211,7 +1221,15 @@ def cmd_chezmoi_data(args: argparse.Namespace) -> int:
         "capabilities": [],
         "package_scopes": [],
     }
-    ai_clients = "all" if mode == "desktop" or sys.platform != "win32" else "claude,antigravity"
+    ai_settings = host.get("ai", {})
+    raw_clients = ai_settings.get("clients") if isinstance(ai_settings, dict) else None
+    if isinstance(raw_clients, list) and raw_clients:
+        if (any(not isinstance(item, str) or item not in {"claude", "antigravity", "codex"} for item in raw_clients)
+                or len(set(raw_clients)) != len(raw_clients)):
+            raise ValueError("ai.clients debe ser una lista no vacía sin duplicados de claude, antigravity, codex")
+        ai_clients = ",".join(raw_clients)
+    else:
+        ai_clients = "claude,antigravity"
     payload = {
         "mode": mode,
         "bundles": plan["bundles"],
