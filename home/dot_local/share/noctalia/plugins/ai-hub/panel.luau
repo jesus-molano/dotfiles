@@ -3,6 +3,14 @@
 
 local stateData = nil
 local panelOpen = false
+local commandSeq = 0
+local pendingToggles = {}
+
+local TOGGLE_HANDLERS = {
+	antigravity = "onToggleAntigravity",
+	claude = "onToggleClaude",
+	codex = "onToggleCodex",
+}
 
 local PROVIDER_META = {
 	antigravity = { glyph = "sparkles", color = "tertiary", label = "Antigravity" },
@@ -10,6 +18,33 @@ local PROVIDER_META = {
 	codex = { glyph = "brand-openai", color = "primary", label = "Codex" },
 	t3code = { glyph = "terminal-2", color = "primary", label = "T3 Code" },
 }
+
+local function findProviderRow(id)
+	if type(stateData) ~= "table" or type(stateData.providers) ~= "table" then
+		return nil
+	end
+	for _, row in ipairs(stateData.providers) do
+		if type(row) == "table" and row.id == id then
+			return row
+		end
+	end
+	return nil
+end
+
+local function requestRefresh(quick, activeOverride)
+	-- Include a monotonic seq so rapid commands within the same second are not deduplicated.
+	commandSeq = commandSeq + 1
+	local payload = {
+		action = "refresh",
+		quick = quick == true,
+		seq = commandSeq,
+		ts = os.time(),
+	}
+	if activeOverride ~= nil then
+		payload.activeOverride = activeOverride
+	end
+	noctalia.state.set("ai_hub.command", payload)
+end
 
 local function render()
 	if not panelOpen then
@@ -83,12 +118,16 @@ local function render()
 	else
 		for _, row in ipairs(providers) do
 			local pid = type(row) == "table" and tostring(row.id or "") or ""
-			if type(row) == "table" and (row.enabled == true or pid == activeId) then
+			if type(row) == "table" and pid ~= "" then
 				local meta = PROVIDER_META[pid] or { glyph = "sparkles", color = "secondary", label = tostring(row.label or pid) }
+				local isEnabled = row.enabled == true
+				local isPending = pendingToggles[pid] == true
 				local statusText = "Disabled in CodexBar"
 				local cardChildren = {}
 
-				if row.enabled == true then
+				if isPending then
+					statusText = "Updating CodexBar…"
+				elseif isEnabled then
 					if row.error ~= nil and tostring(row.error) ~= "" then
 						statusText = tostring(row.error)
 					elseif tonumber(row.remaining) ~= nil then
@@ -103,20 +142,51 @@ local function render()
 					end
 				end
 
-				cardChildren[#cardChildren + 1] = ui.row({ align = "center", justify = "space_between" }, {
-					ui.row({ align = "center", gap = 7 }, {
-						ui.glyph({ name = meta.glyph, size = 14, color = meta.color }),
-						ui.label({ text = meta.label, fontSize = 13, fontWeight = "semibold", color = "on_surface" }),
-					}),
-					ui.label({
-						text = pid == activeId and "ACTIVE" or "",
+				local rightControls = {}
+				if pid == activeId then
+					rightControls[#rightControls + 1] = ui.label({
+						text = "DEFAULT",
 						fontSize = 10,
 						fontWeight = "bold",
 						color = meta.color,
+					})
+				end
+				if TOGGLE_HANDLERS[pid] ~= nil then
+					if isEnabled then
+						rightControls[#rightControls + 1] = ui.button({
+							glyph = "eye-off",
+							variant = "ghost",
+							controlSize = "sm",
+							tooltip = "Disable " .. meta.label .. " in CodexBar",
+							enabled = not isPending,
+							onClick = TOGGLE_HANDLERS[pid],
+						})
+					else
+						rightControls[#rightControls + 1] = ui.button({
+							text = "Enable",
+							variant = "secondary",
+							controlSize = "sm",
+							tooltip = "Enable " .. meta.label .. " in CodexBar",
+							enabled = not isPending,
+							onClick = TOGGLE_HANDLERS[pid],
+						})
+					end
+				end
+
+				cardChildren[#cardChildren + 1] = ui.row({ align = "center", justify = "space_between" }, {
+					ui.row({ align = "center", gap = 7 }, {
+						ui.glyph({ name = meta.glyph, size = 14, color = isEnabled and meta.color or "on_surface_variant" }),
+						ui.label({
+							text = meta.label,
+							fontSize = 13,
+							fontWeight = "semibold",
+							color = isEnabled and "on_surface" or "on_surface_variant",
+						}),
 					}),
+					ui.row({ align = "center", gap = 6 }, rightControls),
 				})
 
-				if tonumber(row.remaining) ~= nil then
+				if isEnabled and tonumber(row.remaining) ~= nil then
 					cardChildren[#cardChildren + 1] = ui.progress({
 						progress = math.max(0, math.min(1, tonumber(row.remaining) / 100)),
 						fill = meta.color,
@@ -129,13 +199,13 @@ local function render()
 				cardChildren[#cardChildren + 1] = ui.label({
 					text = statusText,
 					fontSize = 11,
-					color = (row.error ~= nil and tostring(row.error) ~= "") and "error" or "on_surface_variant",
+					color = (isEnabled and not isPending and row.error ~= nil and tostring(row.error) ~= "") and "error" or "on_surface_variant",
 					maxLines = 2,
 				})
 
 				cards[#cards + 1] = ui.column({
 					key = "ai-card-" .. pid,
-					fill = "surface_variant/0.58",
+					fill = isEnabled and "surface_variant/0.58" or "on_surface/0.05",
 					radius = 12,
 					padding = 10,
 					gap = 6,
@@ -162,7 +232,41 @@ local function switchProvider(id)
 				stateData.active = id
 			end
 			noctalia.state.set("ai_hub.data", stateData)
-			noctalia.state.set("ai_hub.command", { action = "refresh", quick = false, activeOverride = id, ts = os.time() })
+			requestRefresh(false, id)
+			render()
+		end
+	end, 5000)
+end
+
+-- CodexBar CLI has no Linux settings UI, so toggle provider enablement from the card.
+local function toggleProvider(id)
+	if TOGGLE_HANDLERS[id] == nil or pendingToggles[id] then
+		return
+	end
+	local row = findProviderRow(id)
+	local nextEnabled = not (row ~= nil and row.enabled == true)
+	pendingToggles[id] = true
+	render()
+	local cmd = string.format("codexbar config %s --provider %s --json", nextEnabled and "enable" or "disable", id)
+	noctalia.runAsync(cmd, function(result)
+		pendingToggles[id] = nil
+		if result ~= nil and result.exitCode == 0 then
+			-- Re-fetch after the async CLI call in case stateData refreshed in the meantime.
+			local currentRow = findProviderRow(id)
+			if currentRow ~= nil then
+				currentRow.enabled = nextEnabled
+				currentRow.remaining = nil
+				currentRow.window = ""
+				currentRow.reset = ""
+				currentRow.error = ""
+				noctalia.state.set("ai_hub.data", stateData)
+			end
+			requestRefresh(false)
+			render()
+		else
+			local meta = PROVIDER_META[id]
+			local label = meta ~= nil and meta.label or id
+			noctalia.notifyError("AI Hub", "Could not update " .. label .. " in CodexBar.")
 			render()
 		end
 	end, 5000)
@@ -182,7 +286,7 @@ function onOpen(_context)
 		stateData = existing
 	end
 	render()
-	noctalia.state.set("ai_hub.command", { action = "refresh", quick = false, ts = os.time() })
+	requestRefresh(false)
 end
 
 function onClose()
@@ -194,7 +298,7 @@ function onCloseClicked()
 end
 
 function onRefresh()
-	noctalia.state.set("ai_hub.command", { action = "refresh", quick = false, ts = os.time() })
+	requestRefresh(false)
 end
 
 function onSelectAntigravity()
@@ -211,6 +315,18 @@ end
 
 function onSelectT3Code()
 	switchProvider("t3code")
+end
+
+function onToggleAntigravity()
+	toggleProvider("antigravity")
+end
+
+function onToggleClaude()
+	toggleProvider("claude")
+end
+
+function onToggleCodex()
+	toggleProvider("codex")
 end
 
 function onOpenActive()

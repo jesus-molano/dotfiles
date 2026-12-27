@@ -303,8 +303,10 @@ La barra incluye estas herramientas de trabajo:
   mostrar u ocultar `special:ai`, `Alt + N` / `Alt + Shift + N` para cambiar de
   pestaña y `Alt + Z` para logs sin abandonar el workspace principal.
 - **AI Hub** (`noctalia/ai-hub`) muestra la IA predeterminada y su cuota en
-  barra; clic izquierdo abre el selector rápido de proveedor/acciones y clic
-  derecho ejecuta `hypr-ai` (revela/enfoca o alterna `special:ai`).
+  barra; clic izquierdo abre el selector rápido de proveedor/acciones, las
+  tarjetas de cuota de Antigravity, Claude y Codex y el control para activar o
+  desactivar cada uno en CodexBar; clic derecho ejecuta `hypr-ai`
+  (revela/enfoca o alterna `special:ai`).
 
 La base revisada fija Special Workspaces `1.4.0`. `just doctor` detecta un
 cambio de versión antes de aceptarlo como parte de la composición.

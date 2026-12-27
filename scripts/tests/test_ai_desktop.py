@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import tomllib
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -362,6 +363,52 @@ printf '[{"provider":"ok","usage":{"primary":{"usedPercent":10,"windowMinutes":3
         self.assertEqual(data['short'], 'T3')
         self.assertEqual([row['id'] for row in data['providers']], ['antigravity', 'claude', 'codex'])
         self.assertNotIn('--provider t3code', self.log.read_text())
+
+    def test_ai_hub_shows_all_codexbar_providers_and_toggle_controls(self):
+        cfg = self.home / '.config/codexbar/config.json'
+        cfg.parent.mkdir(parents=True)
+        cfg.write_text(json.dumps({
+            'version': 1,
+            'providers': [
+                {'id': 'antigravity', 'enabled': True},
+                {'id': 'claude', 'enabled': True},
+                {'id': 'codex', 'enabled': True},
+            ]
+        }))
+        self.script('codexbar', '''if [[ "$*" == *"--provider antigravity"* ]]; then
+  printf '[{"provider":"antigravity","usage":{"identity":{"accountEmail":"secret@example.com"},"primary":{"usedPercent":15,"windowMinutes":10080}}}]'
+elif [[ "$*" == *"--provider claude"* ]]; then
+  printf '[{"provider":"claude","usage":{"identity":{"accountEmail":"secret@example.com"},"primary":{"usedPercent":2,"windowMinutes":300}}}]'
+elif [[ "$*" == *"--provider codex"* ]]; then
+  printf '[{"provider":"codex","usage":{"identity":{"accountEmail":"secret@example.com"},"primary":{"usedPercent":23,"windowMinutes":43200}}}]'
+fi''')
+        self.provider('set', 't3code')
+        proc = subprocess.run([str(HUB_STATUS)], env=dict(self.env, CODEXBAR_CONFIG=str(cfg),
+                              CODEXBAR_BIN=str(self.bin / 'codexbar')), capture_output=True, text=True, check=True)
+        self.assertNotIn('secret@example.com', proc.stdout)
+        data = json.loads(proc.stdout)
+        self.assertEqual(data['active'], 't3code')
+        by_id = {row['id']: row for row in data['providers']}
+        self.assertEqual(set(by_id), {'antigravity', 'claude', 'codex'})
+        self.assertTrue(all(by_id[pid]['enabled'] for pid in ('antigravity', 'claude', 'codex')))
+        self.assertEqual((by_id['antigravity']['remaining'], by_id['antigravity']['window']), (85, '7d'))
+        self.assertEqual((by_id['claude']['remaining'], by_id['claude']['window']), (98, '5h'))
+        self.assertEqual((by_id['codex']['remaining'], by_id['codex']['window']), (77, '30d'))
+
+        panel_src = (ROOT / 'home/dot_local/share/noctalia/plugins/ai-hub/panel.luau').read_text(encoding='utf-8')
+        self.assertNotIn('row.enabled == true or pid == activeId', panel_src)
+        for marker in (
+            'onToggleAntigravity',
+            'onToggleClaude',
+            'onToggleCodex',
+            'codexbar config %s --provider %s --json',
+        ):
+            self.assertIn(marker, panel_src)
+
+        plugin_manifest = tomllib.loads(
+            (ROOT / 'home/dot_local/share/noctalia/plugins/ai-hub/plugin.toml').read_text(encoding='utf-8')
+        )
+        self.assertGreaterEqual(plugin_manifest['panel'][0]['height'], 500)
 
 
 if __name__ == '__main__':
