@@ -21,8 +21,11 @@ grep -Fq 'check_nvidia_cache' "$doctor"
 grep -Fq 'check_backup_runtime' "$doctor"
 grep -Fq 'check_desktop_runtime' "$doctor"
 grep -Fq 'check_minimum_versions' "$doctor"
+grep -Fq 'check_kanata_runtime' "$doctor"
+grep -Fq 'check_noctalia_wallpaper_runtime' "$doctor"
 grep -Fq 'Bundle gaming-core no seleccionado' "$doctor"
 grep -Fq 'chwd --list-installed' "$doctor"
+if grep -Fq 'test_migrate_retired_desktop_links.sh' "$doctor"; then exit 1; fi
 if grep -Fq 'check_rgb' "$doctor"; then exit 1; fi
 if grep -Fq 'chwd --check' "$doctor"; then exit 1; fi
 

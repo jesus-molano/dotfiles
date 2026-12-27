@@ -96,12 +96,18 @@ case "$1 $2" in
 	fi
 	;;
 'msg wallpaper-set')
-	printf 'wallpaper:%s:visible=%s\n' "$3" "$visible" >>"$TEST_LOG"
-	[[ ${TEST_FAIL:-} != wallpaper ]] || exit 1
-	if [[ ${TEST_ASYNC:-0} == 1 ]]; then
-		printf '%s\n' "$3" >"$TEST_WALLPAPER_FILE.pending"
+	if (($# == 4)); then
+		printf 'wallpaper:%s:%s:visible=%s\n' "$3" "$4" "$visible" >>"$TEST_LOG"
+		[[ ${TEST_FAIL:-} != wallpaper ]] || exit 1
+		printf '%s\n' "$4" >"$TEST_WALLPAPER_FILE"
 	else
-		printf '%s\n' "$3" >"$TEST_WALLPAPER_FILE"
+		printf 'wallpaper:%s:visible=%s\n' "$3" "$visible" >>"$TEST_LOG"
+		[[ ${TEST_FAIL:-} != wallpaper ]] || exit 1
+		if [[ ${TEST_ASYNC:-0} == 1 ]]; then
+			printf '%s\n' "$3" >"$TEST_WALLPAPER_FILE.pending"
+		else
+			printf '%s\n' "$3" >"$TEST_WALLPAPER_FILE"
+		fi
 	fi
 	;;
 'msg templates-apply')
@@ -297,6 +303,84 @@ fi
 rm -f -- "$test_root/state/dotfiles/appearance-switch/rendered"
 run template-ready
 [[ $(<"$test_root/state/dotfiles/appearance-switch/rendered") == atlas ]]
+
+# prepare repara rutas obsoletas de noctalia-themes en settings.toml y en vivo sin pisar fondos personalizados.
+mkdir -p "$test_root/state/noctalia"
+touch "$test_root/custom.png"
+printf '{"dark":{"mPrimary":"#ff5b4d","mSurface":"#14171c"}}\n' \
+	>"$test_root/config/noctalia/generated/active-palette.json"
+cat >"$test_root/state/noctalia/settings.toml" <<EOF
+[wallpaper.default]
+path = "/old/repo/noctalia/.local/share/wallpapers/noctalia-themes/atlas/alternate.jpg"
+
+[wallpaper.last]
+path = "/old/repo/noctalia/.local/share/wallpapers/noctalia-themes/atlas/gone.jpg"
+
+[wallpaper.monitors.M-STALE]
+path = "/old/repo/noctalia/.local/share/wallpapers/noctalia-themes/atlas/alternate.jpg"
+
+[wallpaper.monitors.M-CUSTOM]
+path = "$test_root/custom.png"
+
+[wallpaper.monitors.M-MISSING-CUSTOM]
+path = "/tmp/custom-missing.png"
+
+[wallpaper.monitors.M-TILDE]
+path = "~/wallpapers/atlas/alternate.jpg"
+EOF
+chmod 600 "$test_root/state/noctalia/settings.toml"
+
+dry_repair=$(APPEARANCE_SETTINGS_PATH="$test_root/state/noctalia/settings.toml" \
+	TEST_CURRENT_WALLPAPER="/old/repo/noctalia/.local/share/wallpapers/noctalia-themes/atlas/alternate.jpg" \
+	run --dry-run prepare)
+[[ $dry_repair == *'repair [wallpaper.default]'* ]]
+[[ $dry_repair == *'repair [wallpaper.last]'* ]]
+[[ $dry_repair == *'repair [wallpaper.monitors.M-STALE]'* ]]
+[[ $dry_repair == *"noctalia msg wallpaper-set M-STALE $test_root/wallpapers/atlas/alternate.jpg"* ]]
+if grep -Fq "noctalia msg wallpaper-set $test_root/wallpapers/atlas/alternate.jpg" <<<"$dry_repair"; then
+	printf '%s\n' 'FAIL: --dry-run prepare propuso wallpaper-set global con un monitor personalizado.' >&2
+	exit 1
+fi
+grep -Fq '/old/repo/noctalia/.local/share/wallpapers/noctalia-themes/atlas/alternate.jpg' "$test_root/state/noctalia/settings.toml"
+
+: >"$test_root/log"
+[[ $(APPEARANCE_SETTINGS_PATH="$test_root/state/noctalia/settings.toml" \
+	TEST_CURRENT_WALLPAPER="/old/repo/noctalia/.local/share/wallpapers/noctalia-themes/atlas/alternate.jpg" \
+	run prepare) == atlas ]]
+[[ $(stat -c '%a' "$test_root/state/noctalia/settings.toml") == 600 ]]
+python3 - "$test_root/state/noctalia/settings.toml" "$test_root/wallpapers/atlas/alternate.jpg" "$test_root/custom.png" <<'PY'
+import sys
+import tomllib
+from pathlib import Path
+
+data = tomllib.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+assert data["wallpaper"]["default"]["path"] == sys.argv[2]
+assert data["wallpaper"]["last"]["path"] == sys.argv[2]
+assert data["wallpaper"]["monitors"]["M-STALE"]["path"] == sys.argv[2]
+assert data["wallpaper"]["monitors"]["M-CUSTOM"]["path"] == sys.argv[3]
+assert data["wallpaper"]["monitors"]["M-MISSING-CUSTOM"]["path"] == "/tmp/custom-missing.png"
+assert data["wallpaper"]["monitors"]["M-TILDE"]["path"] == "~/wallpapers/atlas/alternate.jpg"
+PY
+grep -Fxq "wallpaper:M-STALE:$test_root/wallpapers/atlas/alternate.jpg:visible=$test_root/wallpapers/atlas" "$test_root/log"
+if grep -Fxq "wallpaper:$test_root/wallpapers/atlas/alternate.jpg:visible=$test_root/wallpapers/atlas" "$test_root/log"; then
+	printf '%s\n' 'FAIL: prepare llamó wallpaper-set global con monitores personalizados.' >&2
+	exit 1
+fi
+
+# Sin settings.toml, un fondo activo obsoleto de noctalia-themes sí se repara globalmente.
+rm -f -- "$test_root/state/noctalia/settings.toml"
+: >"$test_root/log"
+[[ $(APPEARANCE_SETTINGS_PATH="$test_root/state/noctalia/settings.toml" \
+	TEST_CURRENT_WALLPAPER="/old/repo/noctalia/.local/share/wallpapers/noctalia-themes/atlas/alternate.jpg" \
+	run prepare) == atlas ]]
+grep -Fxq "wallpaper:$test_root/wallpapers/atlas/alternate.jpg:visible=$test_root/wallpapers/atlas" "$test_root/log"
+
+# Un settings.toml inválido emite aviso pero no aborta prepare.
+printf '%s\n' '[wallpaper.default' >"$test_root/state/noctalia/settings.toml"
+[[ $(APPEARANCE_SETTINGS_PATH="$test_root/state/noctalia/settings.toml" \
+	run prepare 2>"$test_root/bad-toml.err") == atlas ]]
+grep -Fq 'aviso' "$test_root/bad-toml.err"
+rm -f -- "$test_root/state/noctalia/settings.toml" "$test_root/custom.png" "$test_root/bad-toml.err"
 
 if run apply '../dracula' >/dev/null 2>&1; then
 	printf '%s\n' 'FAIL: aceptó un ID con ruta.' >&2

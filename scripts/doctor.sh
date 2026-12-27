@@ -128,7 +128,6 @@ check_base_workflows() {
   check 'Puertos de desarrollo' "$repo_root/scripts/tests/test_dev_ports.sh"
   check 'Contexto de crashes' "$repo_root/scripts/tests/test_crash_context.sh"
   check 'Anchos de ventana' "$repo_root/scripts/tests/test_window_width.sh"
-  check 'Migración de enlaces retirados' "$repo_root/scripts/tests/test_migrate_retired_desktop_links.sh"
   check 'Direct scanout reversible' "$repo_root/scripts/tests/test_direct_scanout_toggle.sh"
   check 'Kanata' kanata --check -c "$repo_root/home/dot_config/kanata/config.kbd"
 }
@@ -280,8 +279,13 @@ check_backup_runtime() {
     [[ -f "$HOME/.local/share/systemd/credentials/restic-password.cred" ]] && ok 'Credencial Restic cifrada presente (sin leer)' || fail 'Timers Restic activos sin credencial cifrada'
     ok 'Timers Restic activos'
   else
-    [[ -f "$HOME/.local/share/systemd/credentials/restic-password.cred" ]] && ok 'Credencial Restic cifrada presente (sin leer)' || info 'Credencial Restic aún no creada'
-    info 'Timers Restic no activados'
+    if [[ -f "$HOME/.local/share/systemd/credentials/restic-password.cred" ]]; then
+      ok 'Credencial Restic cifrada presente (sin leer)'
+      warn 'Timers Restic no activados pese a existir credencial (just apply-user-timers)'
+    else
+      info 'Credencial Restic aún no creada'
+      info 'Timers Restic no activados'
+    fi
   fi
 }
 check_desktop_runtime() {
@@ -308,6 +312,91 @@ check_desktop_runtime() {
       info 'Noctalia AI Hub 1.0.0 pendiente de despliegue (just apply desde main)'
     fi
   else warn 'No se pudo consultar plugins Noctalia activos'; fi
+}
+check_kanata_runtime() {
+  if ! command -v systemctl >/dev/null 2>&1 || ! systemctl --user show-environment >/dev/null 2>&1; then
+    info 'systemd de usuario no accesible para comprobar Kanata'
+    return
+  fi
+  local enabled_state active_state
+  enabled_state="$(systemctl --user is-enabled kanata.service 2>/dev/null || true)"
+  active_state="$(systemctl --user is-active kanata.service 2>/dev/null || true)"
+  if [[ "$enabled_state" == enabled && "$active_state" == active ]]; then
+    ok 'Kanata habilitado y activo'
+    if systemctl --user is-active --quiet kanata-device-watcher.service 2>/dev/null; then
+      ok 'Watcher de dispositivos de Kanata activo'
+    else
+      warn 'kanata-device-watcher.service no está activo'
+    fi
+  elif [[ "$enabled_state" == enabled ]]; then
+    fail 'kanata.service habilitado pero inactivo'
+  else
+    fail "kanata.service no está habilitado ($enabled_state / $active_state; ejecuta systemctl --user enable --now kanata.service)"
+  fi
+}
+check_noctalia_wallpaper_runtime() {
+  local settings_file="${XDG_STATE_HOME:-$HOME/.local/state}/noctalia/settings.toml"
+  local missing wl_disp active_wall
+  if [[ -f "$settings_file" ]]; then
+    if missing="$(python3 - "$settings_file" <<'PY'
+import sys
+import tomllib
+from pathlib import Path
+
+settings_path = Path(sys.argv[1])
+data = tomllib.loads(settings_path.read_text(encoding="utf-8"))
+wallpaper = data.get("wallpaper")
+missing = []
+
+def check_entry(label: str, node: object) -> None:
+    if isinstance(node, dict):
+        raw = node.get("path")
+        if isinstance(raw, str) and raw and not raw.startswith("color:"):
+            if not Path(raw).expanduser().is_file():
+                missing.append(f"{label}: {raw}")
+
+if isinstance(wallpaper, dict):
+    for key in ("default", "last"):
+        check_entry(f"wallpaper.{key}", wallpaper.get(key))
+    monitors = wallpaper.get("monitors")
+    if isinstance(monitors, dict):
+        for name, entry in sorted(monitors.items()):
+            check_entry(f"wallpaper.monitors.{name}", entry)
+
+for item in missing:
+    print(item)
+PY
+    )"; then
+      if [[ -n "$missing" ]]; then
+        printf '%s\n' "$missing" >&2
+        fail 'Hay rutas de fondo inexistentes en Noctalia (ejecuta appearance-switch prepare)'
+      else
+        ok 'Fondos configurados en Noctalia presentes'
+      fi
+    else
+      fail 'No se pudo validar wallpaper en settings.toml de Noctalia'
+    fi
+  fi
+
+  wl_disp="${WAYLAND_DISPLAY:-}"
+  if [[ -z "$wl_disp" ]] && command -v systemctl >/dev/null 2>&1; then
+    wl_disp="$(systemctl --user show-environment 2>/dev/null | sed -n 's/^WAYLAND_DISPLAY=//p' || true)"
+  fi
+  if command -v noctalia >/dev/null 2>&1 && [[ -n "$wl_disp" ]]; then
+    active_wall="$(WAYLAND_DISPLAY="$wl_disp" noctalia msg wallpaper-get 2>/dev/null || true)"
+    if [[ -n "$active_wall" ]]; then
+      if [[ "$active_wall" == color:* ]]; then
+        ok 'Fondo activo de Noctalia (color sólido)'
+      elif [[ -f "$active_wall" ]]; then
+        ok 'Fondo activo de Noctalia accesible'
+      else
+        printf 'Fondo activo inexistente: %s\n' "$active_wall" >&2
+        fail 'Noctalia apunta a un fondo activo inexistente (ejecuta appearance-switch prepare)'
+      fi
+    else
+      info 'No se pudo consultar el fondo activo de Noctalia'
+    fi
+  fi
 }
 check_audio_runtime() {
   if jq -e '.audio.auto_route == true' >/dev/null 2>&1 <<<"$plan_json"; then
@@ -370,6 +459,8 @@ if [[ "$mode" != config ]]; then
   else info 'Hyprland no está disponible en esta sesión'
   fi
   check_backup
+  check_kanata_runtime
+  check_noctalia_wallpaper_runtime
   check_desktop_runtime
   check_audio_runtime
   check_backup_runtime
