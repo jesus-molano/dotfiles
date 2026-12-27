@@ -357,6 +357,9 @@ chezmoi_env=(
 	DOTFILES_SKIP_PACKAGES="$SKIP_PACKAGES"
 	DOTFILES_SKIP_AI="$SKIP_AI"
 )
+if [[ "$TARGET_HOME" != "$orig_home" ]]; then
+	chezmoi_env+=(DOTFILES_SKIP_RELOAD=1)
+fi
 env "${chezmoi_env[@]}" chezmoi init --source "$REPO_ROOT" --apply
 
 restored_wants=0

@@ -187,4 +187,85 @@ fi
 # 6. Full hermetic lint (including Hyprland/Noctalia/Kanata validators when installed)
 DOTFILES_CAPABILITIES_JSON="$work/base/caps.json" "$repo_root/scripts/chezmoi-lint.sh"
 
-printf '%s\n' 'PASS: Chezmoi apply hermético (base, bundles, remove, ai-only, staged perms, lint)'
+# 7. run_after_40-reload.sh bootstraps disabled kanata.service once when uinput is accessible
+reload_dir="$work/reload_kanata"
+reload_home="$reload_dir/home"
+reload_bin="$reload_dir/bin"
+reload_log="$reload_dir/systemctl.log"
+reload_script="$reload_dir/40-reload.sh"
+uinput_ok="$reload_dir/uinput"
+mkdir -p "$reload_home/.config/systemd/user" "$reload_home/.config/kanata" "$reload_bin"
+: >"$reload_home/.config/systemd/user/kanata.service"
+: >"$reload_home/.config/kanata/config.kbd"
+: >"$uinput_ok"
+
+chezmoi execute-template \
+	--source "$repo_root" \
+	--init \
+	--override-data '{"mode":"desktop","bundles":[],"gpu_nvidia":false,"ai_clients":"all"}' \
+	<"$repo_root/home/.chezmoiscripts/run_after_40-reload.sh.tmpl" >"$reload_script"
+chmod +x "$reload_script"
+
+cat >"$reload_bin/kanata" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+cat >"$reload_bin/systemctl" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$FAKE_SYSTEMCTL_LOG"
+case "$*" in
+	"--user show-environment" | "--user daemon-reload")
+		exit 0
+		;;
+	"--user enable --now kanata.service")
+		exit "${FAKE_ENABLE_RC:-0}"
+		;;
+	"--user is-enabled kanata.service")
+		printf '%s\n' "$FAKE_KANATA_STATE"
+		[[ "$FAKE_KANATA_STATE" == enabled ]]
+		exit
+		;;
+esac
+exit 0
+EOF
+chmod +x "$reload_bin/kanata" "$reload_bin/systemctl"
+
+run_reload_case() {
+	local case_name=$1 state=$2 uinput_path=$3 state_dir=$4 enable_rc=${5:-0}
+	local stderr_file="$reload_dir/stderr-$case_name.log"
+	: >"$reload_log"
+	env \
+		PATH="$reload_bin:$PATH" \
+		HOME="$reload_home" \
+		XDG_STATE_HOME="$state_dir" \
+		DOTFILES_SKIP_RELOAD=0 \
+		DOTFILES_KANATA_UINPUT="$uinput_path" \
+		FAKE_SYSTEMCTL_LOG="$reload_log" \
+		FAKE_KANATA_STATE="$state" \
+		FAKE_ENABLE_RC="$enable_rc" \
+		HYPRLAND_INSTANCE_SIGNATURE="" \
+		bash "$reload_script" >/dev/null 2>"$stderr_file"
+}
+
+run_reload_case bootstrap_disabled disabled "$uinput_ok" "$reload_dir/state-bootstrap"
+[[ "$(grep -cxF -- '--user enable --now kanata.service' "$reload_log")" -eq 1 ]]
+[[ -f "$reload_dir/state-bootstrap/dotfiles/kanata-service-bootstrapped" ]]
+
+run_reload_case opt_out_after_bootstrap disabled "$uinput_ok" "$reload_dir/state-bootstrap"
+if grep -qxF -- '--user enable --now kanata.service' "$reload_log"; then exit 1; fi
+
+run_reload_case already_enabled enabled "$uinput_ok" "$reload_dir/state-enabled"
+if grep -qxF -- '--user enable --now kanata.service' "$reload_log"; then exit 1; fi
+[[ -f "$reload_dir/state-enabled/dotfiles/kanata-service-bootstrapped" ]]
+
+run_reload_case missing_uinput disabled "$reload_dir/missing-uinput" "$reload_dir/state-missing-uinput"
+if grep -qxF -- '--user enable --now kanata.service' "$reload_log"; then exit 1; fi
+grep -Fq 'kanata.service está deshabilitado' "$reload_dir/stderr-missing_uinput.log"
+[[ ! -e "$reload_dir/state-missing-uinput/dotfiles/kanata-service-bootstrapped" ]]
+
+run_reload_case enable_fails disabled "$uinput_ok" "$reload_dir/state-enable-fails" 1
+[[ "$(grep -cxF -- '--user enable --now kanata.service' "$reload_log")" -eq 1 ]]
+grep -Fq 'No se pudo habilitar kanata.service' "$reload_dir/stderr-enable_fails.log"
+[[ ! -e "$reload_dir/state-enable-fails/dotfiles/kanata-service-bootstrapped" ]]
+
+printf '%s\n' 'PASS: Chezmoi apply hermético (base, bundles, remove, ai-only, staged perms, lint, reload-kanata)'

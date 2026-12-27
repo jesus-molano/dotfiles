@@ -18,6 +18,31 @@ if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/d
 			systemctl --user stop audio-route-manager.service >/dev/null 2>&1 || true
 		fi
 	fi
+	# Bootstrap kanata.service once when it is disabled (e.g. lost during a
+	# pre-PR#78 Stow migration) and uinput is already accessible. Once recorded
+	# as bootstrapped, a later deliberate `systemctl --user disable` is kept.
+	kanata_marker="$state_dir/kanata-service-bootstrapped"
+	if command -v kanata >/dev/null 2>&1 \
+		&& [[ -f "$HOME/.config/systemd/user/kanata.service" ]] \
+		&& [[ -f "$HOME/.config/kanata/config.kbd" ]]; then
+		kanata_state="$(systemctl --user is-enabled kanata.service 2>/dev/null || true)"
+		if [[ "$kanata_state" == enabled ]]; then
+			mkdir -p -- "$state_dir"
+			: >"$kanata_marker"
+		elif [[ "$kanata_state" == disabled && ! -e "$kanata_marker" ]]; then
+			uinput_dev="${DOTFILES_KANATA_UINPUT:-/dev/uinput}"
+			if [[ -r "$uinput_dev" && -w "$uinput_dev" ]]; then
+				if systemctl --user enable --now kanata.service; then
+					mkdir -p -- "$state_dir"
+					: >"$kanata_marker"
+				else
+					printf '[AVISO] No se pudo habilitar kanata.service.\n' >&2
+				fi
+			else
+				printf '[AVISO] kanata.service está deshabilitado y falta acceso a %s; aplica udev y vuelve a iniciar sesión (docs/SYSTEM-ETC.md).\n' "$uinput_dev" >&2
+			fi
+		fi
+	fi
 fi
 
 if command -v thunderbird >/dev/null 2>&1 && [[ -x "$HOME/.local/bin/setup-thunderbird-project-atlas-theme" ]]; then
