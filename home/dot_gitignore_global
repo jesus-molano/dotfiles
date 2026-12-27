@@ -42,3 +42,5 @@ pnpm-debug.log*
 
 **/.claude/.cc-writes/
 **/.claude/COMMIT_DRAFT
+
+**/.claude/settings.local.json
