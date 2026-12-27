@@ -10,27 +10,27 @@ cat >"$test_root/release/CodexBarCLI" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ ${1:-} == --version ]]; then
-	printf '%s\n' 'CodexBar 0.87.0'
+	printf '%s\n' 'CodexBar 0.88.3'
 else
 	printf '%s\n' '[{"provider":"antigravity","error":null,"usage":{"secondary":{}}}]'
 fi
 EOF
 chmod +x "$test_root/release/CodexBarCLI"
 ln -s CodexBarCLI "$test_root/release/codexbar"
-printf '%s\n' '0.87.0' >"$test_root/release/VERSION"
+printf '%s\n' '0.88.3' >"$test_root/release/VERSION"
 printf '%s\n' 'fixture' >"$test_root/release/CodexBar_CodexBarCore.bundle/Info.plist"
-tar -czf "$test_root/CodexBarCLI-v0.87.0-linux-x86_64.tar.gz" -C "$test_root/release" .
+tar -czf "$test_root/CodexBarCLI-v0.88.3-linux-x86_64.tar.gz" -C "$test_root/release" .
 (
 	cd "$test_root"
-	sha256sum CodexBarCLI-v0.87.0-linux-x86_64.tar.gz \
-		>CodexBarCLI-v0.87.0-linux-x86_64.tar.gz.sha256
+	sha256sum CodexBarCLI-v0.88.3-linux-x86_64.tar.gz \
+		>CodexBarCLI-v0.88.3-linux-x86_64.tar.gz.sha256
 )
 
 cat >"$test_root/bin/curl" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ $* == *'/releases/latest' ]]; then
-	printf '%s\n' '{"tag_name":"v0.87.0"}'
+	printf '%s\n' '{"tag_name":"v0.88.3"}'
 	exit 0
 fi
 destination=''
@@ -58,7 +58,7 @@ cat >"$test_root/bin/shelly" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 printf '%s\n' "$*" >"$TEST_ROOT/shelly.call"
-: >codexbar-cli-0.87.0-1-x86_64.pkg.tar.zst
+: >codexbar-cli-0.88.3-1-x86_64.pkg.tar.zst
 EOF
 chmod +x "$test_root/bin/"*
 
@@ -77,15 +77,15 @@ grep -Fxq "depends=('curl' 'gcc-libs' 'glibc' 'sqlite')" \
 
 env "${common_env[@]}" "$repo_root/scripts/codexbar-official" check >"$test_root/check.out"
 grep -Fxq 'Instalado: 0.85.0-1' "$test_root/check.out"
-grep -Fxq 'Receta:    0.87.0' "$test_root/check.out"
-grep -Fxq 'Upstream:  0.87.0' "$test_root/check.out"
+grep -Fxq 'Receta:    0.88.3' "$test_root/check.out"
+grep -Fxq 'Upstream:  0.88.3' "$test_root/check.out"
 grep -Fxq 'Estado: hay una actualización disponible.' "$test_root/check.out"
 
 env "${common_env[@]}" "$repo_root/scripts/codexbar-official" test >"$test_root/test.out"
-grep -Fxq 'PASS: CodexBar 0.87.0 verificó el checksum y devolvió uso válido.' "$test_root/test.out"
+grep -Fxq 'PASS: CodexBar 0.88.3 verificó el checksum y devolvió uso válido.' "$test_root/test.out"
 
 env "${common_env[@]}" "$repo_root/scripts/codexbar-official" build >"$test_root/build.out"
 grep -Fxq 'build PKGBUILD --reviewed --check' "$test_root/shelly.call"
-[[ -f $test_root/output/codexbar-cli-0.87.0-1-x86_64.pkg.tar.zst ]]
+[[ -f $test_root/output/codexbar-cli-0.88.3-1-x86_64.pkg.tar.zst ]]
 
 printf '%s\n' 'PASS: comprobación, prueba y construcción oficial de CodexBar'
