@@ -23,6 +23,7 @@ readonly active_palette_path=${APPEARANCE_ACTIVE_PALETTE:-"$config_home/noctalia
 readonly brave_policy_dir=${BRAVE_POLICY_DIR:-"$state_dir/brave-policies/managed"}
 readonly brave_policy_file="$brave_policy_dir/project-atlas-theme.json"
 readonly visible_link=${APPEARANCE_VISIBLE_LINK:-"$state_dir/visible"}
+readonly settings_path=${APPEARANCE_SETTINGS_PATH:-"$state_home/noctalia/settings.toml"}
 # Use the deployed XDG wallpaper root (managed by Chezmoi) so scripts do not
 # depend on symlinks back into the source checkout.
 readonly wallpaper_root=${APPEARANCE_WALLPAPER_ROOT:-"$data_home/wallpapers/noctalia-themes"}
@@ -289,6 +290,214 @@ prepare_visible() {
 	replace_visible_link "$resolved_theme_dir"
 }
 
+repair_stale_wallpapers() {
+	local fallback=$1 active_wallpaper='' actions='' line action rest conn target
+	if command -v noctalia >/dev/null 2>&1; then
+		active_wallpaper=$(noctalia msg wallpaper-get 2>/dev/null || true)
+	fi
+	if [[ ! -f $settings_path && -z $active_wallpaper ]]; then
+		return 0
+	fi
+	if ! actions=$(python3 - "$dry_run" "$settings_path" "$wallpaper_root" "$fallback" "$active_wallpaper" <<'PY'
+import json
+import os
+import re
+import sys
+import tempfile
+import tomllib
+from pathlib import Path
+
+dry_run = sys.argv[1] == "1"
+settings_path = Path(sys.argv[2])
+wallpaper_root = Path(sys.argv[3])
+wallpaper_root_real = wallpaper_root.resolve()
+fallback = sys.argv[4]
+active_wallpaper = sys.argv[5]
+marker = "/noctalia-themes/"
+
+header_re = re.compile(r"^\s*(?:\[\[([^\]]+)\]\]|\[([^\]]+)\])\s*(?:#.*)?$")
+kv_prefix_re = re.compile(r"^(\s*path\s*=\s*)(.*)$")
+eol_re = re.compile(r"(\r?\n)$")
+
+def section_parts(name: str) -> list[str]:
+    return [part.strip().strip('"').strip("'") for part in name.split(".")]
+
+def is_wallpaper_section(name: str) -> bool:
+    parts = section_parts(name)
+    return bool(parts) and parts[0] == "wallpaper"
+
+def split_toml_value_and_comment(rhs: str) -> tuple[str, str]:
+    in_single = False
+    in_double = False
+    escape = False
+    for idx, ch in enumerate(rhs):
+        if escape:
+            escape = False
+            continue
+        if in_double:
+            if ch == "\\":
+                escape = True
+            elif ch == '"':
+                in_double = False
+        elif in_single:
+            if ch == "'":
+                in_single = False
+        else:
+            if ch == '"':
+                in_double = True
+            elif ch == "'":
+                in_single = True
+            elif ch == "#":
+                value = rhs[:idx].rstrip()
+                return value, rhs[len(value):]
+    value = rhs.rstrip()
+    return value, rhs[len(value):]
+
+def repair_path(raw_path: str) -> str | None:
+    if not raw_path:
+        return None
+    expanded = os.path.expanduser(raw_path)
+    if Path(expanded).is_file() or marker not in raw_path:
+        return None
+    normalized = os.path.normpath(expanded)
+    if marker not in normalized:
+        return None
+    rel = normalized.rsplit(marker, 1)[1]
+    if rel and not rel.startswith("/"):
+        parts = rel.split("/")
+        if all(part not in ("", ".", "..") for part in parts):
+            candidate = wallpaper_root / Path(*parts)
+            try:
+                candidate.parent.resolve().relative_to(wallpaper_root_real)
+            except ValueError:
+                candidate = None
+            if candidate is not None and candidate.is_file():
+                return str(candidate)
+    return fallback
+
+default_repaired: str | None = None
+repaired_monitors: list[tuple[str, str]] = []
+has_monitors = False
+has_untouched_monitor = False
+
+if settings_path.is_file():
+    original = settings_path.read_text(encoding="utf-8")
+    # Fail fast on corrupt TOML before proposing partial edits or IPC calls.
+    tomllib.loads(original)
+    out_lines: list[str] = []
+    changes: list[tuple[str, str, str]] = []
+    current_section = ""
+
+    for line in original.splitlines(keepends=True):
+        eol_match = eol_re.search(line)
+        eol = eol_match.group(1) if eol_match else ""
+        body = line[: len(line) - len(eol)] if eol else line
+
+        hm = header_re.match(body)
+        if hm:
+            current_section = (hm.group(1) or hm.group(2)).strip()
+            out_lines.append(line)
+            continue
+
+        if is_wallpaper_section(current_section):
+            km = kv_prefix_re.match(body)
+            if km:
+                raw_value, trailing = split_toml_value_and_comment(km.group(2))
+                try:
+                    parsed = tomllib.loads(f"v = {raw_value}")["v"]
+                except tomllib.TOMLDecodeError:
+                    parsed = None
+                if isinstance(parsed, str):
+                    parts = section_parts(current_section)
+                    target = repair_path(parsed)
+                    if len(parts) == 3 and parts[1] == "monitors":
+                        has_monitors = True
+                        if target and target != parsed:
+                            repaired_monitors.append((parts[2], target))
+                        else:
+                            has_untouched_monitor = True
+                    if target and target != parsed:
+                        if parts == ["wallpaper", "default"]:
+                            default_repaired = target
+                        changes.append((current_section, parsed, target))
+                        out_lines.append(f"{km.group(1)}{json.dumps(target, ensure_ascii=False)}{trailing}{eol}")
+                        continue
+        out_lines.append(line)
+
+    if changes:
+        if dry_run:
+            for section, old_path, new_path in changes:
+                print(f"preview\trepair [{section}] {old_path} -> {new_path}")
+        else:
+            candidate_text = "".join(out_lines)
+            tomllib.loads(candidate_text)
+            # Atomic rewrite matching bar-style-switch::sanitize_settings so file mode is preserved.
+            fd, tmp_name = tempfile.mkstemp(prefix=".settings.", dir=str(settings_path.parent))
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                    handle.write(candidate_text)
+                os.chmod(tmp_name, settings_path.stat().st_mode & 0o777)
+                os.replace(tmp_name, settings_path)
+            except Exception:
+                try:
+                    os.unlink(tmp_name)
+                except OSError:
+                    pass
+                raise
+
+if active_wallpaper:
+    if has_monitors:
+        if not has_untouched_monitor and (default_repaired or repaired_monitors):
+            global_target = default_repaired or repair_path(active_wallpaper) or repaired_monitors[0][1]
+            print(f"ipc-all\t{global_target}")
+            for conn, target in repaired_monitors:
+                if target != global_target:
+                    print(f"ipc-monitor\t{conn}\t{target}")
+        else:
+            # Preserve per-monitor custom/valid wallpapers by updating only stale connectors.
+            for conn, target in repaired_monitors:
+                print(f"ipc-monitor\t{conn}\t{target}")
+    else:
+        live_target = repair_path(active_wallpaper)
+        if live_target:
+            print(f"ipc-all\t{live_target}")
+PY
+	); then
+		printf '%s\n' 'appearance-switch: aviso: no se pudieron reparar fondos obsoletos' >&2
+		return 0
+	fi
+
+	[[ -n $actions ]] || return 0
+	while IFS= read -r line; do
+		[[ -n $line ]] || continue
+		action=${line%%$'\t'*}
+		rest=${line#*$'\t'}
+		case "$action" in
+		preview)
+			printf '%s\n' "$rest"
+			;;
+		ipc-all)
+			if ((dry_run)); then
+				printf 'noctalia msg wallpaper-set %q\n' "$rest"
+			else
+				noctalia msg wallpaper-set "$rest" >/dev/null ||
+					printf 'appearance-switch: no se pudo reparar el fondo activo en Noctalia: %s\n' "$rest" >&2
+			fi
+			;;
+		ipc-monitor)
+			conn=${rest%%$'\t'*}
+			target=${rest#*$'\t'}
+			if ((dry_run)); then
+				printf 'noctalia msg wallpaper-set %q %q\n' "$conn" "$target"
+			else
+				noctalia msg wallpaper-set "$conn" "$target" >/dev/null ||
+					printf 'appearance-switch: no se pudo reparar el fondo de %s en Noctalia: %s\n' "$conn" "$target" >&2
+			fi
+			;;
+		esac
+	done <<<"$actions"
+}
+
 require_noctalia() {
 	command -v noctalia >/dev/null 2>&1 || fail 'noctalia no está disponible.' 127
 }
@@ -519,10 +728,14 @@ prepare)
 	if ((dry_run)); then
 		active=$(current_id)
 		prepare_visible "$active"
+		select_remembered_wallpaper "$active"
+		repair_stale_wallpapers "$resolved_wallpaper"
 	else
 		acquire_lock
 		active=$(current_id)
 		prepare_visible "$active"
+		select_remembered_wallpaper "$active"
+		repair_stale_wallpapers "$resolved_wallpaper"
 		if bar_style_bin=$(resolve_bar_style_bin); then
 			"$bar_style_bin" sync-hypr >/dev/null 2>&1 || true
 		fi
