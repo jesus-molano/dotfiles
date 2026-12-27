@@ -108,6 +108,40 @@ run_chezmoi_case ai_only ai-only '' '{"schema":1,"gpu_vendors":[],"monitors":[],
 [[ ! -e "$work/ai_only/home/.config/hypr/hyprland.lua" ]]
 [[ ! -e "$work/ai_only/home/.local/bin/dotf" ]]
 
+# 4b. Old-style chezmoi.toml without excluded_paths still excludes and cleans deselected bundles on `chezmoi apply`
+old_cfg="$work/old_apply"
+mkdir -p "$old_cfg/home/.local/bin" "$old_cfg/config/chezmoi" "$old_cfg/state/chezmoi" "$old_cfg/cache" "$old_cfg/data" "$old_cfg/runtime"
+chmod 700 "$old_cfg/runtime"
+cat >"$old_cfg/config/chezmoi/chezmoi.toml" <<EOF
+sourceDir = "$repo_root"
+
+[data]
+  mode = "desktop"
+  bundles = []
+  gpu_nvidia = false
+  ai_clients = "claude,antigravity"
+EOF
+: >"$old_cfg/home/.local/bin/game-run"
+env \
+	HOME="$old_cfg/home" \
+	XDG_CONFIG_HOME="$old_cfg/config" \
+	XDG_STATE_HOME="$old_cfg/state" \
+	XDG_CACHE_HOME="$old_cfg/cache" \
+	XDG_DATA_HOME="$old_cfg/data" \
+	XDG_RUNTIME_DIR="$old_cfg/runtime" \
+	DOTFILES_SKIP_PACKAGES=1 \
+	DOTFILES_SKIP_AI=1 \
+	DOTFILES_SKIP_RELOAD=1 \
+	chezmoi apply \
+		--source "$repo_root" \
+		--config "$old_cfg/config/chezmoi/chezmoi.toml" \
+		--persistent-state "$old_cfg/state/chezmoi/chezmoistate.boltdb" \
+		--destination "$old_cfg/home" \
+		--no-tty --force
+[[ ! -e "$old_cfg/home/.local/bin/game-run" ]]
+[[ ! -e "$old_cfg/home/.config/systemd/user/restic-backup.timer" ]]
+[[ ! -e "$old_cfg/home/.config/fish/functions/dgpu.fish" ]]
+
 # 5. Repeated chezmoi apply keeps shared .config/noctalia and .config/restic at 0755 without conflicts
 perm_case="$work/perm_idempotent"
 mkdir -p \

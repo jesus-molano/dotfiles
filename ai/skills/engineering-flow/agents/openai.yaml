@@ -1,6 +1,0 @@
-interface:
-  display_name: "Engineering Flow"
-  short_description: "Implement and verify software changes"
-  default_prompt: "Use $engineering-flow to implement this change."
-policy:
-  allow_implicit_invocation: true

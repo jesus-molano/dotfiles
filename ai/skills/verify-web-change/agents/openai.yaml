@@ -1,6 +1,0 @@
-interface:
-  display_name: "Verify Web Change"
-  short_description: "Validate Next and Nuxt changes with evidence"
-  default_prompt: "Use $verify-web-change to validate this web change with the repository's real commands."
-policy:
-  allow_implicit_invocation: false

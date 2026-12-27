@@ -11,15 +11,45 @@ modules = [
 
 [bundles.gaming-core]
 modules = ["gaming-core"]
+managed_paths = [
+  ".config/hypr/config/gaming.lua",
+  ".config/MangoHud/MangoHud.conf",
+  ".local/bin/game-run",
+  ".local/bin/hypr-gaming",
+]
 
 [bundles.gaming-launchers]
 modules = ["gaming-launchers"]
+managed_paths = [
+  ".config/noctalia/gaming.toml",
+  ".local/bin/gaming-launcher",
+]
 
 [bundles.gaming-tools]
 modules = ["gaming-tools"]
+managed_paths = [
+  ".local/bin/game-bench-report",
+]
 
 [bundles.backup]
 modules = ["backup"]
+managed_paths = [
+  ".config/restic/dotfiles.excludes",
+  ".config/restic/dotfiles.paths",
+  ".config/systemd/user/restic-backup.service",
+  ".config/systemd/user/restic-backup.timer",
+  ".config/systemd/user/restic-maintenance.service",
+  ".config/systemd/user/restic-maintenance.timer",
+  ".local/lib/dotfiles/restic-env.sh",
+  ".local/bin/desktop-backup",
+  ".local/bin/desktop-backup-credential-init",
+  ".local/bin/desktop-backup-init",
+  ".local/bin/desktop-backup-maintenance",
+  ".local/bin/dotfiles-backup",
+  ".local/bin/dotfiles-backup-credential-init",
+  ".local/bin/dotfiles-backup-init",
+  ".local/bin/dotfiles-backup-maintenance",
+]
 
 [bundles.local-ai]
 modules = []
@@ -27,11 +57,18 @@ requires = []
 
 [bundles.productivity-extra]
 modules = ["productivity-extra"]
+managed_paths = [
+  ".config/noctalia/zz-productivity-extra.toml",
+]
 
 [capabilities.gpu-nvidia]
 detector_key = "gpu_vendors"
 detector_value = "nvidia"
 modules = ["gpu-nvidia"]
+managed_paths = [
+  ".config/environment.d/90-nvidia-game-cache.conf",
+  ".config/fish/functions/dgpu.fish",
+]
 
 # Mínimos con los que se valida esta generación de configuración. No son pins:
 # Pacman/Shelly pueden instalar cualquier versión igual o posterior.

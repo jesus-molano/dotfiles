@@ -1,6 +1,0 @@
-interface:
-  display_name: "Research Primary Sources"
-  short_description: "Research with current primary evidence"
-  default_prompt: "Use $research-primary-sources to answer this with primary sources."
-policy:
-  allow_implicit_invocation: true

@@ -17,7 +17,6 @@ from ai_sources import EXPLICIT_SKILLS, IMPLICIT_SKILLS, USER_SKILLS, roles as r
 
 FRONTMATTER = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n", re.DOTALL)
 MARKDOWN_LINK = re.compile(r"!?\[[^]]*]\(([^)\s]+)(?:\s+[^)]*)?\)")
-YAML_KEY = re.compile(r"^( {2})([a-z_]+):\s*(.*)$")
 SKILL_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 # Claude Code frontmatter accepted in shared skills (verified: the Codex parser
 # ignores unknown keys). Invocation fields must match the routing inventory.
@@ -260,69 +259,6 @@ def check_installed_skill_names(roots: list[Path]) -> list[str]:
     return failures
 
 
-def check_openai_yaml(path: Path) -> bool | None:
-    if not path.exists():
-        return None
-    section: str | None = None
-    fields: dict[str, set[str]] = {"interface": set(), "policy": set()}
-    seen_sections: set[str] = set()
-    implicit: bool | None = None
-    allowed = {
-        "interface": {
-            "display_name",
-            "short_description",
-            "default_prompt",
-            "brand_color",
-        },
-        "policy": {"allow_implicit_invocation"},
-    }
-    for raw in path.read_text(encoding="utf-8").splitlines():
-        if not raw.strip() or raw.lstrip().startswith("#"):
-            continue
-        if raw.startswith("\t"):
-            raise ValueError("openai.yaml no permite tabuladores")
-        if not raw.startswith(" "):
-            if raw not in {"interface:", "policy:"}:
-                raise ValueError(f"sección YAML no permitida: {raw}")
-            section = raw[:-1]
-            if section in seen_sections:
-                raise ValueError(f"sección YAML duplicada: {section}")
-            seen_sections.add(section)
-            continue
-        match = YAML_KEY.match(raw)
-        if not match or section is None:
-            raise ValueError("estructura YAML no admitida")
-        key, value = match.group(2), match.group(3).strip()
-        if key not in allowed[section] or key in fields[section] or not value:
-            raise ValueError(f"campo YAML no válido: {key}")
-        if section == "policy" and (
-            key != "allow_implicit_invocation" or value not in {"true", "false"}
-        ):
-            raise ValueError("policy.allow_implicit_invocation debe ser true o false")
-        if section == "interface":
-            try:
-                scalar = json.loads(value)
-            except json.JSONDecodeError as error:
-                raise ValueError(
-                    f"{key} debe ser una cadena YAML entre comillas: {error.msg}"
-                ) from error
-            if not isinstance(scalar, str) or not scalar.strip():
-                raise ValueError(f"{key} debe ser texto no vacío")
-            if key == "brand_color" and not re.fullmatch(r"#[0-9A-Fa-f]{6}", scalar):
-                raise ValueError("brand_color debe usar #RRGGBB")
-        else:
-            implicit = value == "true"
-        fields[section].add(key)
-    if (
-        not {"display_name", "short_description", "default_prompt"}
-        <= fields["interface"]
-    ):
-        raise ValueError(
-            "openai.yaml requiere interface.display_name, short_description y default_prompt"
-        )
-    return implicit
-
-
 def check_agent(path: Path) -> str:
     document = tomllib.loads(path.read_text(encoding="utf-8"))
     for key in ("name", "description", "developer_instructions"):
@@ -389,20 +325,11 @@ def main() -> int:
             # model-visible skills (implicit and named) spend startup budget.
             if skill.name not in USER_SKILLS:
                 description_words += len(frontmatter["description"].split())
-            implicit = check_openai_yaml(skill / "agents/openai.yaml")
             if skill.name not in ROUTED_SKILLS:
                 raise ValueError("la skill no figura en el inventario de routing")
-            if implicit is None:
-                raise ValueError("la skill requiere agents/openai.yaml con routing")
-            if skill.name in EXPLICIT_SKILLS and implicit is not False:
-                raise ValueError("la skill requiere invocación explícita")
             if (skill.name in USER_SKILLS) != ("disable-model-invocation" in frontmatter):
                 raise ValueError(
                     "disable-model-invocation: true debe marcar exactamente las skills de usuario"
-                )
-            if skill.name in IMPLICIT_SKILLS and implicit is not True:
-                raise ValueError(
-                    "la disciplina de referencia debe permitir invocación implícita"
                 )
             for markdown in skill.rglob("*.md"):
                 check_links(skill, markdown)

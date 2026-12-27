@@ -1,6 +1,0 @@
-interface:
-  display_name: "Review Web PR"
-  short_description: "Review web PRs by risk and coverage"
-  default_prompt: "Use $review-web-pr to review this branch against its base and rank real risks."
-policy:
-  allow_implicit_invocation: true

@@ -35,10 +35,6 @@ status:
 plan:
     @just --justfile "{{ justfile() }}" status
 
-# Previsualiza la migración única desde GNU Stow hacia Chezmoi.
-migrate-from-stow:
-    "{{ dotfiles_dir }}/scripts/migrate-from-stow.sh" --check
-
 # Auditoría rápida del sistema vivo ya desplegado.
 doctor:
     "{{ dotfiles_dir }}/scripts/doctor.sh" --live-only

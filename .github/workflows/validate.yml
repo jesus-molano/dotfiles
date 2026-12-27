@@ -44,6 +44,37 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./scripts/ai-setup.ps1 -Mode check -TargetHome $target
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Windows global pre-push hook enforcement and custom hooksPath preservation
+        shell: pwsh
+        run: |
+          $target = Join-Path $env:RUNNER_TEMP 'AI User With Spaces'
+          $env:HOME = $target
+          $env:USERPROFILE = $target
+          $env:GIT_CONFIG_NOSYSTEM = '1'
+          $hooksPath = (git config --global core.hooksPath)
+          if ($hooksPath -ne '~/.config/git/hooks') { throw "Expected ~/.config/git/hooks, got: $hooksPath" }
+          $remote = Join-Path $env:RUNNER_TEMP 'win-remote.git'
+          $work = Join-Path $env:RUNNER_TEMP 'win-repo'
+          git init --bare -q -b main $remote
+          git init -q -b main $work
+          git -C $work config user.name 'CI User'
+          git -C $work config user.email 'ci@example.com'
+          git -C $work remote add origin $remote
+          'init' | Set-Content (Join-Path $work 'README.md')
+          git -C $work add README.md
+          git -C $work commit -q --no-gpg-sign -m 'chore: init'
+          git -C $work push origin main *> $null
+          if ($LASTEXITCODE -eq 0) { throw 'Expected Windows pre-push hook to block direct push to main' }
+          git -C $work checkout -q -b feat/win-check
+          git -C $work push -q origin feat/win-check
+          if ($LASTEXITCODE -ne 0) { throw 'Expected feature branch push to succeed on Windows' }
+          $customTarget = Join-Path $env:RUNNER_TEMP 'Custom Hooks User'
+          New-Item -ItemType Directory -Path $customTarget -Force | Out-Null
+          "[core]`n`thooksPath = C:/custom/hooks`n" | Set-Content (Join-Path $customTarget '.gitconfig') -NoNewline
+          ./scripts/ai-setup.ps1 -Mode apply -TargetHome $customTarget -NonInteractive
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $kept = (git config --file (Join-Path $customTarget '.gitconfig') core.hooksPath)
+          if ($kept -ne 'C:/custom/hooks') { throw "Expected custom hooksPath preserved, got: $kept" }
       - name: Install Chezmoi on Windows
         shell: pwsh
         run: |

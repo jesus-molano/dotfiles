@@ -85,7 +85,8 @@ class AISyncTest(unittest.TestCase):
             self.assertFalse(matcher.search(tool), f"anchored matcher must skip {tool}")
         self.assertIn("Read(~/.t3/userdata/providers/**/antigravity-oauth-token)", settings["permissions"]["deny"])
         self.assertIn("mcp__t3-code__pull_request_merge", settings["permissions"]["deny"])
-        self.assertIn("Workflow", settings["permissions"]["ask"])
+        for rule in ("Workflow", "Bash(git reset --hard)", "Bash(git reset --hard *)", "Bash(git clean *)"):
+            self.assertIn(rule, settings["permissions"]["ask"])
         deny = settings["permissions"]["deny"]
         # A gitignore negation carves out only the path rules listed before it.
         self.assertLess(deny.index("Read(**/.env.*)"), deny.index("Read(!.env.example)"))
@@ -220,118 +221,22 @@ class AISyncTest(unittest.TestCase):
         self.assertFalse((self.home / ".claude/CLAUDE.md").exists())
         self.assertFalse(obj.state_path.exists())
 
-    def test_codex_model_and_unrelated_tables_preserved_atlas_removed(self):
+    def test_codex_model_and_unrelated_tables_preserved(self):
         path = self.home / ".codex/config.toml"
         path.parent.mkdir()
         path.write_text('model = "chosen"\nmodel_reasoning_effort = "xhigh"\n'
-                        '[mcp_servers.component-atlas]\ncommand = "old"\n'
                         '[hooks]\ncustom = true\n', encoding="utf-8")
         self.build().apply()
         data = sync.tomllib.loads(path.read_text())
         self.assertEqual(data["model"], "chosen")
         self.assertEqual(data["model_reasoning_effort"], "xhigh")
+        self.assertEqual(data["sandbox_mode"], "danger-full-access")
         self.assertTrue(data["hooks"]["custom"])
-        self.assertNotIn("component-atlas", data["mcp_servers"])
         self.assertEqual(data["mcp_servers"]["openaiDeveloperDocs"]["url"], "https://developers.openai.com/mcp")
 
     def test_mcp_collision_fails_closed(self):
         self.json_write(".claude.json", {"mcpServers": {"openaiDeveloperDocs": {"url": "https://company"}}})
         with self.assertRaisesRegex(ValueError, "Different local connection"):
-            self.build()
-
-    def test_retired_linear_servers_are_removed_while_foreign_kept(self):
-        self.json_write(".claude.json", {
-            "mcpServers": {
-                "linear": {"type": "http", "url": "https://mcp.linear.app/mcp/readonly"},
-                "custom-linear": {"type": "http", "url": "https://company.example/linear"},
-            }
-        })
-        path = self.home / ".codex/config.toml"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(
-            '[mcp_servers.linear]\nurl = "https://mcp.linear.app/mcp/readonly"\n\n'
-            '[mcp_servers.linear-write]\nurl = "https://mcp.linear.app/mcp"\nenabled = false\n\n'
-            '[mcp_servers.custom]\nurl = "https://custom.example/mcp"\n',
-            encoding="utf-8",
-        )
-        self.build().apply()
-        claude_mcp = sync.read_json(self.home / ".claude.json")["mcpServers"]
-        self.assertNotIn("linear", claude_mcp)
-        self.assertIn("custom-linear", claude_mcp)
-        self.assertIn("openaiDeveloperDocs", claude_mcp)
-        codex_mcp = sync.tomllib.loads(path.read_text(encoding="utf-8"))["mcp_servers"]
-        self.assertNotIn("linear", codex_mcp)
-        self.assertNotIn("linear-write", codex_mcp)
-        self.assertIn("custom", codex_mcp)
-        self.assertIn("openaiDeveloperDocs", codex_mcp)
-
-    def test_retired_codex_linear_edges_and_owned_upgrade(self):
-        # Quoted TOML header is retired; linear-write without enabled=false is foreign and kept.
-        path = self.home / ".codex/config.toml"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(
-            '[mcp_servers."linear"]\nurl = "https://mcp.linear.app/mcp/readonly"\n\n'
-            '[mcp_servers.linear-write]\nurl = "https://mcp.linear.app/mcp"\n',
-            encoding="utf-8",
-        )
-        self.build("windows", "codex").apply()
-        codex_mcp = sync.tomllib.loads(path.read_text(encoding="utf-8"))["mcp_servers"]
-        self.assertNotIn("linear", codex_mcp)
-        self.assertEqual(codex_mcp["linear-write"], {"url": "https://mcp.linear.app/mcp"})
-
-        with tempfile.TemporaryDirectory(prefix="ai sync owned linear ") as extra:
-            home2 = Path(extra) / "home"
-            obj = sync.Sync(home2, "windows", "all")
-            obj.plan()
-            obj.apply()
-            # Simulate prior ledger ownership of linear/linear-write across clients, with modified configs.
-            state_path = home2 / ".local/state/dotfiles/ai/managed.json"
-            state = sync.read_json(state_path)
-            codex_rel = str(Path(".codex/config.toml"))
-            state[codex_rel]["keys"].append({"path": ["mcp_servers", "linear", "url"], "value": "https://mcp.linear.app/mcp/readonly"})
-            state[codex_rel]["keys"].append({"path": ["mcp_servers", "linear-write", "url"], "value": "https://mcp.linear.app/mcp"})
-            state[codex_rel]["keys"].append({"path": ["mcp_servers", "linear-write", "enabled"], "value": False})
-            state[".claude.json"]["keys"].append({"path": ["mcpServers", "linear", "url"], "value": "https://mcp.linear.app/mcp/readonly"})
-            ag_rel = str(Path(".gemini/config/mcp_config.json"))
-            state[ag_rel]["keys"].append({"path": ["mcpServers", "linear", "url"], "value": "https://mcp.linear.app/mcp/readonly"})
-            state_path.write_text(sync.json_text(state), encoding="utf-8")
-
-            # Modified Codex linear conflicts; omitting enabled=false on owned linear-write also conflicts.
-            cfg = home2 / ".codex/config.toml"
-            cfg_base = cfg.read_text(encoding="utf-8")
-            cfg.write_text(cfg_base + '\n[mcp_servers.linear]\nurl = "https://custom.linear/mcp"\n', encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "Conflict: managed key modified"):
-                sync.Sync(home2, "windows", "codex").plan()
-            cfg.write_text(cfg_base + '\n[mcp_servers.linear-write]\nurl = "https://mcp.linear.app/mcp"\n', encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "Conflict: managed key modified"):
-                sync.Sync(home2, "windows", "codex").plan()
-
-            # Claude and Antigravity owned linear with extra keys fail closed.
-            claude_json = home2 / ".claude.json"
-            claude_doc = sync.read_json(claude_json)
-            claude_doc["mcpServers"]["linear"] = {"type": "http", "url": "https://mcp.linear.app/mcp/readonly", "headers": {"X-Test": "1"}}
-            claude_json.write_text(sync.json_text(claude_doc), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "Conflict: managed key modified"):
-                sync.Sync(home2, "windows", "claude").plan()
-            ag_json = home2 / ".gemini/config/mcp_config.json"
-            ag_doc = sync.read_json(ag_json)
-            ag_doc["mcpServers"]["linear"] = {"url": "https://mcp.linear.app/mcp/readonly", "headers": {"X-Test": "1"}}
-            ag_json.write_text(sync.json_text(ag_doc), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "Conflict: managed key modified"):
-                sync.Sync(home2, "windows", "antigravity").plan()
-
-            # Inline TOML form with our retired URL fails closed instead of silently claiming ownership.
-            cfg.write_text('[mcp_servers]\nlinear = { url = "https://mcp.linear.app/mcp/readonly" }\n', encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "Complex linear MCP format"):
-                sync.Sync(home2, "windows", "codex").plan()
-
-    def test_atlas_reintroduction_is_conflict(self):
-        self.build().apply()
-        path = self.home / ".claude.json"
-        document = sync.read_json(path)
-        document["mcpServers"]["component-atlas"] = {"command": "changed"}
-        self.json_write(".claude.json", document)
-        with self.assertRaisesRegex(ValueError, "managed key modified"):
             self.build()
 
     def test_scalar_codex_connection_is_controlled_error(self):
@@ -438,46 +343,160 @@ class AISyncTest(unittest.TestCase):
         self.assertEqual(lock.read_text(), "owner")
 
     @unittest.skipIf(os.name == "nt", "Linux symlink deployment only")
-    def test_linux_links_hooks_and_legacy_migration(self):
-        path = self.home / ".agents/skills/clarify-change"
-        path.parent.mkdir(parents=True)
-        path.symlink_to(sync.ROOT / "codex/.agents/skills/clarify-change")
-        atlas = path.parent / "frontend-task"
-        atlas.symlink_to(self.home / "dev/project-atlas/skills/frontend-task")
+    def test_linux_links_hooks_and_generated_codex_skills(self):
         self.json_write(".claude/settings.json", {"hooks": {"Stop": [{"hooks": [{"command": "company"}]}]}})
         self.build("linux").apply()
-        self.assertEqual(path.resolve(), sync.ROOT / "ai/skills/clarify-change")
-        self.assertFalse(atlas.is_symlink())
+        self.assertTrue((self.home / ".claude/skills/clarify-change").is_symlink())
+        self.assertEqual((self.home / ".claude/skills/clarify-change").resolve(), sync.ROOT / "ai/skills/clarify-change")
+        codex_skill = self.home / ".agents/skills/clarify-change"
+        self.assertTrue(codex_skill.is_dir() and not codex_skill.is_symlink())
+        self.assertIn("allow_implicit_invocation: true", (codex_skill / "agents/openai.yaml").read_text(encoding="utf-8"))
+        explicit_skill = self.home / ".agents/skills/full-stop"
+        self.assertIn("allow_implicit_invocation: false", (explicit_skill / "agents/openai.yaml").read_text(encoding="utf-8"))
         self.assertFalse((self.home / ".codex/agents/reviewer-web.toml").is_symlink())
+        self.assertFalse((self.home / ".gitconfig").exists())
+        self.assertFalse((self.home / ".config/git/hooks").exists())
         settings = sync.read_json(self.home / ".claude/settings.json")
         self.assertEqual(len(settings["hooks"]["Stop"]), 3)  # company, project gate, notify
         self.assertEqual(self.build("linux").operations, [])
         self.assertTrue((self.home / ".codex/AGENTS.md").is_file())
         self.assertFalse((self.home / ".codex/AGENTS.md").is_symlink())
-        self.assertFalse((self.home / ".local/state/dotfiles/codex-agents/managed.json").exists())
 
-    @unittest.skipIf(os.name == "nt", "Linux symlink deployment only")
-    def test_previously_managed_sandbox_keys_are_retired_cleanly(self):
-        self.json_write(".claude/settings.json", {
-            "sandbox": {"enabled": False, "autoAllowBashIfSandboxed": False, "network": {"allowedDomains": ["github.com"]}},
-        })
+    def test_windows_deploys_git_hooks_and_preserves_custom_hookspath(self):
+        backup = self.build("windows", "claude").apply()
+        hook = self.home / ".config/git/hooks/pre-push"
+        self.assertTrue(hook.is_file())
+        self.assertNotIn(b"\r\n", hook.read_bytes())
+        gitconfig = self.home / ".gitconfig"
+        self.assertIn("hooksPath = ~/.config/git/hooks", gitconfig.read_text(encoding="utf-8"))
+        self.assertEqual(self.build("windows", "claude").operations, [])
+        # Unrelated .gitconfig edits remain untouched and idempotent.
+        gitconfig.write_text(gitconfig.read_text(encoding="utf-8") + "\n[user]\n\tname = Test\n", encoding="utf-8")
+        self.assertEqual(self.build("windows", "claude").operations, [])
+        # Exact rollback works on an unmodified apply.
+        with tempfile.TemporaryDirectory(prefix="ai sync git rollback ") as tmp_rb:
+            home_rb = Path(tmp_rb) / "home"
+            rb = sync.Sync(home_rb, "windows", "claude")
+            rb.plan()
+            rb_backup = rb.apply()
+            self.assertTrue((home_rb / ".gitconfig").is_file())
+            sync.Sync(home_rb, "windows", "claude").rollback(rb_backup)
+            self.assertFalse((home_rb / ".gitconfig").exists())
+            self.assertFalse((home_rb / ".config/git/hooks/pre-push").exists())
+        # Pre-existing custom core.hooksPath is preserved in ~/.gitconfig, XDG config, [include], and inline [core].
+        for label, files in (
+            ("gitconfig", {".gitconfig": "[core]\n\thooksPath = C:/custom/hooks\n"}),
+            ("xdg", {".config/git/config": "[core]\n\thooksPath = C:/corp\n"}),
+            ("xdg_plus_gitconfig", {
+                ".gitconfig": "[user]\n\tname = Test\n",
+                ".config/git/config": "[core]\n\thooksPath = C:/corp\n",
+            }),
+            ("include", {
+                ".gitconfig": "[include]\n\tpath = extra.gitconfig\n",
+                "extra.gitconfig": "[core]\n\thooksPath = C:/included/hooks\n",
+            }),
+            ("inline", {".gitconfig": "[core] hooksPath = C:/inline/hooks\n"}),
+        ):
+            with tempfile.TemporaryDirectory(prefix=f"ai sync custom {label} ") as tmp_custom:
+                home_custom = Path(tmp_custom) / "home"
+                for rel, content in files.items():
+                    target = home_custom / rel
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(content, encoding="utf-8")
+                obj = sync.Sync(home_custom, "windows", "claude")
+                obj.plan()
+                obj.apply()
+                for rel, content in files.items():
+                    self.assertEqual((home_custom / rel).read_text(encoding="utf-8"), content, label)
+                self.assertTrue(any("core.hooksPath" in item for item in obj.skipped), label)
+
+    @unittest.skipIf(os.name == "nt", "Linux symlink upgrade contract")
+    def test_linux_upgrades_ledger_owned_codex_skill_links_and_rolls_back(self):
+        skills_dir = self.home / ".agents/skills"
+        skills_dir.mkdir(parents=True)
+        state = {}
+        for source in sorted((sync.ROOT / "ai/skills").iterdir()):
+            if not source.is_dir():
+                continue
+            link = skills_dir / source.name
+            link.symlink_to(source, target_is_directory=True)
+            state[str(link.relative_to(self.home))] = {"value": sync.snapshot(link)}
         state_path = self.home / ".local/state/dotfiles/ai/managed.json"
-        state_path.parent.mkdir(parents=True, exist_ok=True)
-        state_path.write_text(json.dumps({
-            ".claude/settings.json": {
-                "keys": [
-                    {"path": ["sandbox", "enabled"], "value": False},
-                    {"path": ["sandbox", "autoAllowBashIfSandboxed"], "value": False},
-                ],
-                "entries": [],
-            }
-        }), encoding="utf-8")
-        self.build("linux", "claude").apply()
-        sandbox = sync.read_json(self.home / ".claude/settings.json").get("sandbox", {})
-        self.assertNotIn("enabled", sandbox)
-        self.assertNotIn("autoAllowBashIfSandboxed", sandbox)
-        self.assertEqual(sandbox.get("network"), {"allowedDomains": ["github.com"]})
-        self.assertEqual(self.build("linux", "claude").operations, [])
+        state_path.parent.mkdir(parents=True)
+        state_path.write_text(sync.json_text(state), encoding="utf-8")
+        upgrade = self.build("linux", "all")
+        backup = upgrade.apply()
+        self.assertIsNotNone(backup)
+        sample = skills_dir / "babysit-pr"
+        self.assertTrue(sample.is_dir() and not sample.is_symlink())
+        self.assertTrue((sample / "agents/openai.yaml").is_file())
+        self.assertEqual(self.build("linux", "all").operations, [])
+        # A foreign file added inside an upgraded skill dir blocks rollback safely.
+        foreign = sample / "local-note.txt"
+        foreign.write_text("keep me\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "Rollback blocked by a later change"):
+            sync.Sync(self.home, "linux", "all").rollback(backup)
+        foreign.unlink()
+        sync.Sync(self.home, "linux", "all").rollback(backup)
+        self.assertTrue(sample.is_symlink())
+        self.assertEqual(sample.resolve(), (sync.ROOT / "ai/skills/babysit-pr").resolve())
+
+    @unittest.skipIf(os.name == "nt", "Linux symlink upgrade contract")
+    def test_interrupted_link_to_dir_apply_and_rollback_recover_cleanly(self):
+        for status in ("prepared", "rolling-back"):
+            with tempfile.TemporaryDirectory(prefix=f"ai sync recover {status} ") as tmp_rec:
+                home_rec = Path(tmp_rec) / "home"
+                skills_dir = home_rec / ".agents/skills"
+                skills_dir.mkdir(parents=True)
+                state = {}
+                for source in sorted((sync.ROOT / "ai/skills").iterdir()):
+                    if not source.is_dir():
+                        continue
+                    link = skills_dir / source.name
+                    link.symlink_to(source, target_is_directory=True)
+                    state[str(link.relative_to(home_rec))] = {"value": sync.snapshot(link)}
+                state_path = home_rec / ".local/state/dotfiles/ai/managed.json"
+                state_path.parent.mkdir(parents=True)
+                state_path.write_text(sync.json_text(state), encoding="utf-8")
+                obj = sync.Sync(home_rec, "linux", "codex")
+                ops = obj.plan()
+                # Execute only the first converted skill directory to leave remaining skills as symlinks.
+                first_link_op = next(op for op in ops if op["before"]["kind"] == "link" and op["after"] == {"kind": "dir", "entries": {}})
+                first_prefix = first_link_op["path"] + "/"
+                for op in ops:
+                    if op["path"] == first_link_op["path"] or op["path"].startswith(first_prefix):
+                        sync.restore(Path(op["path"]), op["after"])
+                backup = home_rec / ".local/state/dotfiles/ai/backups/interrupted"
+                backup.mkdir(parents=True)
+                journal = {"home": str(home_rec), "status": status, "operations": ops}
+                (backup / "transaction.json").write_text(sync.json_text(journal), encoding="utf-8")
+                sync.Sync(home_rec, "linux", "codex").rollback(backup)
+                for source in sorted((sync.ROOT / "ai/skills").iterdir()):
+                    if not source.is_dir():
+                        continue
+                    link = skills_dir / source.name
+                    self.assertTrue(link.is_symlink(), f"{status}: {link}")
+                    self.assertEqual(link.resolve(), source.resolve(), f"{status}: {link}")
+
+    def test_adopt_accepts_generated_codex_openai_yaml(self):
+        revision = "ffd31373936d8ef55ba5f95db5ca9bd12ed326ab"
+        if subprocess.run(["git", "-C", str(sync.ROOT), "cat-file", "-e", revision],
+                          capture_output=True).returncode:
+            if os.environ.get("GITHUB_ACTIONS") == "true":
+                self.fail(f"CI checkout lacks {revision}: set fetch-depth: 0")
+            self.skipTest("history not available in this checkout")
+        self.build("windows", "codex").apply()
+        (self.home / ".local/state/dotfiles/ai/managed.json").unlink()
+        old_skill = subprocess.run(
+            ["git", "-C", str(sync.ROOT), "show", f"{revision}:ai/skills/engineering-flow/SKILL.md"],
+            capture_output=True, check=True,
+        ).stdout
+        (self.home / ".agents/skills/engineering-flow/SKILL.md").write_bytes(old_skill)
+        adopted = sync.Sync(self.home, "windows", "codex", adopt=True)
+        adopted.plan()
+        self.assertIn(str(self.home / ".agents/skills/engineering-flow"), adopted.adopted)
+        adopted.apply()
+        self.assertEqual(self.build("windows", "codex").operations, [])
 
     def test_openai_docs_mcp_is_deployed_only_when_codex_is_active(self):
         self.build("windows", "claude").apply()
@@ -543,54 +562,13 @@ class AISyncTest(unittest.TestCase):
         self.json_write(".claude/settings.json", settings)
         self.assertEqual(self.build().operations, [])
 
-    def test_deployed_codex_model_pins_are_removed_without_a_conflict(self):
-        self.build().apply()
-        config = self.home / ".codex/config.toml"
-        text = config.read_text(encoding="utf-8")
-        config.write_text('model = "gpt-6-sol"\n' + text.replace(
-            "[agents]\n", '[agents]\ndefault_subagent_model = "gpt-6-sol"\n'), encoding="utf-8")
-        # Ledgers written before the pins were retired own the subagent model.
-        state_path = self.home / ".local/state/dotfiles/ai/managed.json"
-        state = sync.read_json(state_path)
-        state[str(Path(".codex/config.toml"))]["keys"].append(
-            {"path": ["agents", "default_subagent_model"], "value": "gpt-6-sol"})
-        state_path.write_text(sync.json_text(state), encoding="utf-8")
-        self.build().apply()
-        document = sync.tomllib.loads(config.read_text(encoding="utf-8"))
-        self.assertNotIn("model", document)
-        self.assertNotIn("default_subagent_model", document["agents"])
-        self.assertEqual(self.build().operations, [])
-
     @unittest.skipIf(os.name == "nt", "Linux mode links skills; no symlink privilege on Windows")
-    def test_the_plain_notify_entry_of_an_earlier_sync_is_replaced(self):
-        with patch.object(sync, "NOTIFY", sync.LEGACY_NOTIFY):
-            self.build("linux").apply()
-        self.build("linux").apply()
-        stop = sync.read_json(self.home / ".claude/settings.json")["hooks"]["Stop"]
-        self.assertNotIn(sync.LEGACY_NOTIFY, stop)
-        self.assertEqual(stop.count(sync.NOTIFY), 1)
-        self.assertEqual(self.build("linux").operations, [])
-
-    @unittest.skipIf(os.name == "nt", "Linux mode links skills; no symlink privilege on Windows")
-    def test_adopt_without_a_ledger_does_not_duplicate_the_notifier(self):
-        with patch.object(sync, "NOTIFY", sync.LEGACY_NOTIFY):
-            self.build("linux").apply()
-        (self.home / ".local/state/dotfiles/ai/managed.json").unlink()
-        adopted = sync.Sync(self.home, "linux", "both", adopt=True)
-        adopted.plan()
-        adopted.apply()
-        stop = sync.read_json(self.home / ".claude/settings.json")["hooks"]["Stop"]
-        self.assertEqual([entry for entry in stop if "claude-notify" in json.dumps(entry)], [sync.NOTIFY])
-
-    @unittest.skipIf(os.name == "nt", "Linux mode links skills; no symlink privilege on Windows")
-    def test_entries_no_longer_wanted_are_removed_and_legacy_notify_state_migrates(self):
+    def test_entries_no_longer_wanted_are_removed(self):
         self.build("linux").apply()
         state_path = self.home / ".local/state/dotfiles/ai/managed.json"
         state = sync.read_json(state_path)
         key = ".claude/settings.json"
-        state[key]["entries"] = [e for e in state[key]["entries"] if e[0] != ["hooks", "Stop"]]
         state[key]["entries"].append([["permissions", "deny"], "Read(~/retired/**)"])
-        state[key]["notify"] = True
         state_path.write_text(sync.json_text(state))
         settings = sync.read_json(self.home / ".claude/settings.json")
         settings["permissions"]["deny"].append("Read(~/retired/**)")
@@ -598,9 +576,6 @@ class AISyncTest(unittest.TestCase):
         self.build("linux").apply()
         settings = sync.read_json(self.home / ".claude/settings.json")
         self.assertNotIn("Read(~/retired/**)", settings["permissions"]["deny"])
-        self.assertEqual(settings["hooks"]["Stop"][-1], sync.NOTIFY)
-        self.assertEqual(len(settings["hooks"]["Stop"]), 2)
-        self.assertNotIn("notify", sync.read_json(state_path)[key])
         self.assertEqual(self.build("linux").operations, [])
 
     def test_invocation_policy_roles_and_hooks_come_from_one_source(self):
@@ -636,7 +611,8 @@ class AISyncTest(unittest.TestCase):
             data = old(f"ai/skills/clarify-change/{name}")
             # Use the other line ending than this checkout (autocrlf may give CRLF),
             # so the old copy is a real conflict whether or not the skill changed since.
-            if b"\r\n" not in (sync.ROOT / f"ai/skills/clarify-change/{name}").read_bytes():
+            current_path = sync.ROOT / f"ai/skills/clarify-change/{name}"
+            if not current_path.exists() or b"\r\n" not in current_path.read_bytes():
                 data = data.replace(b"\n", b"\r\n")
             (skill / name).write_bytes(data)
         claude_md = self.home / ".claude/CLAUDE.md"
@@ -649,38 +625,11 @@ class AISyncTest(unittest.TestCase):
         self.assertIn(str(skill), adopted.adopted)
         self.assertIn(str(claude_md), adopted.adopted)
         adopted.apply()
-        self.assertEqual(sync.read_json(self.home / ".claude/settings.json")["skillOverrides"]["test-driven-development"],
-                         "name-only")
+        self.assertEqual(
+            sync.read_json(self.home / ".claude/settings.json")["skillOverrides"]["test-driven-development"],
+            "name-only",
+        )
         self.assertEqual(self.build(clients="claude").operations, [])
-
-    def test_windows_ledger_moves_out_of_appdata_and_old_backups_still_roll_back(self):
-        self.build().apply()
-        new = self.home / ".local/state/dotfiles/ai"
-        old = self.home / "AppData/Local/dotfiles/ai"
-        old.parent.mkdir(parents=True)
-        new.rename(old)
-        # A later user edit of a managed key must still be caught from the old ledger.
-        carried = self.build()
-        self.assertEqual(carried.state_source, old / "managed.json")
-        self.assertEqual([op["path"] for op in carried.operations], [str(new / "managed.json")])
-        carried.apply()
-        self.assertTrue((new / "managed.json").is_file() and (old / "managed.json").is_file())
-        self.assertEqual(self.build().operations, [])
-        settings = sync.read_json(self.home / ".claude/settings.json")
-        settings["language"] = "french"
-        self.json_write(".claude/settings.json", settings)
-        with self.assertRaisesRegex(ValueError, "managed key modified"):
-            self.build()
-
-    def test_msix_virtualized_ledger_is_found(self):
-        self.build().apply()
-        new = self.home / ".local/state/dotfiles/ai"
-        msix = self.home / "AppData/Local/Packages/Claude_x/LocalCache/Local/dotfiles/ai"
-        msix.parent.mkdir(parents=True)
-        new.rename(msix)
-        carried = self.build()
-        self.assertEqual(carried.state_source, msix / "managed.json")
-        self.assertEqual(len(carried.operations), 1)
 
     def test_adopt_never_takes_foreign_content(self):
         path = self.home / ".claude/skills/clarify-change/SKILL.md"
@@ -760,8 +709,10 @@ class AISyncTest(unittest.TestCase):
         self.assertTrue(any(r.endswith("/.gemini/antigravity/byok-secrets.json)") for r in cli["permissions"]["deny"]))
         self.assertTrue(any(r.endswith("/.t3/userdata/secrets)") for r in cli["permissions"]["deny"]))
         self.assertTrue(any(r.endswith("/.t3/userdata/clerk)") for r in cli["permissions"]["deny"]))
+        self.assertTrue(any(r.endswith("/.t3/userdata/providers)") for r in cli["permissions"]["deny"]))
         self.assertTrue(any(r.endswith("/.t3/service.env)") for r in cli["permissions"]["deny"]))
-        self.assertFalse(any(".t3/userdata/providers" in r for r in cli["permissions"]["deny"]))
+        for rel in ("read_file(.env)", "read_file(.env.local)", "read_file(.env.production)", "read_file(.env.development)"):
+            self.assertIn(rel, cli["permissions"]["deny"])
         self.assertTrue(any(r.endswith("/AppData/Roaming/antigravity/byok-secrets.json)") for r in cli["permissions"]["deny"]))
         self.assertTrue(any(r.endswith("/AppData/Roaming/GitHub CLI/hosts.yml)") for r in cli["permissions"]["deny"]))
         self.assertFalse(any("workflow-grants" in r for r in cli["permissions"]["deny"]))
@@ -774,99 +725,12 @@ class AISyncTest(unittest.TestCase):
                          {"custom-plugin": {"Stop": [{"command": "echo ok"}]},
                           "notify": {"Stop": [{"type": "command", "command": "custom-notify"}]}})
 
-    def test_antigravity_retires_legacy_config_agents_md_and_keeps_foreign(self):
-        legacy = self.home / ".gemini/config/AGENTS.md"
-        legacy.parent.mkdir(parents=True)
-        generated = sync.instructions("antigravity", "windows", sync.ROOT)
-        legacy.write_text(generated, encoding="utf-8")
-        # 1. Previously managed legacy copy is deleted and restored cleanly on rollback.
-        first = self.build("windows", "antigravity")
-        first.state[str(legacy.relative_to(self.home))] = {"value": sync.snapshot(legacy)}
-        first.next_state = sync.copy.deepcopy(first.state)
-        first.operations.clear()
-        first.asset_expected.clear()
-        first.plan()
-        backup = first.apply()
-        self.assertIsNotNone(backup)
-        self.assertTrue((self.home / ".gemini/AGENTS.md").is_file())
-        self.assertFalse(legacy.exists())
-        self.assertEqual(self.build("windows", "antigravity").operations, [])
-        sync.Sync(self.home, "windows", "antigravity").rollback(backup)
-        self.assertTrue(legacy.is_file())
-        self.assertEqual(legacy.read_text(encoding="utf-8"), generated)
-        self.assertFalse((self.home / ".gemini/AGENTS.md").exists())
-        # 2. Recognized repo-generated copy without a ledger is retired cleanly.
-        with tempfile.TemporaryDirectory(prefix="ai sync legacy ") as tmp2:
-            home2 = Path(tmp2) / "home"
-            legacy2 = home2 / ".gemini/config/AGENTS.md"
-            legacy2.parent.mkdir(parents=True)
-            legacy2.write_text(generated, encoding="utf-8")
-            obj2 = sync.Sync(home2, "windows", "antigravity")
-            obj2.plan()
-            obj2.apply()
-            self.assertTrue((home2 / ".gemini/AGENTS.md").is_file())
-            self.assertFalse(legacy2.exists())
-            self.assertEqual(sync.Sync(home2, "windows", "antigravity").plan(), [])
-        # 3. Foreign user-authored copy is left untouched.
-        with tempfile.TemporaryDirectory(prefix="ai sync foreign ") as tmp3:
-            home3 = Path(tmp3) / "home"
-            foreign = home3 / ".gemini/config/AGENTS.md"
-            foreign.parent.mkdir(parents=True)
-            foreign.write_text("# My custom personal notes\n", encoding="utf-8")
-            obj3 = sync.Sync(home3, "windows", "antigravity")
-            obj3.plan()
-            obj3.apply()
-            self.assertTrue((home3 / ".gemini/AGENTS.md").is_file())
-            self.assertEqual(foreign.read_text(encoding="utf-8"), "# My custom personal notes\n")
-        # 4. Concurrent replacement of a recognized legacy copy fails closed.
-        with tempfile.TemporaryDirectory(prefix="ai sync race ") as tmp4:
-            home4 = Path(tmp4) / "home"
-            raced = home4 / ".gemini/config/AGENTS.md"
-            raced.parent.mkdir(parents=True)
-            raced.write_text(generated, encoding="utf-8")
-            obj4 = sync.Sync(home4, "windows", "antigravity")
-            real_recognized = obj4.recognized
-
-            def replace_on_check(path, value):
-                result = real_recognized(path, value)
-                if path == raced and result:
-                    raced.write_text("# Replaced concurrently\n", encoding="utf-8")
-                return result
-
-            with patch.object(obj4, "recognized", side_effect=replace_on_check):
-                with self.assertRaisesRegex(ValueError, "Concurrent change while reading"):
-                    obj4.plan()
-        # 5. Symlink into the repo is retired; foreign symlink is preserved.
-        if os.name != "nt":
-            with tempfile.TemporaryDirectory(prefix="ai sync links ") as tmp5:
-                home5 = Path(tmp5) / "home"
-                repo_link = home5 / ".gemini/config/AGENTS.md"
-                repo_link.parent.mkdir(parents=True)
-                repo_link.symlink_to(sync.ROOT / "ai/adapters/antigravity.md")
-                obj5 = sync.Sync(home5, "linux", "antigravity")
-                obj5.plan()
-                obj5.apply()
-                self.assertTrue((home5 / ".gemini/AGENTS.md").is_file())
-                self.assertFalse(repo_link.exists() or repo_link.is_symlink())
-            with tempfile.TemporaryDirectory(prefix="ai sync extlink ") as tmp6:
-                home6 = Path(tmp6) / "home"
-                outside = Path(tmp6) / "custom-agents.md"
-                outside.write_text("# Foreign linked rules\n", encoding="utf-8")
-                ext_link = home6 / ".gemini/config/AGENTS.md"
-                ext_link.parent.mkdir(parents=True)
-                ext_link.symlink_to(outside)
-                obj6 = sync.Sync(home6, "linux", "antigravity")
-                obj6.plan()
-                obj6.apply()
-                self.assertTrue(ext_link.is_symlink())
-                self.assertEqual(ext_link.read_text(encoding="utf-8"), "# Foreign linked rules\n")
-
     def test_antigravity_retires_managed_verify_and_keeps_user_defaults(self):
         # Simulate a prior Windows deployment that still owned `.gemini/config/skills/verify`.
         verify_dir = self.home / ".gemini/config/skills/verify"
         (verify_dir / "agents").mkdir(parents=True)
         skill_bytes = (sync.ROOT / "ai/skills/verify/SKILL.md").read_bytes()
-        yaml_bytes = (sync.ROOT / "ai/skills/verify/agents/openai.yaml").read_bytes()
+        yaml_bytes = b'interface:\n  display_name: "Verify"\n'
         (verify_dir / "SKILL.md").write_bytes(skill_bytes)
         (verify_dir / "agents/openai.yaml").write_bytes(yaml_bytes)
         (verify_dir / "empty-subdir").mkdir()
@@ -893,35 +757,6 @@ class AISyncTest(unittest.TestCase):
         cli["queuedMessages"] = "send-immediately"
         self.json_write(".gemini/antigravity-cli/settings.json", cli)
         self.assertEqual(self.build("windows", "antigravity").operations, [])
-
-    def test_antigravity_retires_managed_linear_and_keeps_custom_url(self):
-        self.json_write(".gemini/config/mcp_config.json", {"mcpServers": None})
-        with self.assertRaisesRegex(ValueError, "mcpServers must be a JSON object"):
-            self.build("windows", "antigravity")
-        # A local linear entry with a conflicting serverUrl is not ours and stays untouched.
-        self.json_write(".gemini/config/mcp_config.json",
-                        {"mcpServers": {"linear": {"url": "https://mcp.linear.app/mcp/readonly",
-                                                   "serverUrl": "https://other.example/mcp"}}})
-        self.build("windows", "antigravity").apply()
-        kept = sync.read_json(self.home / ".gemini/config/mcp_config.json")["mcpServers"]
-        self.assertIn("linear", kept)
-        # On a home with our retired linear URL, sync removes it while keeping custom servers.
-        with tempfile.TemporaryDirectory(prefix="ai sync linear ") as extra_tmp:
-            home2 = Path(extra_tmp) / "home"
-            cfg = home2 / ".gemini/config/mcp_config.json"
-            cfg.parent.mkdir(parents=True)
-            cfg.write_text(json.dumps({
-                "mcpServers": {
-                    "linear": {"url": "https://mcp.linear.app/mcp/readonly"},
-                    "custom": {"url": "https://example.invalid/mcp"},
-                }
-            }), encoding="utf-8")
-            obj = sync.Sync(home2, "windows", "antigravity")
-            obj.plan()
-            obj.apply()
-            mcp = sync.read_json(cfg)["mcpServers"]
-            self.assertNotIn("linear", mcp)
-            self.assertEqual(mcp["custom"], {"url": "https://example.invalid/mcp"})
 
     def test_retires_previously_managed_skills_and_roles(self):
         self.build("windows", "all").apply()
@@ -1022,9 +857,9 @@ class AISyncTest(unittest.TestCase):
             self.assertIn(marker, content)
         self.assertFalse((self.home / ".codex/AGENTS.override.md").exists())
         self.assertEqual(self.build("windows", "all").operations, [])
-        # Versioned Codex output stays pure and never incorporates machine-local rules.
-        from ai_sources import codex_outputs
-        for content in codex_outputs().values():
+        # Pure Codex output rendered from ai_sources never incorporates machine-local rules.
+        from ai_sources import instructions, roles
+        for content in (instructions("codex", "linux"), *roles("codex", "linux").values()):
             self.assertNotIn("ACME-", content)
         overlay.unlink()
         self.build("windows", "all").apply()

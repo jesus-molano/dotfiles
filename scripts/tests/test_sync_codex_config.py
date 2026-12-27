@@ -35,8 +35,6 @@ class SyncCodexConfigTest(unittest.TestCase):
         self.assertEqual(document["approval_policy"], "never")
         self.assertEqual(document["approvals_reviewer"], "user")
         self.assertEqual(document["sandbox_mode"], "danger-full-access")
-        # danger-full-access already has network; the workspace-write table is not managed.
-        self.assertNotIn("sandbox_workspace_write", document)
         self.assertEqual(document["notify"], ["codex-notify"])
         self.assertTrue(document["features"]["hooks"])
         self.assertTrue(document["features"]["memories"])
@@ -61,19 +59,6 @@ class SyncCodexConfigTest(unittest.TestCase):
             document["tui"]["terminal_title"],
             ["spinner", "project", "task-progress"],
         )
-
-    def test_render_removes_only_retired_repository_defaults(self) -> None:
-        for retired in SYNC["RETIRED_MODELS"]:
-            document = tomllib.loads(SYNC["render"](
-                f'model = "{retired}"  # old\n\n[agents]\ndefault_subagent_model = "{retired}"\n'))
-            self.assertNotIn("model", document)
-            self.assertNotIn("default_subagent_model", document["agents"])
-        kept = tomllib.loads(SYNC["render"](
-            'model = "gpt-6-astra"\n[agents]\ndefault_subagent_model = "gpt-6-luna"\n'
-            '[profiles.old]\nmodel = "gpt-6-sol"\n'))
-        self.assertEqual(kept["model"], "gpt-6-astra")
-        self.assertEqual(kept["agents"]["default_subagent_model"], "gpt-6-luna")
-        self.assertEqual(kept["profiles"]["old"]["model"], "gpt-6-sol")
 
     def test_render_preserves_personal_mcp_sections(self) -> None:
         original = """\

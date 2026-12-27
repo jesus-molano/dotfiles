@@ -1,6 +1,0 @@
-interface:
-  display_name: "CachyOS host audit"
-  short_description: "Audit CachyOS and Hyprland without writing"
-  default_prompt: "Use $cachyos-host-audit to audit this CachyOS host safely and report prioritized findings."
-policy:
-  allow_implicit_invocation: true

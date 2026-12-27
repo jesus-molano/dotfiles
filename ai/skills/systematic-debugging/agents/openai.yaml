@@ -1,6 +1,0 @@
-interface:
-  display_name: "Systematic Debugging"
-  short_description: "Isolate the cause before fixing"
-  default_prompt: "Use $systematic-debugging to reproduce the failure, isolate a testable cause and verify the fix."
-policy:
-  allow_implicit_invocation: true

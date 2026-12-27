@@ -20,10 +20,6 @@ import tomllib
 DEFAULT_TOP = {
     "model_reasoning_effort": '"medium"',
 }
-# Model defaults that earlier versions of this repository wrote, removed on
-# sync. Any other value is a local choice and is kept.
-RETIRED_MODELS = ("gpt-5.6-sol", "gpt-6-sol")
-RETIRED_MODEL_KEYS = ((None, "model"), ("agents", "default_subagent_model"))
 DESIRED_TOP = {
     "approval_policy": '"never"',
     "approvals_reviewer": '"user"',
@@ -107,25 +103,11 @@ def set_key(lines: list[str], section: str | None, key: str, value: str) -> None
     lines.insert(insertion, f"{key} = {value}\n")
 
 
-def drop_retired_models(lines: list[str]) -> None:
-    """Remove the model lines that still hold an old default of this repository."""
-    retired = "|".join(re.escape(model) for model in RETIRED_MODELS)
-    for section, key in RETIRED_MODEL_KEYS:
-        bounds = section_bounds(lines, section)
-        if bounds is None:
-            continue
-        pattern = re.compile(rf"""^\s*{re.escape(key)}\s*=\s*(["'])(?:{retired})\1\s*(?:#.*)?$""")
-        for index in reversed(range(*bounds)):
-            if pattern.match(lines[index]):
-                del lines[index]
-
-
 def render(original: str) -> str:
     lines = original.splitlines(keepends=True)
     if original and not original.endswith("\n"):
         lines[-1] += "\n"
     current = tomllib.loads(original) if original else {}
-    drop_retired_models(lines)
     for key, value in DEFAULT_TOP.items():
         if key not in current:
             set_key(lines, None, key, value)
