@@ -357,8 +357,8 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(bad.returncode, 0)
 
 
-def powershell(command):
-    return run("ai-guard.py", {"tool_name": "PowerShell", "tool_input": {"command": command}})
+def powershell(command, cwd=None):
+    return run("ai-guard.py", {"tool_name": "PowerShell", "tool_input": {"command": command}}, cwd=cwd)
 
 
 class PowerShellGuardTest(unittest.TestCase):
@@ -391,9 +391,23 @@ class PowerShellGuardTest(unittest.TestCase):
             "Test-Path .env",
             "Set-Content .env 'A=1'",
             "gp HKLM:/Software/x",
+            'for f in .env .env.local; do echo "$f"; done',
         ):
             result = powershell(command)
             self.assertEqual((result.returncode, result.stderr), (0, ""), command)
+
+    def test_branch_switch_before_implicit_push(self):
+        with tempfile.TemporaryDirectory() as repo:
+            git = [
+                "git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com",
+                "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false",
+            ]
+            subprocess.run(["git", "init", "-q", "-b", "main", repo], check=True)
+            subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+            self.assertEqual(powershell("git push", cwd=repo).returncode, 2)
+            result = powershell("git switch -c feat/x && git push -u origin HEAD", cwd=repo)
+            self.assertEqual((result.returncode, result.stderr), (0, ""))
+            self.assertEqual(powershell("git switch -c feat/x && git push origin main", cwd=repo).returncode, 2)
 
 
 class StatusLineTest(unittest.TestCase):

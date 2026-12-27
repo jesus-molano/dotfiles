@@ -1222,13 +1222,17 @@ def check_powershell(command: str, depth: int = 0) -> str | None:
     if current:
         segments.append(current)
     recursive = re.compile(r"-r(e(c(u(r(s(e)?)?)?)?)?)?(:\$true)?|/s", re.I)
+    cwd_or_branch_changed = False
     for words in segments:
-        while words and words[0] in {"&", "."}:
+        while words and (words[0] in {"&", "."} or words[0].lower() in {"do", "then", "else", "elif"}):
             words = words[1:]
         if not words:
             continue
         name = os.path.basename(words[0]).lower().removesuffix(".exe")
         if name in {"gp", "gpv"}:
+            continue
+        # Bash commands run through both parsers on Windows; skip POSIX loop/case headers.
+        if name in {"for", "case", "select"} and len(words) >= 3 and words[2] == "in":
             continue
         if name in {"powershell", "pwsh"}:
             flags = [i for i, w in enumerate(words) if w.lower() in {"-command", "-c"}]
@@ -1247,8 +1251,12 @@ def check_powershell(command: str, depth: int = 0) -> str | None:
             continue
         program = next((posix for posix, names in PS_PROGRAMS.items() if name in names), name)
         args = ["-r" if program == "rm" and recursive.fullmatch(w) else w for w in words[1:]]
-        if reason := check_segment([program, *args], depth):
+        if reason := check_segment([program, *args], depth, skip_implicit_branch=cwd_or_branch_changed):
             return reason
+        if name in {"cd", "sl", "set-location", "pushd", "push-location", "popd", "pop-location"}:
+            cwd_or_branch_changed = True
+        elif program == "git" and git_parts([program, *args])[1] in {"switch", "checkout"}:
+            cwd_or_branch_changed = True
     return None
 
 
