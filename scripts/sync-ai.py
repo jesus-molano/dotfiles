@@ -26,16 +26,14 @@ from ai_sources import (
 )
 
 MISSING = {"$absent": True}
-GRANTS = ".local/state/dotfiles/ai/workflow-grants"
 LOCAL_RULES_REL = ".config/dotfiles/ai-rules.local.md"
 ALL_CLIENTS = ("claude", "codex", "antigravity")
-# Anchored regex (a plain `A|B` list is exact names, but `mcp__.*` needs the regex path).
-# The prompt senders and MCP tools are checked only for the workflow opt-in keyword.
-GUARD_MATCHER = ("^(Bash|PowerShell|Monitor|Workflow|Read|Grep|Write|Edit|MultiEdit"
-                 "|CronCreate|ScheduleWakeup|RemoteTrigger|SendMessage|mcp__.*)$")
+# Anchored regex matching tools guarded by ai-guard.py.
+GUARD_MATCHER = ("^(Bash|PowerShell|Monitor|Read|Grep|Write|Edit|MultiEdit"
+                 "|mcp__t3-code__pull_request_merge|mcp__t3-code__tool_call)$")
 ANTIGRAVITY_GUARD_MATCHER = ("^(run_command|read_file|view_file|write_file|edit_file"
                              "|write_to_file|replace_file_content|multi_replace_file_content"
-                             "|run_workflow|swarm|schedule|send_message|call_mcp_tool|mcp_.*)$")
+                             "|call_mcp_tool|mcp_t3-code_.*)$")
 MCP = {"openaiDeveloperDocs": "https://developers.openai.com/mcp"}
 ANTIGRAVITY_MCP = {}
 STDIO_MCP = {
@@ -71,7 +69,7 @@ ANTIGRAVITY_DENY_READ_REL = (
     ".config/antigravity/byok-secrets.json", ".gemini/antigravity/byok-secrets.json",
     ".t3/userdata/secrets", ".t3/userdata/clerk", ".t3/service.env",
 )
-ANTIGRAVITY_DENY_WRITE_REL = (GRANTS,)
+ANTIGRAVITY_DENY_WRITE_REL = ()
 def optional_notifier(program: str, otherwise: str = "") -> str:
     """Hook command for machines with only the AI layer, where Stow never installed the notifier:
     there it runs `otherwise`, or nothing."""
@@ -100,12 +98,12 @@ CLAUDE_KEYS.update({("skillOverrides", name): "user-invocable-only" for name in 
 CLAUDE_KEYS.update({("skillOverrides", name): "name-only" for name in sorted(NAMED_SKILLS)})
 # Defaults set only when the key is absent and never owned afterwards, so a later
 # /model or local choice is kept. Main agent: Opus (the alias follows the latest
-# Opus); reading roles set Sonnet in their own files.
+# Opus); reviewer roles also use Opus at medium effort in their own files.
 CLAUDE_DEFAULTS = {("model",): "opus"}
 # Deny rules apply before the auto-mode classifier. Read and Edit rules cover Claude's
 # file tools and only the shell commands Claude Code recognizes (cat, head, sed, tee,
-# redirections); indirect reads such as `grep -r`, interpreters or scripts pass them.
-# The ai-guard hook blocks shell commands that name these same stores.
+# redirections); indirect reads such as scripts pass them. ai-guard.py covers parsed
+# shell commands, and the global Git pre-push hook covers pushes across all clients.
 DENY = ["Read(**/.env)", "Read(**/.env.*)",
         # gitignore negation: carves templates out of the path rules listed before it,
         # so `cp .env.example .env` reads the template and Claude can edit it.
@@ -118,56 +116,22 @@ DENY = ["Read(**/.env)", "Read(**/.env.*)",
         "Read(~/.gemini/antigravity/byok-secrets.json)",
         "Read(~/AppData/Roaming/antigravity/byok-secrets.json)",
         "Read(~/.t3/userdata/secrets/*.bin)", "Read(~/.t3/userdata/clerk/**)",
+        "Read(~/.t3/userdata/providers/**/antigravity-oauth-token)",
         "Read(~/.t3/service.env)", "Edit(~/.t3/service.env)",
-        # Workflow opt-in markers (ai-guard.py grant_path): %USERPROFILE%\.local\state on
-        # Windows, the default XDG_STATE_HOME on Linux. Claude Code also adds Edit deny
-        # paths to the sandbox denyWrite list.
-        f"Edit(~/{GRANTS}/**)"]
+        "mcp__t3-code__pull_request_merge"]
 
-# Claude Code sandbox, Linux only (native Windows is not supported). Deny rules stop only
-# the reads Claude Code recognizes; the sandbox stops every sandboxed process at the OS level.
-# Off by choice: its failures and retries slowed daily work. The other keys and lists only act
-# when it is on, and stay deployed so that turning it on is a one-word change.
-SANDBOX_KEYS = {
-    ("sandbox", "enabled"): False,
-    # Sandboxed commands still go to the auto-mode classifier and its soft_deny rules.
-    ("sandbox", "autoAllowBashIfSandboxed"): False,
-    # A blocked command may be retried unsandboxed, through the permission flow and ai-guard.
-    ("sandbox", "allowUnsandboxedCommands"): True,
-}
-# Exact paths only: Claude Code expands a read glob to every path it matches, and a
-# `~/**` glob walks all of HOME. Dotfiles in the working directory come from the
-# Read(**/.env*) deny rules, which Claude Code merges into this list.
-SANDBOX_DENY_READ = ["~/.env", "~/.env.op", "~/.ssh", "~/.gnupg", "~/.aws", "~/.git-credentials",
-                     "~/.config/gh/hosts.yml", "~/.claude.json", "~/.claude/.credentials.json",
-                     "~/.codex/auth.json", "~/.config/antigravity/byok-secrets.json",
-                     "~/.gemini/antigravity/byok-secrets.json",
-                     "~/.t3/userdata/secrets", "~/.t3/userdata/clerk", "~/.t3/service.env"]
-# Narrower than the ~/.ssh deny, so it re-opens only the public signer list that
-# `git log --show-signature` and `git verify-commit` read.
-SANDBOX_ALLOW_READ = ["~/.ssh/allowed_signers"]
-# The sync ledger, its backups and the workflow opt-in markers.
-SANDBOX_DENY_WRITE = ["~/.local/state/dotfiles/ai", f"~/{GRANTS}"]
-# Exact commands (or `cmd *` prefixes) that run outside the sandbox. They still go through
-# the permission flow, the classifier and ai-guard. Dotfiles recipes read or write HOME by
-# design; git over SSH, signed commits (1Password agent socket) and gh (hosts.yml) cannot
-# work in the sandbox. See docs/ai.md, Sandbox.
-SANDBOX_EXCLUDED = ["just ai-plan", "just ai-sync", "just ai-check", "just apply",
-                    "just plan", "just status", "just doctor", "just doctor-live",
-                    "git fetch *", "git pull *", "git push *", "git commit *", "gh *"]
 # Keys whose local value the sync never adopts over, even with --adopt.
 SECURITY_KEYS = {"sandbox", "permissions", "agentMode", "enableTerminalSandbox", "artifactReviewPolicy"}
 
-# Rules for the auto-mode classifier (the default mode). "$defaults" keeps the built-ins.
+# Rules for the auto-mode classifier (when used outside full-access). "$defaults" keeps the built-ins.
 AUTO_SOFT_DENY = [
     "$defaults",
-    "Pushing to a remote unless the user authorized that exact repository, branch and commit in this conversation",
+    "Pushing to a remote unless the user authorized that repository and branch in this conversation, or pushing directly to main/master/development",
     "Reading, printing or copying secret files such as .env or credential stores, or revealing secret values",
     "Deleting, overwriting or formatting data outside the current task, or without confirming the exact target",
     "Running GNU Stow over every package, or changing /etc, boot, Btrfs, GPU drivers or system services without an explicit request",
     "Creating, editing or commenting on issues or pull requests in GitHub or issue trackers without explicit authorization",
     "Sending project source to an external service the task has not already been authorized to use",
-    "Creating, changing or deleting workflow opt-in markers",
 ]
 
 
@@ -740,8 +704,6 @@ class Sync:
         _, original = self.read_config(path)
         desired = copy.deepcopy(original)
         keys = dict(CLAUDE_KEYS)
-        if self.platform == "linux":
-            keys.update(SANDBOX_KEYS)
         keys[("statusLine",)] = {"type": "command", "padding": 0,
                                  "command": hook_command(self.home, self.platform, "statusline.py")}
         for route, value in keys.items():
@@ -749,41 +711,60 @@ class Sync:
         for route, value in CLAUDE_DEFAULTS.items():
             if get(original, route) == MISSING:
                 put(desired, route, value)
-        settings_keys = self.state.get(str(path.relative_to(self.home)), {}).get("keys", [])
+        settings_rel = str(path.relative_to(self.home))
+        settings_state = self.state.get(settings_rel, {})
+        settings_keys = settings_state.get("keys", [])
+        # Retire previously managed sandbox.* keys cleanly without disturbing user-owned sandbox config.
+        for item in settings_keys:
+            route = tuple(item.get("path", []))
+            if route[:1] == ("sandbox",) and get(original, route) == item.get("value"):
+                node = desired
+                for part in route[:-1]:
+                    node = node.get(part) if isinstance(node, dict) else None
+                if isinstance(node, dict):
+                    node.pop(route[-1], None)
+                keys[route] = MISSING
         for name in sorted(RETIRED_SKILLS):
             if any(item.get("path") == ["skillOverrides", name] for item in settings_keys):
                 desired.get("skillOverrides", {}).pop(name, None)
                 keys[("skillOverrides", name)] = MISSING
         guard_hook = {"type": "command", "command": hook_command(self.home, self.platform, "ai-guard.py"), "timeout": 10}
         guard = {"matcher": GUARD_MATCHER, "hooks": [guard_hook]}
-        wanted = [(("permissions", "deny"), rule) for rule in DENY] + [(("hooks", "PreToolUse"), guard)]
-        # The same guard records the user's workflow opt-in from a typed prompt or /workflow-authoring.
-        wanted.append((("hooks", "UserPromptSubmit"), {"hooks": [guard_hook]}))
-        wanted.append((("hooks", "UserPromptExpansion"), {"matcher": "workflow-authoring", "hooks": [guard_hook]}))
+        wanted = [(("permissions", "deny"), rule) for rule in DENY]
+        wanted.append((("permissions", "ask"), "Workflow"))
+        wanted.append((("hooks", "PreToolUse"), guard))
         wanted += [(("autoMode", "soft_deny"), rule) for rule in AUTO_SOFT_DENY]
-        # Per-project gate: runs project commands only where a repository sets ai.format /
-        # ai.check in its Git config; the Stop and pre-commit entries remind Claude to verify edits.
+        # Per-project gate: runs ai.format / ai.check only where configured in local Git config.
         gate = hook_command(self.home, self.platform, "project-gate.py")
         wanted.append((("hooks", "PostToolUse"), {"matcher": "Write|Edit|MultiEdit", "hooks": [
             {"type": "command", "command": f"{gate} format", "timeout": 30}]}))
         wanted.append((("hooks", "PreToolUse"), {"matcher": "^(Bash|PowerShell)$", "hooks": [
-            {"type": "command", "command": f"{gate} commit", "timeout": 30}]}))
+            {"type": "command", "command": f"{gate} commit", "timeout": 300}]}))
         wanted.append((("hooks", "Stop"), {"hooks": [
             {"type": "command", "command": f"{gate} check", "timeout": 300}]}))
         if self.platform == "linux":
             wanted.append((("hooks", "Stop"), NOTIFY))
-            wanted += [(("sandbox", "filesystem", "denyRead"), path) for path in SANDBOX_DENY_READ]
-            wanted += [(("sandbox", "filesystem", "allowRead"), path) for path in SANDBOX_ALLOW_READ]
-            wanted += [(("sandbox", "filesystem", "denyWrite"), path) for path in SANDBOX_DENY_WRITE]
-            wanted += [(("sandbox", "excludedCommands"), command) for command in SANDBOX_EXCLUDED]
         entries = self.managed_entries(path, original, desired, wanted)
+        # Drop empty sandbox containers left behind after removing previously managed sandbox keys/entries.
+        for sandbox_route in (("sandbox", "filesystem"), ("sandbox",)):
+            if any(tuple(item.get("path", []))[:1] == ("sandbox",) for item in settings_keys):
+                node = get(desired, sandbox_route)
+                if isinstance(node, dict):
+                    for child_key in list(node):
+                        if node[child_key] == [] or node[child_key] == {}:
+                            node.pop(child_key, None)
+                    if not node:
+                        parent = get(desired, sandbox_route[:-1]) if len(sandbox_route) > 1 else desired
+                        if isinstance(parent, dict):
+                            parent.pop(sandbox_route[-1], None)
         self.merged(path, original, desired, keys, json_text(desired))
-        self.next_state[str(path.relative_to(self.home))]["entries"] = entries
+        self.next_state[settings_rel]["entries"] = entries
         path = self.home / ".claude.json"
         _, original = self.read_config(path)
         desired = copy.deepcopy(original)
         keys = {}
-        for name, url in MCP.items():
+        active_http_mcp = MCP if "codex" in self.clients else {}
+        for name, url in active_http_mcp.items():
             route = ("mcpServers", name)
             old = get(original, route)
             if old != MISSING and (not isinstance(old, dict) or old.get("url") != url or old.get("type") != "http"):
@@ -791,6 +772,20 @@ class Sync:
             for field, value in {"type": "http", "url": url}.items():
                 keys[route + (field,)] = value
                 put(desired, route + (field,), value)
+        if "codex" not in self.clients:
+            for name, url in MCP.items():
+                old_mcp = get(original, ("mcpServers", name))
+                mcp_owned = any(
+                    item.get("path", [])[:2] == ["mcpServers", name]
+                    for item in self.state.get(".claude.json", {}).get("keys", [])
+                )
+                if old_mcp == {"type": "http", "url": url}:
+                    desired.get("mcpServers", {}).pop(name, None)
+                    keys[("mcpServers", name)] = MISSING
+                elif mcp_owned:
+                    if old_mcp != MISSING:
+                        raise ValueError(f"Conflict: managed key modified: {path} (mcpServers.{name})")
+                    keys[("mcpServers", name)] = MISSING
         for name, spec in STDIO_MCP.items():
             route = ("mcpServers", name)
             old = get(original, route)
@@ -983,14 +978,13 @@ class Sync:
             ("ai-guard",): {
                 "PreToolUse": [{"matcher": ANTIGRAVITY_GUARD_MATCHER,
                                 "hooks": [{"type": "command", "command": guard_cmd, "timeout": 10}]}],
-                "PreInvocation": [{"type": "command", "command": guard_cmd, "timeout": 5}],
             },
             ("project-gate",): {
                 "SessionStart": [{"type": "command", "command": f"{gate_cmd} session-start", "timeout": 5}],
                 "PostToolUse": [{"matcher": "^(write_file|edit_file)$",
                                  "hooks": [{"type": "command", "command": f"{gate_cmd} format", "timeout": 30}]}],
                 "PreToolUse": [{"matcher": "^run_command$",
-                                "hooks": [{"type": "command", "command": f"{gate_cmd} commit", "timeout": 30}]}],
+                                "hooks": [{"type": "command", "command": f"{gate_cmd} commit", "timeout": 300}]}],
                 "Stop": [{"type": "command", "command": f"{gate_cmd} check", "timeout": 300}],
             },
         }

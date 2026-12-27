@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+common_dir="$(git rev-parse --git-common-dir 2>/dev/null || true)"
+if [[ -n "$common_dir" ]]; then
+	local_hook="$common_dir/hooks/$(basename -- "$0")"
+	if [[ -x "$local_hook" ]] && [[ "$(realpath -- "$local_hook")" != "$(realpath -- "$0")" ]]; then
+		exec "$local_hook" "$@"
+	fi
+fi

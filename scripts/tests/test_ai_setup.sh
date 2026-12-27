@@ -19,9 +19,16 @@ HOME="$home" "$setup" --clients claude >"$test_root/plan-claude.out" 2>&1
 HOME="$home" "$setup" apply >"$test_root/apply.out" 2>&1
 HOME="$home" "$setup" check >"$test_root/check.out" 2>&1
 grep -Fq 'Pending: 0' "$test_root/check.out"
-for path in .claude/settings.json .codex/config.toml .gemini/config/hooks.json; do
+for path in .claude/settings.json .gemini/config/hooks.json; do
 	[[ -s "$home/$path" ]]
 done
+[[ ! -e "$home/.codex/config.toml" ]] || {
+	printf '%s\n' 'FAIL: el despliegue por defecto no debe activar codex sin pedirlo.' >&2
+	exit 1
+}
+# Con --clients all, Codex sigue disponible y plug-and-play.
+HOME="$home" "$setup" apply --clients all >"$test_root/apply-all.out" 2>&1
+[[ -s "$home/.codex/config.toml" ]]
 
 # Sin los avisos de escritorio instalados, el hook Stop termina bien y en silencio.
 notify=$(jq -r '.hooks.Stop[].hooks[].command | select(contains("claude-notify"))' "$home/.claude/settings.json")

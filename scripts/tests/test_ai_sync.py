@@ -78,22 +78,21 @@ class AISyncTest(unittest.TestCase):
         self.assertEqual(len(settings["autoMode"]["soft_deny"]), len(sync.AUTO_SOFT_DENY))
         self.assertTrue(settings["statusLine"]["command"].startswith(f'"{Path(sys.executable).as_posix()}" '))
         matcher = re.compile(settings["hooks"]["PreToolUse"][0]["matcher"])
-        for tool in ("Bash", "PowerShell", "Monitor", "Workflow", "Read", "Grep", "Write", "Edit", "MultiEdit", "CronCreate",
-                     "ScheduleWakeup", "RemoteTrigger", "SendMessage", "mcp__github__search_code"):
+        for tool in ("Bash", "PowerShell", "Monitor", "Read", "Grep", "Write", "Edit", "MultiEdit",
+                     "mcp__t3-code__pull_request_merge", "mcp__t3-code__tool_call"):
             self.assertTrue(matcher.search(tool), tool)
-        for tool in ("NotebookEdit", "EditFile", "xmcp__a__b"):
+        for tool in ("NotebookEdit", "EditFile", "xmcp__a__b", "mcp__github__search_code"):
             self.assertFalse(matcher.search(tool), f"anchored matcher must skip {tool}")
-        self.assertIn("Edit(~/.local/state/dotfiles/ai/workflow-grants/**)", settings["permissions"]["deny"])
+        self.assertIn("Read(~/.t3/userdata/providers/**/antigravity-oauth-token)", settings["permissions"]["deny"])
+        self.assertIn("mcp__t3-code__pull_request_merge", settings["permissions"]["deny"])
+        self.assertIn("Workflow", settings["permissions"]["ask"])
         deny = settings["permissions"]["deny"]
         # A gitignore negation carves out only the path rules listed before it.
         self.assertLess(deny.index("Read(**/.env.*)"), deny.index("Read(!.env.example)"))
         self.assertLess(deny.index("Edit(**/.env.*)"), deny.index("Edit(!.env.example)"))
-        self.assertIn("Creating, changing or deleting workflow opt-in markers", settings["autoMode"]["soft_deny"])
-        self.assertNotIn("sandbox", settings, "native Windows has no Claude Code sandbox")
-        # The guard also records the user's workflow opt-in; it has no matcher on UserPromptSubmit.
-        guard = settings["hooks"]["PreToolUse"][0]["hooks"]
-        self.assertEqual(settings["hooks"]["UserPromptSubmit"], [{"hooks": guard}])
-        self.assertEqual(settings["hooks"]["UserPromptExpansion"], [{"matcher": "workflow-authoring", "hooks": guard}])
+        self.assertNotIn("sandbox", settings)
+        self.assertNotIn("UserPromptSubmit", settings["hooks"])
+        self.assertNotIn("UserPromptExpansion", settings["hooks"])
         self.assertEqual(settings["model"], "opus")
         self.assertEqual(settings["permissions"]["defaultMode"], "auto")
         self.assertEqual(settings["permissions"]["disableBypassPermissionsMode"], "disable")
@@ -422,6 +421,10 @@ class AISyncTest(unittest.TestCase):
         self.assertFalse((self.home / ".codex").exists())
         self.assertFalse((self.home / ".agents").exists())
         self.build(clients="codex").apply()
+        self.assertEqual(self.build(clients="claude").operations, [])
+        self.assertEqual(self.build(clients="codex").operations, [])
+        # Enabling both adds openaiDeveloperDocs to Claude when Codex is active.
+        self.build().apply()
         self.assertEqual(self.build().operations, [])
 
     def test_lock_not_deleted_by_second_invocation(self):
@@ -454,54 +457,47 @@ class AISyncTest(unittest.TestCase):
         self.assertFalse((self.home / ".local/state/dotfiles/codex-agents/managed.json").exists())
 
     @unittest.skipIf(os.name == "nt", "Linux symlink deployment only")
-    def test_linux_sandbox_keys_and_entries(self):
-        self.json_write(".claude/settings.json", {"sandbox": {"filesystem": {"denyRead": ["~/private"]},
-                                                              "network": {"allowedDomains": ["github.com"]}}})
+    def test_previously_managed_sandbox_keys_are_retired_cleanly(self):
+        self.json_write(".claude/settings.json", {
+            "sandbox": {"enabled": False, "autoAllowBashIfSandboxed": False, "network": {"allowedDomains": ["github.com"]}},
+        })
+        state_path = self.home / ".local/state/dotfiles/ai/managed.json"
+        state_path.parent.mkdir(parents=True, exist_ok=True)
+        state_path.write_text(json.dumps({
+            ".claude/settings.json": {
+                "keys": [
+                    {"path": ["sandbox", "enabled"], "value": False},
+                    {"path": ["sandbox", "autoAllowBashIfSandboxed"], "value": False},
+                ],
+                "entries": [],
+            }
+        }), encoding="utf-8")
         self.build("linux", "claude").apply()
-        sandbox = sync.read_json(self.home / ".claude/settings.json")["sandbox"]
-        self.assertIs(sandbox["enabled"], False)
-        self.assertIs(sandbox["autoAllowBashIfSandboxed"], False)
-        self.assertIs(sandbox["allowUnsandboxedCommands"], True)
-        self.assertEqual(sandbox["network"], {"allowedDomains": ["github.com"]}, "network stays the user's")
-        self.assertEqual(sandbox["filesystem"]["denyRead"], ["~/private", *sync.SANDBOX_DENY_READ])
-        for path in ("~/.env", "~/.env.op", "~/.ssh", "~/.gnupg", "~/.aws", "~/.git-credentials",
-                     "~/.config/gh/hosts.yml", "~/.claude.json", "~/.claude/.credentials.json", "~/.codex/auth.json",
-                     "~/.t3/userdata/secrets", "~/.t3/userdata/clerk", "~/.t3/service.env"):
-            self.assertIn(path, sandbox["filesystem"]["denyRead"])
-        # No read glob that makes Claude Code walk the whole HOME.
-        self.assertFalse([p for p in sandbox["filesystem"]["denyRead"] if p.startswith("~/**")])
-        self.assertEqual(sandbox["filesystem"]["allowRead"], ["~/.ssh/allowed_signers"])
-        self.assertEqual(sandbox["filesystem"]["denyWrite"],
-                         ["~/.local/state/dotfiles/ai", "~/.local/state/dotfiles/ai/workflow-grants"])
-        self.assertEqual(sandbox["excludedCommands"], [
-            "just ai-plan", "just ai-sync", "just ai-check", "just apply",
-            "just plan", "just status", "just doctor", "just doctor-live",
-            "git fetch *", "git pull *", "git push *", "git commit *", "gh *"])
-        # Linux wildcard limit: write-list entries with *, ? or [ are skipped by Claude Code.
-        self.assertFalse([p for p in sandbox["filesystem"]["denyWrite"] if set(p) & set("*?[")])
+        sandbox = sync.read_json(self.home / ".claude/settings.json").get("sandbox", {})
+        self.assertNotIn("enabled", sandbox)
+        self.assertNotIn("autoAllowBashIfSandboxed", sandbox)
+        self.assertEqual(sandbox.get("network"), {"allowedDomains": ["github.com"]})
         self.assertEqual(self.build("linux", "claude").operations, [])
-        path = self.home / ".claude/settings.json"
-        data = sync.read_json(path)
-        data["sandbox"]["enabled"] = True
-        path.write_text(json.dumps(data), encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "managed key modified"):
-            self.build("linux", "claude")
 
-    @unittest.skipIf(os.name == "nt", "Linux symlink deployment only")
-    def test_linux_sandbox_never_overrides_a_local_choice(self):
-        self.json_write(".claude/settings.json", {"sandbox": {"enabled": True}})
-        with self.assertRaisesRegex(ValueError, "different local value.*sandbox.enabled"):
-            self.build("linux", "claude")
+    def test_openai_docs_mcp_is_deployed_only_when_codex_is_active(self):
+        self.build("windows", "claude").apply()
+        claude_mcp = sync.read_json(self.home / ".claude.json")["mcpServers"]
+        self.assertNotIn("openaiDeveloperDocs", claude_mcp)
+        self.assertIn("engram", claude_mcp)
+        self.build("windows", "both").apply()
+        claude_mcp = sync.read_json(self.home / ".claude.json")["mcpServers"]
+        self.assertIn("openaiDeveloperDocs", claude_mcp)
+        self.build("windows", "claude").apply()
+        claude_mcp = sync.read_json(self.home / ".claude.json")["mcpServers"]
+        self.assertNotIn("openaiDeveloperDocs", claude_mcp)
 
     @unittest.skipIf(os.name == "nt", "Linux symlink deployment only")
     def test_adopt_never_overwrites_a_local_security_key(self):
-        for local in ({"sandbox": {"enabled": True}}, {"sandbox": {"allowUnsandboxedCommands": False}},
-                      {"permissions": {"defaultMode": "default"}}):
+        for local in ({"permissions": {"defaultMode": "default"}},):
             self.json_write(".claude/settings.json", local)
             adopted = sync.Sync(self.home, "linux", "claude", adopt=True)
             with self.assertRaisesRegex(ValueError, "different local value"):
                 adopted.plan()
-        # Other keys are still adopted from an earlier deployment.
         self.json_write(".claude/settings.json", {"language": "english"})
         sync.Sync(self.home, "linux", "claude", adopt=True).plan()
 
@@ -739,10 +735,11 @@ class AISyncTest(unittest.TestCase):
         matcher = re.compile(hooks["ai-guard"]["PreToolUse"][0]["matcher"])
         for tool in ("run_command", "read_file", "view_file", "write_file", "edit_file",
                      "write_to_file", "replace_file_content", "multi_replace_file_content",
-                     "run_workflow", "swarm", "schedule", "send_message", "call_mcp_tool", "mcp_linear_list"):
+                     "call_mcp_tool", "mcp_t3-code_pull_request_merge"):
             self.assertTrue(matcher.search(tool), tool)
-        for tool in ("search_web", "update_focus", "xmcp_a"):
+        for tool in ("search_web", "update_focus", "xmcp_a", "mcp_linear_list"):
             self.assertFalse(matcher.search(tool), tool)
+        self.assertNotIn("PreInvocation", hooks["ai-guard"])
         ag_mcp = sync.read_json(self.home / ".gemini/config/mcp_config.json")["mcpServers"]
         self.assertEqual(
             ag_mcp["engram"],
@@ -767,7 +764,7 @@ class AISyncTest(unittest.TestCase):
         self.assertFalse(any(".t3/userdata/providers" in r for r in cli["permissions"]["deny"]))
         self.assertTrue(any(r.endswith("/AppData/Roaming/antigravity/byok-secrets.json)") for r in cli["permissions"]["deny"]))
         self.assertTrue(any(r.endswith("/AppData/Roaming/GitHub CLI/hosts.yml)") for r in cli["permissions"]["deny"]))
-        self.assertTrue(any(r.startswith("write_file(") and r.endswith("/workflow-grants)") for r in cli["permissions"]["deny"]))
+        self.assertFalse(any("workflow-grants" in r for r in cli["permissions"]["deny"]))
         self.assertEqual(self.build("windows", "antigravity").operations, [])
         # Rollback restores every file cleanly.
         sync.Sync(self.home, "windows", "antigravity").rollback(backup)

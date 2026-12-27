@@ -57,7 +57,11 @@ if ((update)); then
 fi
 
 if ((has_clients_flag == 0)); then
-	extra_args=(--clients all "${extra_args[@]}")
+	default_clients=claude,antigravity
+	if command -v ai-provider >/dev/null 2>&1; then
+		default_clients="$(ai-provider clients 2>/dev/null || printf '%s' claude,antigravity)"
+	fi
+	extra_args=(--clients "$default_clients" "${extra_args[@]}")
 fi
 if ((has_mode_flag == 0)) && [[ "$mode" == apply && -t 0 && -t 1 ]]; then
 	extra_args+=(--interactive)

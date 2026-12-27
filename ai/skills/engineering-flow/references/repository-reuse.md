@@ -7,13 +7,12 @@ requirements, contracts or relevant code changed.
 
 ## Find candidates
 
-- **Search.** Delegate one bounded search to the client's native read-only
-  search subagent (`Explore` in Claude Code, `research` on a light model in
-  Antigravity, built-in read-only search in Codex). Give it the repository, the
-  requested behavior, the platform and known owner paths, not the whole
-  conversation. It returns candidate paths, contracts, real consumers and
-  evidence gaps. If delegation is unavailable, say so and do the minimum local
-  inspection; never claim a model switch that did not happen.
+- **Search.** For small local changes, inspect directly inline. For broad or
+  multi-package searches, delegate one bounded search to the client's native
+  read-only search subagent (`Explore` in Claude Code, `research` on a light
+  model in Antigravity, built-in read-only search in Codex) with the
+  repository, requested behavior, platform and known owner paths. It returns
+  candidate paths, contracts, real consumers and evidence gaps.
 
 ## Decide
 

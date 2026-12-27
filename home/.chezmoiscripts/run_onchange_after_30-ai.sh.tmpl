@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ai hash: {{ output "python3" (joinPath .chezmoi.workingTree "scripts/chezmoi-hash.py") "ai" "scripts/sync-ai.py" "scripts/ai_sources.py" "scripts/sync-codex-config.py" "--optional-file" (joinPath .chezmoi.homeDir ".config/dotfiles/ai-rules.local.md") | trim }}
+# ai hash: {{ output "python3" (joinPath .chezmoi.workingTree "scripts/chezmoi-hash.py") "ai" "scripts/sync-ai.py" "scripts/ai_sources.py" "scripts/sync-codex-config.py" "--optional-file" (joinPath .chezmoi.homeDir ".config/dotfiles/ai-rules.local.md") "--optional-file" (joinPath .chezmoi.homeDir ".config/dotfiles/host.toml") | trim }}
 # clients: {{ .ai_clients }}
 set -euo pipefail
 
@@ -8,8 +8,16 @@ if [[ "${DOTFILES_SKIP_AI:-0}" == 1 ]]; then
 fi
 
 repo_root={{ .chezmoi.workingTree | quote }}
+clients="${DOTFILES_AI_CLIENTS:-}"
+if [[ -z "$clients" ]]; then
+	clients="$(python3 "$repo_root/scripts/dotfiles_host.py" --repo "$repo_root" chezmoi-data --safe-defaults 2>/dev/null \
+		| python3 -c 'import json,sys; print(json.load(sys.stdin).get("ai_clients",""))' 2>/dev/null || true)"
+fi
+if [[ -z "$clients" ]]; then
+	clients={{ .ai_clients | quote }}
+fi
 mode_flag="--non-interactive"
 if [[ -t 0 && -t 1 ]]; then
 	mode_flag="--interactive"
 fi
-python3 "$repo_root/scripts/sync-ai.py" apply --clients {{ .ai_clients | quote }} "$mode_flag"
+python3 "$repo_root/scripts/sync-ai.py" apply --clients "$clients" "$mode_flag"

@@ -9,7 +9,8 @@ description: Monitor a pull request through CI and review bots, verifying findin
 
 Never run `sleep`, manual polling loops, or `gh --watch`.
 
-- **In T3 Code:** handle current checks and comments first, then call
+- **In T3 Code:** inspect state with `pull_request_read`, `ci_logs` and
+  `ci_rerun` first, handle current checks and comments, then call
   `watch_pull_request` and end your turn. Always call `unwatch_pull_request`
   before handing off, blocking, or asking the user a question. If a wake
   needs no action, end the turn silently.
@@ -30,8 +31,9 @@ Never run `sleep`, manual polling loops, or `gh --watch`.
 
 - Run `git fetch` and compare with the base branch before calling the PR ready
   (`watch_pull_request` alerts on conflicts, not `BEHIND`).
-- Never push fixes without explicit user authorization showing repository,
-  remote, branch, and exact commit OID; never force-push.
+- Never push fixes without explicit user authorization for this repository,
+  remote and branch; never use `--force`/`-f` (`--force-with-lease` on feature
+  branches requires explicit authorization).
 - Never post PR comments or resolve review threads without explicit
   authorization; when authorized, keep comments direct and omit AI
   attribution lines.

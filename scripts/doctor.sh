@@ -405,6 +405,28 @@ check_audio_runtime() {
     info 'Enrutado automático de audio no configurado'
   fi
 }
+check_ai_guardrails() {
+  local pre_push="${XDG_CONFIG_HOME:-$HOME/.config}/git/hooks/pre-push"
+  if [[ -x "$pre_push" ]]; then
+    ok 'Hook Git global pre-push instalado'
+  else
+    warn 'Falta hook Git global pre-push (~/.config/git/hooks/pre-push)'
+  fi
+  local t3_profiles="${T3CODE_HOME:-$HOME/.t3}/userdata/providers/antigravity"
+  if [[ -d "$t3_profiles" ]]; then
+    local profile hooks_found=0
+    for profile in "$t3_profiles"/*; do
+      [[ -d "$profile" ]] || continue
+      if [[ -f "$profile/config/hooks.json" ]]; then
+        hooks_found=1
+        info "Perfil Antigravity en T3 incluye config/hooks.json: $(basename -- "$profile")"
+      fi
+    done
+    ((hooks_found)) || warn 'T3 Code aísla el perfil de Antigravity sin config/hooks.json; depende del hook Git pre-push y ai.check'
+  else
+    info 'Sin perfil de Antigravity en T3 Code en este equipo'
+  fi
+}
 
 if [[ "$mode" != live ]]; then
   printf 'Configuración reproducible\n'
@@ -464,6 +486,7 @@ if [[ "$mode" != config ]]; then
   check_desktop_runtime
   check_audio_runtime
   check_backup_runtime
+  check_ai_guardrails
   check_android
   check_gaming_packages
   check_nvidia_stack

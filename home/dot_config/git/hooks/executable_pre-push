@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Global pre-push guardrail shared across Claude, Antigravity, Codex and manual CLI pushes.
+# Chains any repository-local .git/hooks/pre-push after validating the ref updates.
+set -euo pipefail
+
+payload="$(cat)"
+
+allow_multi=${DOTFILES_ALLOW_MULTI_PUSH:-0}
+allow_protected=${DOTFILES_ALLOW_PROTECTED_PUSH:-0}
+allow_tag=${DOTFILES_ALLOW_TAG_PUSH:-0}
+allow_delete=${DOTFILES_ALLOW_DELETE_PUSH:-0}
+
+ref_count=0
+while IFS=' ' read -r local_ref local_oid remote_ref remote_oid; do
+	[[ -z "${local_ref}${local_oid}${remote_ref}${remote_oid}" ]] && continue
+	ref_count=$((ref_count + 1))
+
+	if ((ref_count > 1)) && [[ "$allow_multi" != 1 ]]; then
+		printf 'pre-push blocked: refusing to push multiple refs in one command (set DOTFILES_ALLOW_MULTI_PUSH=1 to override).\n' >&2
+		exit 1
+	fi
+
+	case "$remote_ref" in
+	refs/heads/main | refs/heads/master | refs/heads/development)
+		if [[ "$allow_protected" != 1 ]]; then
+			printf 'pre-push blocked: direct push to %s is disabled (set DOTFILES_ALLOW_PROTECTED_PUSH=1 to override).\n' "$remote_ref" >&2
+			exit 1
+		fi
+		;;
+	refs/tags/*)
+		if [[ "$allow_tag" != 1 ]]; then
+			printf 'pre-push blocked: pushing tag %s is disabled (set DOTFILES_ALLOW_TAG_PUSH=1 to override).\n' "$remote_ref" >&2
+			exit 1
+		fi
+		;;
+	esac
+
+	if [[ "$local_oid" =~ ^0+$ ]] && [[ "$allow_delete" != 1 ]]; then
+		printf 'pre-push blocked: deleting remote ref %s is disabled (set DOTFILES_ALLOW_DELETE_PUSH=1 to override).\n' "$remote_ref" >&2
+		exit 1
+	fi
+done <<<"$payload"
+
+common_dir="$(git rev-parse --git-common-dir 2>/dev/null || true)"
+if [[ -n "$common_dir" ]]; then
+	local_hook="$common_dir/hooks/pre-push"
+	if [[ -x "$local_hook" ]] && [[ "$(realpath -- "$local_hook")" != "$(realpath -- "$0")" ]]; then
+		if [[ -n "$payload" ]]; then
+			"$local_hook" "$@" <<<"$payload"
+		else
+			"$local_hook" "$@" </dev/null
+		fi
+	fi
+fi

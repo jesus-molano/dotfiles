@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""One local provider preference; switching never starts or closes a client."""
+"""Local AI provider and active clients preference; switching never starts or closes a client."""
 import argparse
 import fcntl
+import json
 import os
 from pathlib import Path
 import re
@@ -11,6 +12,8 @@ import tomllib
 import uuid
 
 ORDER = ('antigravity', 'claude', 'codex', 't3code')
+CLIENT_ORDER = ('claude', 'antigravity', 'codex')
+DEFAULT_CLIENTS = ['claude', 'antigravity']
 PROVIDERS = {
     'antigravity': {
         'desktop': 'antigravity',
@@ -43,11 +46,17 @@ PROVIDERS = {
 }
 
 
-def write_provider(path: Path, home: Path, raw: bytes, config: dict, target_provider: str) -> None:
+def write_ai_table(path: Path, home: Path, raw: bytes, config: dict, target_provider: str | None,
+                   target_clients: list[str] | None) -> None:
     if path.is_symlink() or any(p.is_symlink() for p in path.parents if p != home):
         parser.error('El host local no puede atravesar enlaces simbólicos')
     text = raw.decode('utf-8')
-    block = f'[ai]\nprovider = "{target_provider}"\n'
+    lines = ['[ai]']
+    if target_provider is not None:
+        lines.append(f'provider = "{target_provider}"')
+    if target_clients is not None:
+        lines.append('clients = ' + json.dumps(target_clients))
+    block = '\n'.join(lines) + '\n'
     pattern = r'^\[ai\][ \t]*(?:#[^\n]*)?\n.*?(?=^\[|\Z)'
     if re.search(pattern, text, flags=re.M | re.S):
         text = re.sub(pattern, block + '\n', text, flags=re.M | re.S)
@@ -85,7 +94,8 @@ def write_provider(path: Path, home: Path, raw: bytes, config: dict, target_prov
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument(
     'action',
-    choices=['get', 'set', 'cycle', 'list', 'desktop', 'cli', 'class', 'workspace', 'label'],
+    choices=['get', 'set', 'cycle', 'list', 'clients', 'enable', 'disable',
+             'desktop', 'cli', 'class', 'workspace', 'label'],
     nargs='?',
     default='get',
 )
@@ -96,22 +106,57 @@ path = Path(os.environ.get('XDG_CONFIG_HOME', home / '.config')) / 'dotfiles/hos
 raw = path.read_bytes() if path.exists() else b'schema = 1\nbundles = []\n'
 config = tomllib.loads(raw.decode('utf-8'))
 settings = config.get('ai', {})
-if not isinstance(settings, dict) or set(settings) - {'provider'}:
-    parser.error('La tabla ai solo admite provider')
+if not isinstance(settings, dict) or set(settings) - {'provider', 'clients'}:
+    parser.error('La tabla ai solo admite provider y clients')
+has_provider = 'provider' in settings
 provider = settings.get('provider', 'claude')
 if provider not in PROVIDERS:
     parser.error('ai.provider debe ser antigravity, claude, codex o t3code')
+has_clients = 'clients' in settings
+clients = settings.get('clients', DEFAULT_CLIENTS)
+if (not isinstance(clients, list) or not clients
+        or any(item not in CLIENT_ORDER for item in clients)
+        or len(set(clients)) != len(clients)):
+    parser.error('ai.clients debe ser una lista no vacía sin duplicados de claude, antigravity, codex')
+clients = [c for c in CLIENT_ORDER if c in clients]
+stored_clients = clients if has_clients else None
 
 if args.action == 'list':
     print('\n'.join(ORDER))
+elif args.action == 'clients':
+    print(','.join(clients))
+elif args.action == 'enable':
+    if args.provider not in CLIENT_ORDER:
+        parser.error('enable requiere antigravity, claude o codex')
+    next_clients = [c for c in CLIENT_ORDER if c in set(clients) | {args.provider}]
+    write_ai_table(path, home, raw, config, provider if has_provider else None, next_clients)
+    print(','.join(next_clients))
+elif args.action == 'disable':
+    if args.provider not in CLIENT_ORDER:
+        parser.error('disable requiere antigravity, claude o codex')
+    next_clients = [c for c in CLIENT_ORDER if c in clients and c != args.provider]
+    if not next_clients:
+        parser.error('Debe quedar al menos un cliente activo')
+    next_provider = provider if has_provider else None
+    if provider == args.provider:
+        next_provider = next_clients[0] if next_clients else 't3code'
+    write_ai_table(path, home, raw, config, next_provider, next_clients)
+    print(','.join(next_clients))
 elif args.action == 'set':
     if not args.provider:
         parser.error('set requiere proveedor')
-    write_provider(path, home, raw, config, args.provider)
+    next_clients = stored_clients
+    if args.provider in CLIENT_ORDER and args.provider not in clients:
+        next_clients = [c for c in CLIENT_ORDER if c in set(clients) | {args.provider}]
+    write_ai_table(path, home, raw, config, args.provider, next_clients)
     print(args.provider)
 elif args.action == 'cycle':
-    next_provider = ORDER[(ORDER.index(provider) + 1) % len(ORDER)]
-    write_provider(path, home, raw, config, next_provider)
+    active_cycle = [item for item in ORDER if item == 't3code' or item in clients]
+    if provider in active_cycle:
+        next_provider = active_cycle[(active_cycle.index(provider) + 1) % len(active_cycle)]
+    else:
+        next_provider = active_cycle[0]
+    write_ai_table(path, home, raw, config, next_provider, stored_clients)
     print(next_provider)
 else:
     selected = args.provider or provider
