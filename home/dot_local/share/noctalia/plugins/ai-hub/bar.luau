@@ -127,7 +127,8 @@ local function refresh(quick)
 	pendingRefresh = false
 	requestGeneration = requestGeneration + 1
 	local myGeneration = requestGeneration
-	local cmd = quick and "ai-hub-status --no-quota" or "timeout 15s ai-hub-status"
+	-- Exceed ai-hub-status's 25s per-provider timeout so partial JSON still returns.
+	local cmd = quick and "ai-hub-status --no-quota" or "timeout 30s ai-hub-status"
 	noctalia.runAsync(cmd, function(result)
 		requestInFlight = false
 		if myGeneration == requestGeneration and result ~= nil and result.exitCode == 0 then
@@ -144,7 +145,7 @@ local function refresh(quick)
 			pendingQuick = false
 			refresh(nextQuick)
 		end
-	end, 17000)
+	end, 32000)
 end
 
 noctalia.state.watch("ai_hub.command", function(value)

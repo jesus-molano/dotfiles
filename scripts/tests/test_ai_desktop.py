@@ -410,6 +410,40 @@ fi''')
         )
         self.assertGreaterEqual(plugin_manifest['panel'][0]['height'], 500)
 
+    def test_ai_hub_status_timeout_is_concise_and_bar_budget_exceeds_provider_timeout(self):
+        cfg = self.home / '.config/codexbar/config.json'
+        cfg.parent.mkdir(parents=True)
+        cfg.write_text(json.dumps({
+            'version': 1,
+            'providers': [
+                {'id': 'claude', 'enabled': True},
+                {'id': 'codex', 'enabled': True},
+            ]
+        }))
+        self.script('codexbar', '''if [[ "$*" == *"--provider claude"* ]]; then
+  sleep 1
+elif [[ "$*" == *"--provider codex"* ]]; then
+  printf '[{"provider":"codex","usage":{"primary":{"usedPercent":20,"windowMinutes":43200}}}]'
+fi''')
+        proc = subprocess.run(
+            [str(HUB_STATUS)],
+            env=dict(self.env, CODEXBAR_CONFIG=str(cfg), CODEXBAR_BIN=str(self.bin / 'codexbar'),
+                     CODEXBAR_TIMEOUT='0.2'),
+            capture_output=True, text=True, check=True,
+        )
+        data = json.loads(proc.stdout)
+        by_id = {row['id']: row for row in data['providers']}
+        self.assertIsNone(by_id['claude']['remaining'])
+        self.assertEqual(by_id['claude']['error'], 'CodexBar timed out after 0.2s')
+        self.assertNotIn("Command '[", by_id['claude']['error'])
+        self.assertEqual(by_id['codex']['remaining'], 80)
+
+        hub_src = HUB_STATUS.read_text(encoding='utf-8')
+        self.assertIn('DEFAULT_CODEXBAR_TIMEOUT = 25.0', hub_src)
+        bar_src = (ROOT / 'home/dot_local/share/noctalia/plugins/ai-hub/bar.luau').read_text(encoding='utf-8')
+        self.assertIn('timeout 30s ai-hub-status', bar_src)
+        self.assertIn('32000', bar_src)
+
 
 if __name__ == '__main__':
     unittest.main()
