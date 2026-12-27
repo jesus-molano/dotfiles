@@ -7,6 +7,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import time
@@ -104,7 +105,10 @@ def relative_reset(window: dict) -> str:
         except ValueError:
             pass
     desc = window.get("resetDescription")
-    return str(desc) if isinstance(desc, str) else ""
+    if isinstance(desc, str):
+        # panel.luau prepends "Resets "; strip any leading label emitted by CodexBar CLI fallbacks.
+        return re.sub(r"(?i)^resets\s*", "", desc.strip())
+    return ""
 
 
 def format_diagnostic(entry: dict) -> str:

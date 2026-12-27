@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import tomllib
@@ -252,7 +253,20 @@ fi''')
         self.assertEqual(by_id['antigravity']['window'], '7d')
         self.assertEqual(by_id['codex']['remaining'], 75)
         self.assertEqual(by_id['codex']['window'], '5h')
+        self.assertEqual(by_id['codex']['reset'], '2h')
         self.assertFalse(by_id['claude']['enabled'])
+
+        # Strip duplicate leading "Resets" emitted by CodexBar CLI fallbacks.
+        self.script('codexbar', '''if [[ "$*" == *"--provider antigravity"* ]]; then
+  printf '[{"provider":"antigravity","usage":{"primary":{"usedPercent":10,"windowMinutes":300,"resetDescription":"Resets 6:30pm (Atlantic/Canary)"}}}]'
+elif [[ "$*" == *"--provider codex"* ]]; then
+  printf '[{"provider":"codex","usage":{"primary":{"usedPercent":10,"windowMinutes":300,"resetDescription":"Resets6:30pm(Atlantic/Canary)·3h36mof5h"}}}]'
+fi''')
+        proc_reset = subprocess.run([str(HUB_STATUS)], env=dict(self.env, CODEXBAR_CONFIG=str(cfg),
+                                    CODEXBAR_BIN=str(self.bin / 'codexbar')), capture_output=True, text=True, check=True)
+        by_id_reset = {row['id']: row for row in json.loads(proc_reset.stdout)['providers']}
+        self.assertEqual(by_id_reset['antigravity']['reset'], '6:30pm (Atlantic/Canary)')
+        self.assertEqual(by_id_reset['codex']['reset'], '6:30pm(Atlantic/Canary)·3h36mof5h')
 
     def test_ai_hub_status_does_not_report_offline_or_unknown_usage_as_full(self):
         cfg = self.home / '.config/codexbar/config.json'
@@ -281,6 +295,22 @@ fi''')
         )
         self.assertEqual(by_id['codex']['remaining'], 65)
         self.assertEqual(by_id['codex']['error'], '')
+
+        # CodexBar 0.88.3 offline diagnostic advises `agy login`.
+        self.script('codexbar', '''if [[ "$*" == *"--provider antigravity"* ]]; then
+  printf '[{"provider":"antigravity","source":"offline","diagnostic":"Live Antigravity usage is unavailable; showing offline data. Antigravity CLI is signed out. Run agy login in a terminal, then refresh.","usage":{"primary":null,"secondary":null,"tertiary":null,"extraRateWindows":[{"title":"Offline · 3 conversations","usageKnown":false,"window":{"usedPercent":0}}]}}]'
+elif [[ "$*" == *"--provider codex"* ]]; then
+  printf '[{"provider":"codex","source":"oauth","usage":{"primary":{"usedPercent":24,"windowMinutes":43200}}}]'
+fi''')
+        proc2 = subprocess.run([str(HUB_STATUS)], env=dict(self.env, CODEXBAR_CONFIG=str(cfg),
+                               CODEXBAR_BIN=str(self.bin / 'codexbar')), capture_output=True, text=True, check=True)
+        by_id2 = {row['id']: row for row in json.loads(proc2.stdout)['providers']}
+        self.assertIsNone(by_id2['antigravity']['remaining'])
+        self.assertEqual(
+            by_id2['antigravity']['error'],
+            'Antigravity CLI is signed out. Run agy login in a terminal, then refresh.',
+        )
+        self.assertEqual(by_id2['codex']['remaining'], 76)
 
     def test_t3code_opens_project_via_t3_app_and_toggles_cleanly(self):
         repo = self.home / 'T3 Repo'
@@ -443,6 +473,267 @@ fi''')
         bar_src = (ROOT / 'home/dot_local/share/noctalia/plugins/ai-hub/bar.luau').read_text(encoding='utf-8')
         self.assertIn('timeout 30s ai-hub-status', bar_src)
         self.assertIn('32000', bar_src)
+
+    def test_ai_hub_refresh_coalescing_and_loading_state(self):
+        bar_path = ROOT / 'home/dot_local/share/noctalia/plugins/ai-hub/bar.luau'
+        panel_path = ROOT / 'home/dot_local/share/noctalia/plugins/ai-hub/panel.luau'
+        bar_src = bar_path.read_text(encoding='utf-8')
+        panel_src = panel_path.read_text(encoding='utf-8')
+        for marker in (
+            'ai_hub.refreshing',
+            'value.invalidate == true',
+            'value.force == true',
+            'started == false',
+            'refreshError',
+            'Status refresh timed out',
+            'Status refresh failed',
+        ):
+            self.assertIn(marker, bar_src)
+        for marker in (
+            'ai_hub.refreshing',
+            'Refreshing…',
+            'refreshError',
+            'requestRefresh(false, nil, true)',
+            'requestRefresh(false, nil, false, true)',
+        ):
+            self.assertIn(marker, panel_src)
+
+    @unittest.skipUnless(shutil.which('lua'), 'lua runtime required')
+    def test_ai_hub_lua_refresh_state_machine(self):
+        bar_path = ROOT / 'home/dot_local/share/noctalia/plugins/ai-hub/bar.luau'
+        panel_path = ROOT / 'home/dot_local/share/noctalia/plugins/ai-hub/panel.luau'
+        lua_bin = shutil.which('lua')
+        harness = r'''
+local barPath, panelPath = arg[1], arg[2]
+local state = {}
+local watchers = {}
+local asyncQueue = {}
+local rejectNextAsync = false
+local lastPanelTree = nil
+local payloads = {}
+
+local function clone(v)
+	if type(v) ~= "table" then return v end
+	local out = {}
+	for k, item in pairs(v) do out[k] = clone(item) end
+	return out
+end
+
+local function makeUi()
+	local function node(kind)
+		return function(props, children)
+			return { kind = kind, props = props or {}, children = children or {} }
+		end
+	end
+	return setmetatable({}, { __index = function(_, k) return node(k) end })
+end
+
+local function hasText(node, target)
+	if type(node) ~= "table" then return false end
+	if node.props and node.props.text == target then return true end
+	for _, child in ipairs(node.children or {}) do
+		if hasText(child, target) then return true end
+	end
+	return false
+end
+
+local function findButton(node, onClick)
+	if type(node) ~= "table" then return nil end
+	if node.kind == "button" and node.props and node.props.onClick == onClick then
+		return node
+	end
+	for _, child in ipairs(node.children or {}) do
+		local found = findButton(child, onClick)
+		if found ~= nil then return found end
+	end
+	return nil
+end
+
+local function findRow(data, id)
+	for _, row in ipairs(data.providers or {}) do
+		if row.id == id then return row end
+	end
+	return nil
+end
+
+local function makeNoctalia()
+	return {
+		getConfig = function() return 180 end,
+		setUpdateInterval = function() end,
+		togglePanel = function() end,
+		notifyError = function() error("unexpected notifyError") end,
+		runAsync = function(cmd, cb, timeoutMs)
+			if rejectNextAsync then
+				return false
+			end
+			asyncQueue[#asyncQueue + 1] = { cmd = cmd, cb = cb, timeoutMs = timeoutMs }
+			return true
+		end,
+		json = {
+			decode = function(s) return clone(payloads[s]) end,
+		},
+		state = {
+			get = function(k) return clone(state[k]) end,
+			set = function(k, v)
+				state[k] = clone(v)
+				for _, fn in ipairs(watchers[k] or {}) do
+					fn(clone(v))
+				end
+			end,
+			watch = function(k, fn)
+				watchers[k] = watchers[k] or {}
+				watchers[k][#watchers[k] + 1] = fn
+			end,
+		},
+	}
+end
+
+local noctalia = makeNoctalia()
+local barEnv = setmetatable({
+	noctalia = noctalia,
+	ui = makeUi(),
+	barWidget = {
+		isVertical = function() return false end,
+		render = function() end,
+		setTooltip = function() end,
+	},
+}, { __index = _G })
+
+local panelEnv = setmetatable({
+	noctalia = noctalia,
+	ui = makeUi(),
+	panel = {
+		render = function(tree) lastPanelTree = tree end,
+		close = function() end,
+	},
+}, { __index = _G })
+
+local function snap(claudeRemaining, agy)
+	return {
+		active = "t3code",
+		providers = {
+			agy,
+			{ id = "claude", label = "Claude", enabled = true, remaining = claudeRemaining, window = "5h", reset = "in 1h", error = "" },
+		},
+	}
+end
+
+payloads.s1 = snap(89, { id = "antigravity", label = "Antigravity", enabled = false, remaining = nil, window = "", reset = "", error = "" })
+payloads.s2_stale = snap(89, { id = "antigravity", label = "Antigravity", enabled = false, remaining = nil, window = "", reset = "", error = "" })
+local agyErr = "Antigravity CLI is signed out. Run agy login in a terminal, then refresh."
+payloads.s3 = snap(89, { id = "antigravity", label = "Antigravity", enabled = true, remaining = nil, window = "", reset = "", error = agyErr })
+payloads.s4 = snap(88, { id = "antigravity", label = "Antigravity", enabled = true, remaining = nil, window = "", reset = "", error = "" })
+payloads.s5 = snap(87, { id = "antigravity", label = "Antigravity", enabled = true, remaining = nil, window = "", reset = "", error = "" })
+
+local barChunk, barErr = loadfile(barPath, "t", barEnv)
+assert(barChunk, barErr)
+barChunk()
+local panelChunk, panelErr = loadfile(panelPath, "t", panelEnv)
+assert(panelChunk, panelErr)
+panelChunk()
+
+-- 0. Initial load failure shows timeout error instead of staying on "Loading…".
+assert(#asyncQueue == 1, "expected 1 startup request")
+assert(asyncQueue[1].cmd == "timeout 30s ai-hub-status")
+assert(state["ai_hub.refreshing"] == true)
+panelEnv.onOpen()
+assert(#asyncQueue == 1, "onOpen should coalesce onto in-flight full refresh")
+assert(hasText(lastPanelTree, "Loading AI provider status…"))
+local refreshBtn = findButton(lastPanelTree, "onRefresh")
+assert(refreshBtn ~= nil and refreshBtn.props.glyph == "loader-2" and refreshBtn.props.tooltip == "Refreshing…")
+asyncQueue[1].cb({ exitCode = 124, stdout = "" })
+assert(state["ai_hub.refreshing"] == false)
+assert(state["ai_hub.data"].refreshError == "Status refresh timed out")
+assert(hasText(lastPanelTree, "Status refresh timed out"))
+assert(not hasText(lastPanelTree, "Loading AI provider status…"))
+
+-- 1 & 2. Refresh while error is shown updates header button and coalesces onOpen.
+panelEnv.onRefresh()
+assert(#asyncQueue == 2)
+assert(state["ai_hub.refreshing"] == true)
+refreshBtn = findButton(lastPanelTree, "onRefresh")
+assert(refreshBtn ~= nil and refreshBtn.props.glyph == "loader-2" and refreshBtn.props.tooltip == "Refreshing…")
+panelEnv.onOpen()
+assert(#asyncQueue == 2, "onOpen should coalesce onto in-flight full refresh")
+asyncQueue[2].cb({ exitCode = 0, stdout = "s1" })
+assert(state["ai_hub.data"].active == "t3code")
+assert(findRow(state["ai_hub.data"], "claude").remaining == 89)
+assert(state["ai_hub.refreshing"] == false)
+refreshBtn = findButton(lastPanelTree, "onRefresh")
+assert(refreshBtn ~= nil and refreshBtn.props.glyph == "refresh" and refreshBtn.props.tooltip == "Refresh")
+
+-- 3. Toggle Antigravity while request #3 is in flight shows Refreshing…, invalidates #3, queues #4.
+panelEnv.onRefresh()
+assert(#asyncQueue == 3)
+local req3 = asyncQueue[3]
+assert(state["ai_hub.refreshing"] == true)
+
+panelEnv.onToggleAntigravity()
+assert(#asyncQueue == 4)
+assert(asyncQueue[4].cmd == "codexbar config enable --provider antigravity --json")
+asyncQueue[4].cb({ exitCode = 0, stdout = "" })
+assert(hasText(lastPanelTree, "Refreshing…"), "expected Refreshing… after enabling")
+assert(not hasText(lastPanelTree, "Enabled"), "must not flash Enabled after enabling")
+
+-- Reopening the panel again must not invalidate the queued post-toggle refresh.
+panelEnv.onOpen()
+req3.cb({ exitCode = 0, stdout = "s2_stale" })
+assert(findRow(state["ai_hub.data"], "antigravity").enabled == true, "stale request #3 must be discarded")
+assert(#asyncQueue == 5, "expected queued request #4 to start")
+local req4 = asyncQueue[5]
+assert(req4.cmd == "timeout 30s ai-hub-status")
+req4.cb({ exitCode = 0, stdout = "s3" })
+assert(hasText(lastPanelTree, agyErr), "expected exact Antigravity signed-out diagnostic")
+assert(state["ai_hub.refreshing"] == false)
+
+-- 4. Clicking Refresh while #5 is in flight lets #5 apply, then runs follow-up #6.
+panelEnv.onRefresh()
+assert(#asyncQueue == 6)
+local req5 = asyncQueue[6]
+panelEnv.onRefresh()
+assert(#asyncQueue == 6, "force refresh should wait for #5 instead of overlapping")
+req5.cb({ exitCode = 0, stdout = "s4" })
+assert(findRow(state["ai_hub.data"], "claude").remaining == 88, "request #5 must still apply")
+assert(#asyncQueue == 7, "expected follow-up request #6")
+asyncQueue[7].cb({ exitCode = 0, stdout = "s5" })
+assert(findRow(state["ai_hub.data"], "claude").remaining == 87)
+assert(state["ai_hub.refreshing"] == false)
+
+-- 5. Timeout (exit 124) marks blank enabled rows as timed out without wiping healthy rows.
+noctalia.state.set("ai_hub.data", snap(89, { id = "antigravity", label = "Antigravity", enabled = true, remaining = nil, window = "", reset = "", error = "" }))
+panelEnv.onRefresh()
+assert(#asyncQueue == 8)
+asyncQueue[8].cb({ exitCode = 124, stdout = "" })
+assert(findRow(state["ai_hub.data"], "antigravity").error == "Status refresh timed out")
+assert(findRow(state["ai_hub.data"], "claude").remaining == 89)
+assert(hasText(lastPanelTree, "Status refresh timed out"))
+assert(state["ai_hub.refreshing"] == false)
+
+-- 6. runAsync returning false clears flags, surfaces error, and allows subsequent refreshes.
+noctalia.state.set("ai_hub.data", snap(89, { id = "antigravity", label = "Antigravity", enabled = true, remaining = nil, window = "", reset = "", error = "" }))
+rejectNextAsync = true
+panelEnv.onRefresh()
+assert(#asyncQueue == 8, "rejected runAsync must not queue a callback")
+assert(state["ai_hub.refreshing"] == false)
+assert(findRow(state["ai_hub.data"], "antigravity").error == "Status refresh failed")
+assert(hasText(lastPanelTree, "Status refresh failed"))
+rejectNextAsync = false
+panelEnv.onRefresh()
+assert(#asyncQueue == 9, "subsequent refresh must start after runAsync rejection")
+assert(state["ai_hub.refreshing"] == true)
+asyncQueue[9].cb({ exitCode = 0, stdout = "s3" })
+assert(state["ai_hub.refreshing"] == false)
+print("LUA_HARNESS_OK")
+'''
+        proc = subprocess.run(
+            [lua_bin, '-', str(bar_path), str(panel_path)],
+            input=harness,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
+        self.assertIn('LUA_HARNESS_OK', proc.stdout)
 
 
 if __name__ == '__main__':

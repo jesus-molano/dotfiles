@@ -3,6 +3,7 @@
 
 local stateData = nil
 local panelOpen = false
+local isRefreshing = false
 local commandSeq = 0
 local pendingToggles = {}
 
@@ -31,7 +32,7 @@ local function findProviderRow(id)
 	return nil
 end
 
-local function requestRefresh(quick, activeOverride)
+local function requestRefresh(quick, activeOverride, invalidate, force)
 	-- Include a monotonic seq so rapid commands within the same second are not deduplicated.
 	commandSeq = commandSeq + 1
 	local payload = {
@@ -42,6 +43,12 @@ local function requestRefresh(quick, activeOverride)
 	}
 	if activeOverride ~= nil then
 		payload.activeOverride = activeOverride
+	end
+	if invalidate == true then
+		payload.invalidate = true
+	end
+	if force == true then
+		payload.force = true
 	end
 	noctalia.state.set("ai_hub.command", payload)
 end
@@ -65,7 +72,12 @@ local function render()
 			}),
 		}),
 		ui.row({ align = "center", gap = 2 }, {
-			ui.button({ glyph = "refresh", variant = "ghost", tooltip = "Refresh", onClick = "onRefresh" }),
+			ui.button({
+				glyph = isRefreshing and "loader-2" or "refresh",
+				variant = "ghost",
+				tooltip = isRefreshing and "Refreshing…" or "Refresh",
+				onClick = "onRefresh",
+			}),
 			ui.button({ glyph = "x", variant = "ghost", tooltip = "Close", onClick = "onCloseClicked" }),
 		}),
 	})
@@ -111,10 +123,22 @@ local function render()
 	local cards = {}
 	local providers = type(stateData) == "table" and type(stateData.providers) == "table" and stateData.providers or {}
 	if #providers == 0 then
-		cards[#cards + 1] = ui.row({ fill = "on_surface/0.05", radius = 10, padding = 12, gap = 8, align = "center" }, {
-			ui.glyph({ name = "loader-2", size = 16, color = "primary" }),
-			ui.label({ text = "Loading AI provider status…", fontSize = 12, color = "on_surface_variant" }),
-		})
+		local refreshError = type(stateData) == "table"
+			and type(stateData.refreshError) == "string"
+			and stateData.refreshError ~= ""
+			and stateData.refreshError
+			or nil
+		if refreshError ~= nil and not isRefreshing then
+			cards[#cards + 1] = ui.row({ fill = "on_surface/0.05", radius = 10, padding = 12, gap = 8, align = "center" }, {
+				ui.glyph({ name = "alert-circle", size = 16, color = "error" }),
+				ui.label({ text = refreshError, fontSize = 12, color = "error", maxLines = 2 }),
+			})
+		else
+			cards[#cards + 1] = ui.row({ fill = "on_surface/0.05", radius = 10, padding = 12, gap = 8, align = "center" }, {
+				ui.glyph({ name = "loader-2", size = 16, color = "primary" }),
+				ui.label({ text = "Loading AI provider status…", fontSize = 12, color = "on_surface_variant" }),
+			})
+		end
 	else
 		for _, row in ipairs(providers) do
 			local pid = type(row) == "table" and tostring(row.id or "") or ""
@@ -137,6 +161,8 @@ local function render()
 						if rst ~= "" then
 							statusText = statusText .. " · " .. rst
 						end
+					elseif isRefreshing then
+						statusText = "Refreshing…"
 					else
 						statusText = "Enabled"
 					end
@@ -232,7 +258,7 @@ local function switchProvider(id)
 				stateData.active = id
 			end
 			noctalia.state.set("ai_hub.data", stateData)
-			requestRefresh(false, id)
+			requestRefresh(false, id, true)
 			render()
 		end
 	end, 5000)
@@ -261,7 +287,10 @@ local function toggleProvider(id)
 				currentRow.error = ""
 				noctalia.state.set("ai_hub.data", stateData)
 			end
-			requestRefresh(false)
+			if nextEnabled then
+				isRefreshing = true
+			end
+			requestRefresh(false, nil, true)
 			render()
 		else
 			local meta = PROVIDER_META[id]
@@ -279,12 +308,21 @@ noctalia.state.watch("ai_hub.data", function(value)
 	end
 end)
 
+noctalia.state.watch("ai_hub.refreshing", function(value)
+	local nextRefreshing = value == true
+	if isRefreshing ~= nextRefreshing then
+		isRefreshing = nextRefreshing
+		render()
+	end
+end)
+
 function onOpen(_context)
 	panelOpen = true
 	local existing = noctalia.state.get("ai_hub.data")
 	if type(existing) == "table" then
 		stateData = existing
 	end
+	isRefreshing = noctalia.state.get("ai_hub.refreshing") == true
 	render()
 	requestRefresh(false)
 end
@@ -298,7 +336,7 @@ function onCloseClicked()
 end
 
 function onRefresh()
-	requestRefresh(false)
+	requestRefresh(false, nil, false, true)
 end
 
 function onSelectAntigravity()

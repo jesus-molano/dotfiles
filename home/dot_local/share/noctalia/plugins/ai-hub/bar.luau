@@ -4,6 +4,7 @@
 local refreshIntervalSec = tonumber(noctalia.getConfig("refreshIntervalSec")) or 180
 local stateData = nil
 local requestInFlight = false
+local inFlightQuick = false
 local requestGeneration = 0
 local pendingRefresh = false
 local pendingQuick = false
@@ -117,40 +118,112 @@ local function render()
 	barWidget.setTooltip(tooltip)
 end
 
-local function refresh(quick)
-	if requestInFlight then
+local function setRefreshing(flag)
+	noctalia.state.set("ai_hub.refreshing", flag == true)
+end
+
+local function queueRefresh(quick)
+	local isQuick = quick == true
+	if pendingRefresh then
+		-- Never downgrade a pending full refresh to a quick metadata-only fetch.
+		pendingQuick = pendingQuick and isQuick
+	else
 		pendingRefresh = true
-		pendingQuick = pendingQuick and quick
+		pendingQuick = isQuick
+	end
+end
+
+local function applyRefreshError(errMsg)
+	if type(stateData) == "table" and type(stateData.providers) == "table" and #stateData.providers > 0 then
+		local changed = false
+		for _, row in ipairs(stateData.providers) do
+			if
+				type(row) == "table"
+				and row.enabled == true
+				and tonumber(row.remaining) == nil
+				and (row.error == nil or tostring(row.error) == "")
+			then
+				row.error = errMsg
+				changed = true
+			end
+		end
+		if changed then
+			noctalia.state.set("ai_hub.data", stateData)
+			render()
+		end
+	else
+		stateData = {
+			active = (type(stateData) == "table" and stateData.active) or "claude",
+			providers = {},
+			refreshError = errMsg,
+		}
+		noctalia.state.set("ai_hub.data", stateData)
+		render()
+	end
+end
+
+local function refresh(quick)
+	local isQuick = quick == true
+	if requestInFlight then
+		-- Coalesce onto an already-running full refresh; only queue to upgrade a quick one.
+		if inFlightQuick and not isQuick then
+			queueRefresh(false)
+		end
 		return
 	end
 	requestInFlight = true
+	inFlightQuick = isQuick
 	pendingRefresh = false
+	pendingQuick = false
 	requestGeneration = requestGeneration + 1
 	local myGeneration = requestGeneration
+	setRefreshing(not isQuick)
 	-- Exceed ai-hub-status's 25s per-provider timeout so partial JSON still returns.
-	local cmd = quick and "ai-hub-status --no-quota" or "timeout 30s ai-hub-status"
-	noctalia.runAsync(cmd, function(result)
+	local cmd = isQuick and "ai-hub-status --no-quota" or "timeout 30s ai-hub-status"
+	local started = noctalia.runAsync(cmd, function(result)
 		requestInFlight = false
+		inFlightQuick = false
+		local applied = false
 		if myGeneration == requestGeneration and result ~= nil and result.exitCode == 0 then
 			local decoded = noctalia.json.decode(result.stdout or "")
 			if type(decoded) == "table" and decoded.active ~= nil then
 				stateData = decoded
 				noctalia.state.set("ai_hub.data", decoded)
 				render()
+				applied = true
 			end
+		end
+		if not applied and not isQuick and myGeneration == requestGeneration then
+			local errMsg = (result ~= nil and result.exitCode == 124) and "Status refresh timed out" or "Status refresh failed"
+			applyRefreshError(errMsg)
 		end
 		if pendingRefresh then
 			local nextQuick = pendingQuick
 			pendingRefresh = false
 			pendingQuick = false
 			refresh(nextQuick)
+		else
+			setRefreshing(false)
 		end
 	end, 32000)
+	-- Noctalia returns false without calling the callback when its concurrent command cap is hit.
+	if started == false then
+		requestInFlight = false
+		inFlightQuick = false
+		pendingRefresh = false
+		pendingQuick = false
+		if not isQuick and myGeneration == requestGeneration then
+			applyRefreshError("Status refresh failed")
+		end
+		setRefreshing(false)
+	end
 end
 
 noctalia.state.watch("ai_hub.command", function(value)
 	if type(value) == "table" and value.action == "refresh" then
-		requestGeneration = requestGeneration + 1
+		local isQuick = value.quick == true
+		local invalidate = value.invalidate == true or value.activeOverride ~= nil
+		local force = value.force == true
 		if value.activeOverride ~= nil then
 			if type(stateData) ~= "table" then
 				stateData = { active = value.activeOverride, providers = {} }
@@ -160,10 +233,16 @@ noctalia.state.watch("ai_hub.command", function(value)
 			render()
 		end
 		if requestInFlight then
-			pendingRefresh = true
-			pendingQuick = value.quick == true
+			-- Invalidate only after mutations so an in-flight pre-change snapshot is discarded.
+			if invalidate then
+				requestGeneration = requestGeneration + 1
+				queueRefresh(isQuick)
+			elseif force or (inFlightQuick and not isQuick) then
+				-- Let the in-flight refresh apply first, then run one follow-up fetch.
+				queueRefresh(isQuick)
+			end
 		else
-			refresh(value.quick == true)
+			refresh(isQuick)
 		end
 	end
 end)
@@ -199,6 +278,7 @@ if type(existing) == "table" then
 	stateData = existing
 end
 
+setRefreshing(false)
 noctalia.setUpdateInterval(refreshIntervalSec * 1000)
 render()
 refresh(false)
