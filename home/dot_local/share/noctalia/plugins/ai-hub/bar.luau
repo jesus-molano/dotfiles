@@ -28,11 +28,65 @@ local function activeRow()
 	return nil
 end
 
+local function getRowWindows(row)
+	if type(row) ~= "table" then
+		return {}
+	end
+	local windows = {}
+	if type(row.windows) == "table" and #row.windows > 0 then
+		for _, item in ipairs(row.windows) do
+			if type(item) == "table" and tonumber(item.remaining) ~= nil then
+				windows[#windows + 1] = {
+					window = tostring(item.window or ""),
+					remaining = tonumber(item.remaining),
+					reset = tostring(item.reset or ""),
+				}
+			end
+		end
+	end
+	if #windows == 0 and tonumber(row.remaining) ~= nil then
+		windows[1] = {
+			window = tostring(row.window or ""),
+			remaining = tonumber(row.remaining),
+			reset = tostring(row.reset or ""),
+		}
+	end
+	return windows
+end
+
+local function formatWindowsSummary(windows, compactBar)
+	if #windows == 0 then
+		return nil
+	end
+	local limit = math.min(#windows, 2)
+	local omitLabels = false
+	if compactBar == true and limit >= 2 then
+		for i = 1, limit do
+			if #windows[i].window > 4 then
+				omitLabels = true
+				break
+			end
+		end
+	end
+	local parts = {}
+	for i = 1, limit do
+		local win = windows[i]
+		local pct = string.format("%d%%", math.floor(win.remaining + 0.5))
+		if omitLabels or win.window == "" then
+			parts[#parts + 1] = pct
+		else
+			parts[#parts + 1] = win.window .. " " .. pct
+		end
+	end
+	return table.concat(parts, " · ")
+end
+
 local function render()
 	local activeId = type(stateData) == "table" and tostring(stateData.active or "claude") or "claude"
 	local meta = PROVIDER_META[activeId] or PROVIDER_META.claude
 	local current = activeRow()
-	local remaining = current ~= nil and tonumber(current.remaining) or nil
+	local windows = getRowWindows(current)
+	local summary = formatWindowsSummary(windows, true)
 
 	local vertical = barWidget.isVertical()
 
@@ -40,7 +94,8 @@ local function render()
 		local children = {
 			ui.glyph({ name = meta.glyph, size = 14, color = meta.color }),
 		}
-		if remaining ~= nil then
+		if #windows == 1 then
+			local remaining = windows[1].remaining
 			children[#children + 1] = ui.label({
 				text = string.format("%d%%", math.floor(remaining + 0.5)),
 				fontSize = 10,
@@ -56,6 +111,25 @@ local function render()
 				width = 22,
 				height = 3,
 			})
+		elseif #windows >= 2 then
+			for i = 1, 2 do
+				local remaining = windows[i].remaining
+				children[#children + 1] = ui.label({
+					text = string.format("%d%%", math.floor(remaining + 0.5)),
+					fontSize = 9,
+					fontWeight = "semibold",
+					color = "on_surface",
+					maxLines = 1,
+				})
+				children[#children + 1] = ui.progress({
+					progress = math.max(0, math.min(1, remaining / 100)),
+					fill = meta.color,
+					track = "on_surface/0.16",
+					radius = 2,
+					width = 22,
+					height = 2,
+				})
+			end
 		else
 			children[#children + 1] = ui.label({
 				text = meta.short,
@@ -72,7 +146,8 @@ local function render()
 			ui.label({ text = meta.short, fontSize = 11, fontWeight = "bold", color = "on_surface", maxLines = 1 }),
 		}
 
-		if remaining ~= nil then
+		if #windows == 1 then
+			local remaining = windows[1].remaining
 			children[#children + 1] = ui.progress({
 				progress = math.max(0, math.min(1, remaining / 100)),
 				fill = meta.color,
@@ -82,8 +157,28 @@ local function render()
 				height = 5,
 			})
 			children[#children + 1] = ui.label({
-				text = string.format("%d%%", math.floor(remaining + 0.5)),
+				text = summary,
 				fontSize = 11,
+				fontWeight = "semibold",
+				color = "on_surface",
+				maxLines = 1,
+			})
+		elseif #windows >= 2 then
+			local bars = {}
+			for i = 1, 2 do
+				bars[#bars + 1] = ui.progress({
+					progress = math.max(0, math.min(1, windows[i].remaining / 100)),
+					fill = meta.color,
+					track = "on_surface/0.16",
+					radius = 2,
+					width = 22,
+					height = 2,
+				})
+			end
+			children[#children + 1] = ui.column({ gap = 2, align = "center" }, bars)
+			children[#children + 1] = ui.label({
+				text = summary,
+				fontSize = 10,
 				fontWeight = "semibold",
 				color = "on_surface",
 				maxLines = 1,
@@ -102,11 +197,12 @@ local function render()
 				local rowMeta = PROVIDER_META[tostring(row.id or "")] or { label = tostring(row.label or "AI") }
 				local val = "Disabled"
 				if row.enabled == true then
+					local rowWindows = getRowWindows(row)
+					local rowSummary = formatWindowsSummary(rowWindows)
 					if row.error ~= nil and tostring(row.error) ~= "" then
 						val = "Error: " .. tostring(row.error)
-					elseif tonumber(row.remaining) ~= nil then
-						local win = (row.window ~= nil and tostring(row.window) ~= "") and (tostring(row.window) .. " ") or ""
-						val = win .. string.format("%d%% left", math.floor(tonumber(row.remaining) + 0.5))
+					elseif rowSummary ~= nil then
+						val = rowSummary .. " left"
 					else
 						val = "Ready"
 					end
@@ -140,7 +236,7 @@ local function applyRefreshError(errMsg)
 			if
 				type(row) == "table"
 				and row.enabled == true
-				and tonumber(row.remaining) == nil
+				and #getRowWindows(row) == 0
 				and (row.error == nil or tostring(row.error) == "")
 			then
 				row.error = errMsg

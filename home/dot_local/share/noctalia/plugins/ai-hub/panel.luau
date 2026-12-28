@@ -32,6 +32,76 @@ local function findProviderRow(id)
 	return nil
 end
 
+local function getRowWindows(row)
+	if type(row) ~= "table" then
+		return {}
+	end
+	local windows = {}
+	if type(row.windows) == "table" and #row.windows > 0 then
+		for _, item in ipairs(row.windows) do
+			if type(item) == "table" and tonumber(item.remaining) ~= nil then
+				windows[#windows + 1] = {
+					window = tostring(item.window or ""),
+					remaining = tonumber(item.remaining),
+					reset = tostring(item.reset or ""),
+				}
+			end
+		end
+	end
+	if #windows == 0 and tonumber(row.remaining) ~= nil then
+		windows[1] = {
+			window = tostring(row.window or ""),
+			remaining = tonumber(row.remaining),
+			reset = tostring(row.reset or ""),
+		}
+	end
+	return windows
+end
+
+local function renderWindowMeter(win, color)
+	local pct = math.floor(win.remaining + 0.5)
+	local leftParts = {}
+	if win.window ~= "" then
+		leftParts[#leftParts + 1] = ui.label({
+			text = win.window,
+			fontSize = 11,
+			fontWeight = "bold",
+			color = "on_surface",
+			maxLines = 1,
+		})
+	end
+	leftParts[#leftParts + 1] = ui.label({
+		text = string.format("%d%% left", pct),
+		fontSize = 11,
+		fontWeight = "semibold",
+		color = "on_surface_variant",
+		maxLines = 1,
+	})
+	local headerChildren = {
+		ui.row({ align = "center", gap = 6 }, leftParts),
+	}
+	if win.reset ~= "" then
+		headerChildren[#headerChildren + 1] = ui.label({
+			text = "Resets " .. win.reset,
+			fontSize = 10,
+			color = "on_surface_variant",
+			maxWidth = 210,
+			textAlign = "end",
+			maxLines = 1,
+		})
+	end
+	return ui.column({ gap = 3 }, {
+		ui.row({ align = "center", justify = "space_between", gap = 8 }, headerChildren),
+		ui.progress({
+			progress = math.max(0, math.min(1, win.remaining / 100)),
+			fill = color,
+			track = "on_surface/0.14",
+			radius = 4,
+			height = 5,
+		}),
+	})
+end
+
 local function requestRefresh(quick, activeOverride, invalidate, force)
 	-- Include a monotonic seq so rapid commands within the same second are not deduplicated.
 	commandSeq = commandSeq + 1
@@ -146,27 +216,9 @@ local function render()
 				local meta = PROVIDER_META[pid] or { glyph = "sparkles", color = "secondary", label = tostring(row.label or pid) }
 				local isEnabled = row.enabled == true
 				local isPending = pendingToggles[pid] == true
-				local statusText = "Disabled in CodexBar"
+				local rowWindows = getRowWindows(row)
+				local hasError = row.error ~= nil and tostring(row.error) ~= ""
 				local cardChildren = {}
-
-				if isPending then
-					statusText = "Updating CodexBar…"
-				elseif isEnabled then
-					if row.error ~= nil and tostring(row.error) ~= "" then
-						statusText = tostring(row.error)
-					elseif tonumber(row.remaining) ~= nil then
-						local win = (row.window ~= nil and tostring(row.window) ~= "") and (tostring(row.window) .. " · ") or ""
-						local rst = (row.reset ~= nil and tostring(row.reset) ~= "") and ("Resets " .. tostring(row.reset)) or ""
-						statusText = win .. string.format("%d%% left", math.floor(tonumber(row.remaining) + 0.5))
-						if rst ~= "" then
-							statusText = statusText .. " · " .. rst
-						end
-					elseif isRefreshing then
-						statusText = "Refreshing…"
-					else
-						statusText = "Enabled"
-					end
-				end
 
 				local rightControls = {}
 				if pid == activeId then
@@ -212,22 +264,48 @@ local function render()
 					ui.row({ align = "center", gap = 6 }, rightControls),
 				})
 
-				if isEnabled and tonumber(row.remaining) ~= nil then
-					cardChildren[#cardChildren + 1] = ui.progress({
-						progress = math.max(0, math.min(1, tonumber(row.remaining) / 100)),
-						fill = meta.color,
-						track = "on_surface/0.14",
-						radius = 6,
-						height = 6,
+				if isPending then
+					cardChildren[#cardChildren + 1] = ui.label({
+						text = "Updating CodexBar…",
+						fontSize = 11,
+						color = "on_surface_variant",
+						maxLines = 2,
+					})
+				elseif not isEnabled then
+					cardChildren[#cardChildren + 1] = ui.label({
+						text = "Disabled in CodexBar",
+						fontSize = 11,
+						color = "on_surface_variant",
+						maxLines = 2,
+					})
+				elseif hasError then
+					cardChildren[#cardChildren + 1] = ui.label({
+						text = tostring(row.error),
+						fontSize = 11,
+						color = "error",
+						maxLines = 2,
+					})
+				elseif #rowWindows > 0 then
+					local meterNodes = {}
+					for _, win in ipairs(rowWindows) do
+						meterNodes[#meterNodes + 1] = renderWindowMeter(win, meta.color)
+					end
+					cardChildren[#cardChildren + 1] = ui.column({ gap = 6 }, meterNodes)
+				elseif isRefreshing then
+					cardChildren[#cardChildren + 1] = ui.label({
+						text = "Refreshing…",
+						fontSize = 11,
+						color = "on_surface_variant",
+						maxLines = 2,
+					})
+				else
+					cardChildren[#cardChildren + 1] = ui.label({
+						text = "Enabled",
+						fontSize = 11,
+						color = "on_surface_variant",
+						maxLines = 2,
 					})
 				end
-
-				cardChildren[#cardChildren + 1] = ui.label({
-					text = statusText,
-					fontSize = 11,
-					color = (isEnabled and not isPending and row.error ~= nil and tostring(row.error) ~= "") and "error" or "on_surface_variant",
-					maxLines = 2,
-				})
 
 				cards[#cards + 1] = ui.column({
 					key = "ai-card-" .. pid,
@@ -284,6 +362,7 @@ local function toggleProvider(id)
 				currentRow.remaining = nil
 				currentRow.window = ""
 				currentRow.reset = ""
+				currentRow.windows = {}
 				currentRow.error = ""
 				noctalia.state.set("ai_hub.data", stateData)
 			end

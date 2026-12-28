@@ -286,6 +286,106 @@ fi''')
         self.assertEqual(by_id_reset['antigravity']['reset'], '6:30pm (Atlantic/Canary)')
         self.assertEqual(by_id_reset['codex']['reset'], '6:30pm(Atlantic/Canary)·3h36mof5h')
 
+    def test_ai_hub_status_collects_multi_window_and_single_window_limits(self):
+        cfg = self.home / '.config/codexbar/config.json'
+        cfg.parent.mkdir(parents=True)
+        cfg.write_text(json.dumps({
+            'providers': [
+                {'id': 'antigravity', 'enabled': True},
+                {'id': 'claude', 'enabled': True},
+                {'id': 'codex', 'enabled': True},
+            ]
+        }))
+        self.script('codexbar', '''if [[ "$*" == *"--provider claude"* ]]; then
+  printf '[{"provider":"claude","rateWindowLabels":{"primary":"Session","secondary":"Weekly","tertiary":"Sonnet"},"usage":{"primary":{"usedPercent":0,"windowMinutes":300,"resetsAt":"2099-01-01T00:00:00Z"},"secondary":{"usedPercent":6,"windowMinutes":10080,"resetDescription":"Resets in 2d 8h"},"tertiary":{"usedPercent":42,"windowMinutes":10080,"resetDescription":"Resets in 2d 8h"}}}]'
+elif [[ "$*" == *"--provider codex"* ]]; then
+  printf '[{"provider":"codex","source":"oauth","rateWindowLabels":{"primary":"Session"},"usage":{"primary":{"usedPercent":24,"windowMinutes":43200,"resetDescription":"Resets in 20d 21h"},"secondary":null,"tertiary":null}}]'
+elif [[ "$*" == *"--provider antigravity"* ]]; then
+  printf '[{"provider":"antigravity","source":"offline","diagnostic":"Live Antigravity usage is unavailable; showing offline data. Signed out.","usage":{"primary":null,"secondary":null,"tertiary":null}}]'
+fi''')
+        proc = subprocess.run([str(HUB_STATUS)], env=dict(self.env, CODEXBAR_CONFIG=str(cfg),
+                              CODEXBAR_BIN=str(self.bin / 'codexbar')), capture_output=True, text=True, check=True)
+        by_id = {row['id']: row for row in json.loads(proc.stdout)['providers']}
+        self.assertEqual(len(by_id['claude']['windows']), 2)
+        self.assertEqual(
+            [(w['window'], w['remaining']) for w in by_id['claude']['windows']],
+            [('5h', 100), ('7d', 94)],
+        )
+        self.assertEqual(by_id['claude']['windows'][1]['reset'], 'in 2d 8h')
+        self.assertEqual((by_id['claude']['window'], by_id['claude']['remaining']), ('5h', 100))
+
+        self.assertEqual(
+            by_id['codex']['windows'],
+            [{'window': '30d', 'remaining': 76, 'reset': 'in 20d 21h'}],
+        )
+        self.assertEqual((by_id['codex']['window'], by_id['codex']['remaining']), ('30d', 76))
+        self.assertEqual(by_id['antigravity']['windows'], [])
+
+        # Disambiguate equal-duration windows and fall back to rateWindowLabels when windowMinutes is absent.
+        self.script('codexbar', '''if [[ "$*" == *"--provider antigravity"* ]]; then
+  printf '[{"provider":"antigravity","rateWindowLabels":{"primary":"Claude","secondary":"Gemini"},"usage":{"primary":{"usedPercent":10,"windowMinutes":300},"secondary":{"usedPercent":30,"windowMinutes":300}}}]'
+elif [[ "$*" == *"--provider claude"* ]]; then
+  printf '[{"provider":"claude","rateWindowLabels":{"primary":"Session","secondary":"Weekly"},"usage":{"primary":{"usedPercent":true},"secondary":{"usedPercent":12,"resetDescription":"in 3d"}}}]'
+elif [[ "$*" == *"--provider codex"* ]]; then
+  printf '[{"provider":"codex","usage":{"primary":{"usedPercent":15,"windowMinutes":10080,"resetsAt":"2026-01-01T00:00:00Z"}}}]'
+fi''')
+        proc2 = subprocess.run([str(HUB_STATUS)], env=dict(self.env, CODEXBAR_CONFIG=str(cfg),
+                               CODEXBAR_BIN=str(self.bin / 'codexbar')), capture_output=True, text=True, check=True)
+        by_id2 = {row['id']: row for row in json.loads(proc2.stdout)['providers']}
+        self.assertEqual(
+            [(w['window'], w['remaining']) for w in by_id2['antigravity']['windows']],
+            [('Claude 5h', 90), ('Gemini 5h', 70)],
+        )
+        self.assertEqual(
+            by_id2['claude']['windows'],
+            [{'window': 'Weekly', 'remaining': 88, 'reset': 'in 3d'}],
+        )
+
+        # --no-quota emits empty windows lists for every provider.
+        proc_quick = subprocess.run([str(HUB_STATUS), '--no-quota'], env=dict(self.env, CODEXBAR_CONFIG=str(cfg),
+                                    CODEXBAR_BIN=str(self.bin / 'codexbar')), capture_output=True, text=True, check=True)
+        self.assertTrue(all(row['windows'] == [] for row in json.loads(proc_quick.stdout)['providers']))
+
+        # Cover tertiary-only fallback, reversed slot ordering, unlabeled duplicates, and huge ints.
+        huge_int = 10 ** 400
+        self.script('codexbar', f'''if [[ "$*" == *"--provider antigravity"* ]]; then
+  printf '[{{"provider":"antigravity","usage":{{"primary":null,"secondary":null,"tertiary":{{"usedPercent":22,"windowMinutes":10080,"resetDescription":"in 4d"}}}}}}]'
+elif [[ "$*" == *"--provider claude"* ]]; then
+  printf '[{{"provider":"claude","usage":{{"primary":{{"usedPercent":6,"windowMinutes":10080}},"secondary":{{"usedPercent":0,"windowMinutes":300}}}}}}]'
+elif [[ "$*" == *"--provider codex"* ]]; then
+  printf '[{{"provider":"codex","usage":{{"primary":{{"usedPercent":{huge_int},"windowMinutes":300}},"secondary":{{"usedPercent":10,"windowMinutes":300}}}}}}]'
+fi''')
+        proc3 = subprocess.run([str(HUB_STATUS)], env=dict(self.env, CODEXBAR_CONFIG=str(cfg),
+                               CODEXBAR_BIN=str(self.bin / 'codexbar')), capture_output=True, text=True, check=True)
+        by_id3 = {row['id']: row for row in json.loads(proc3.stdout)['providers']}
+        self.assertEqual(
+            by_id3['antigravity']['windows'],
+            [{'window': '7d', 'remaining': 78, 'reset': 'in 4d'}],
+        )
+        self.assertEqual(
+            [(w['window'], w['remaining']) for w in by_id3['claude']['windows']],
+            [('5h', 100), ('7d', 94)],
+        )
+        self.assertEqual((by_id3['claude']['window'], by_id3['claude']['remaining']), ('5h', 100))
+        self.assertEqual(
+            [(w['window'], w['remaining']) for w in by_id3['codex']['windows']],
+            [('5h', 90)],
+        )
+
+        # Equal-duration windows without rateWindowLabels keep duplicate duration labels.
+        self.script('codexbar', '''if [[ "$*" == *"--provider claude"* ]]; then
+  printf '[{"provider":"claude","usage":{"primary":{"usedPercent":10,"windowMinutes":300},"secondary":{"usedPercent":20,"windowMinutes":300}}}]'
+else
+  printf '[{"provider":"other","usage":{"primary":null,"secondary":null}}]'
+fi''')
+        proc4 = subprocess.run([str(HUB_STATUS)], env=dict(self.env, CODEXBAR_CONFIG=str(cfg),
+                               CODEXBAR_BIN=str(self.bin / 'codexbar')), capture_output=True, text=True, check=True)
+        by_id4 = {row['id']: row for row in json.loads(proc4.stdout)['providers']}
+        self.assertEqual(
+            [(w['window'], w['remaining']) for w in by_id4['claude']['windows']],
+            [('5h', 90), ('5h', 80)],
+        )
+
     def test_ai_hub_status_does_not_report_offline_or_unknown_usage_as_full(self):
         cfg = self.home / '.config/codexbar/config.json'
         cfg.parent.mkdir(parents=True)
@@ -528,6 +628,9 @@ local watchers = {}
 local asyncQueue = {}
 local rejectNextAsync = false
 local lastPanelTree = nil
+local lastBarTree = nil
+local lastTooltip = nil
+local barIsVertical = false
 local payloads = {}
 
 local function clone(v)
@@ -562,6 +665,44 @@ local function findButton(node, onClick)
 	end
 	for _, child in ipairs(node.children or {}) do
 		local found = findButton(child, onClick)
+		if found ~= nil then return found end
+	end
+	return nil
+end
+
+local function countKind(node, targetKind)
+	if type(node) ~= "table" then return 0 end
+	local total = node.kind == targetKind and 1 or 0
+	for _, child in ipairs(node.children or {}) do
+		total = total + countKind(child, targetKind)
+	end
+	return total
+end
+
+local function findByKey(node, key)
+	if type(node) ~= "table" then return nil end
+	if node.props and node.props.key == key then return node end
+	for _, child in ipairs(node.children or {}) do
+		local found = findByKey(child, key)
+		if found ~= nil then return found end
+	end
+	return nil
+end
+
+local function tooltipValue(items, key)
+	for _, item in ipairs(items or {}) do
+		if item.key == key then return item.value end
+	end
+	return nil
+end
+
+local function findLabel(node, targetText)
+	if type(node) ~= "table" then return nil end
+	if node.kind == "label" and node.props and node.props.text == targetText then
+		return node
+	end
+	for _, child in ipairs(node.children or {}) do
+		local found = findLabel(child, targetText)
 		if found ~= nil then return found end
 	end
 	return nil
@@ -611,9 +752,9 @@ local barEnv = setmetatable({
 	noctalia = noctalia,
 	ui = makeUi(),
 	barWidget = {
-		isVertical = function() return false end,
-		render = function() end,
-		setTooltip = function() end,
+		isVertical = function() return barIsVertical end,
+		render = function(tree) lastBarTree = tree end,
+		setTooltip = function(items) lastTooltip = items end,
 	},
 }, { __index = _G })
 
@@ -741,6 +882,126 @@ assert(#asyncQueue == 9, "subsequent refresh must start after runAsync rejection
 assert(state["ai_hub.refreshing"] == true)
 asyncQueue[9].cb({ exitCode = 0, stdout = "s3" })
 assert(state["ai_hub.refreshing"] == false)
+
+-- 7. Multi-window (5h + 7d) and single-window (30d) rendering in panel, bar, and tooltip.
+local multiSnap = {
+	active = "claude",
+	providers = {
+		{
+			id = "claude",
+			label = "Claude",
+			enabled = true,
+			remaining = 100,
+			window = "5h",
+			reset = "in 4h 57m",
+			windows = {
+				{ window = "5h", remaining = 100, reset = "in 4h 57m" },
+				{ window = "7d", remaining = 94, reset = "in 2d 8h" },
+			},
+			error = "",
+		},
+		{
+			id = "codex",
+			label = "Codex",
+			enabled = true,
+			remaining = 76,
+			window = "30d",
+			reset = "in 20d 21h",
+			windows = {
+				{ window = "30d", remaining = 76, reset = "in 20d 21h" },
+			},
+			error = "",
+		},
+	},
+}
+barIsVertical = false
+noctalia.state.set("ai_hub.data", multiSnap)
+local claudeCard = findByKey(lastPanelTree, "ai-card-claude")
+assert(claudeCard ~= nil and countKind(claudeCard, "progress") == 2, "expected 2 progress bars for Claude")
+assert(hasText(claudeCard, "5h") and hasText(claudeCard, "100% left") and hasText(claudeCard, "Resets in 4h 57m"))
+assert(hasText(claudeCard, "7d") and hasText(claudeCard, "94% left") and hasText(claudeCard, "Resets in 2d 8h"))
+local resetLabel = findLabel(claudeCard, "Resets in 4h 57m")
+assert(resetLabel ~= nil and resetLabel.props.maxWidth == 210 and resetLabel.props.textAlign == "end",
+	"expected reset label to bound maxWidth and end-align")
+local codexCard = findByKey(lastPanelTree, "ai-card-codex")
+assert(codexCard ~= nil and countKind(codexCard, "progress") == 1, "expected 1 progress bar for Codex Free")
+assert(hasText(codexCard, "30d") and hasText(codexCard, "76% left") and hasText(codexCard, "Resets in 20d 21h"))
+assert(countKind(lastBarTree, "progress") == 2, "expected 2 mini bars in horizontal bar for dual-window active provider")
+assert(hasText(lastBarTree, "5h 100% · 7d 94%"))
+assert(tooltipValue(lastTooltip, "Claude") == "5h 100% · 7d 94% left")
+assert(tooltipValue(lastTooltip, "Codex") == "30d 76% left")
+
+-- Long dual-window labels omit labels on the horizontal bar while keeping them in the tooltip.
+local longLabelSnap = {
+	active = "antigravity",
+	providers = {
+		{
+			id = "antigravity",
+			label = "Antigravity",
+			enabled = true,
+			remaining = 90,
+			window = "Claude 5h",
+			reset = "in 1h",
+			windows = {
+				{ window = "Claude 5h", remaining = 90, reset = "in 1h" },
+				{ window = "Gemini 5h", remaining = 70, reset = "in 2h" },
+			},
+			error = "",
+		},
+	},
+}
+noctalia.state.set("ai_hub.data", longLabelSnap)
+assert(hasText(lastBarTree, "90% · 70%"))
+assert(tooltipValue(lastTooltip, "Antigravity") == "Claude 5h 90% · Gemini 5h 70% left")
+
+-- applyRefreshError must preserve a row that has windows even when top-level remaining is nil.
+local windowsOnlySnap = {
+	active = "claude",
+	providers = {
+		{
+			id = "claude",
+			label = "Claude",
+			enabled = true,
+			remaining = nil,
+			window = "",
+			reset = "",
+			windows = {
+				{ window = "5h", remaining = 85, reset = "in 2h" },
+			},
+			error = "",
+		},
+	},
+}
+noctalia.state.set("ai_hub.data", windowsOnlySnap)
+local beforeErr = #asyncQueue
+panelEnv.onRefresh()
+assert(#asyncQueue == beforeErr + 1)
+asyncQueue[#asyncQueue].cb({ exitCode = 124, stdout = "" })
+assert((findRow(state["ai_hub.data"], "claude").error or "") == "", "windows-only row must not receive refresh error")
+
+noctalia.state.set("ai_hub.data", multiSnap)
+barIsVertical = true
+barEnv.onConfigChanged()
+assert(countKind(lastBarTree, "progress") == 2, "expected 2 stacked bars in vertical bar")
+assert(hasText(lastBarTree, "100%") and hasText(lastBarTree, "94%"))
+
+barIsVertical = false
+local codexActive = clone(multiSnap)
+codexActive.active = "codex"
+noctalia.state.set("ai_hub.data", codexActive)
+assert(countKind(lastBarTree, "progress") == 1, "expected 1 progress bar for single-window active provider")
+assert(hasText(lastBarTree, "30d 76%"))
+
+-- 8. Disabling Claude clears row.windows so stale meters do not remain.
+local beforeToggle = #asyncQueue
+panelEnv.onToggleClaude()
+assert(#asyncQueue == beforeToggle + 1)
+assert(asyncQueue[#asyncQueue].cmd == "codexbar config disable --provider claude --json")
+asyncQueue[#asyncQueue].cb({ exitCode = 0, stdout = "" })
+claudeCard = findByKey(lastPanelTree, "ai-card-claude")
+assert(claudeCard ~= nil and countKind(claudeCard, "progress") == 0, "expected 0 progress bars after disabling Claude")
+assert(hasText(claudeCard, "Disabled in CodexBar"))
+assert(#(findRow(state["ai_hub.data"], "claude").windows or {}) == 0)
 print("LUA_HARNESS_OK")
 '''
         proc = subprocess.run(
