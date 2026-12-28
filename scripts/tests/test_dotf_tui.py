@@ -41,6 +41,7 @@ def _run_pty(
     rows: int = 24,
     cols: int = 100,
     timeout: float = 8.0,
+    reply_terminal_queries: bool = False,
 ) -> tuple[int, str, str]:
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
@@ -50,7 +51,10 @@ def _run_pty(
         fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
 
     proc_env = dict(os.environ if env is None else env)
-    proc_env.setdefault("TERM", "xterm-256color")
+    if env is None and proc_env.get("TERM") in (None, "", "dumb"):
+        proc_env["TERM"] = "xterm-256color"
+    else:
+        proc_env.setdefault("TERM", "xterm-256color")
     proc_env.pop("NO_COLOR", None)
     proc_env.pop("DOTF_ASCII", None)
     proc = subprocess.Popen(
@@ -63,6 +67,30 @@ def _run_pty(
     )
     os.close(slave)
     captured = bytearray()
+    query_cursor = 0
+
+    def handle_queries() -> None:
+        nonlocal query_cursor
+        if not reply_terminal_queries:
+            return
+        while True:
+            osc_idx = captured.find(b"\x1b]11;?", query_cursor)
+            dsr_idx = captured.find(b"\x1b[6n", query_cursor)
+            candidates = [i for i in (osc_idx, dsr_idx) if i != -1]
+            if not candidates:
+                break
+            idx = min(candidates)
+            if idx == osc_idx:
+                end_idx = idx + len(b"\x1b]11;?")
+                if captured[end_idx : end_idx + 2] == b"\x1b\\":
+                    end_idx += 2
+                elif captured[end_idx : end_idx + 1] == b"\x07":
+                    end_idx += 1
+                os.write(master, b"\x1b]11;rgb:1111/1111/1111\x1b\\")
+                query_cursor = end_idx
+            else:
+                os.write(master, b"\x1b[1;1R")
+                query_cursor = idx + len(b"\x1b[6n")
 
     def read_once(wait_seconds: float) -> bool:
         ready, _, _ = select.select([master], [], [], wait_seconds)
@@ -73,6 +101,7 @@ def _run_pty(
             if not chunk:
                 return False
             captured.extend(chunk)
+            handle_queries()
             return True
         except OSError:
             return False
@@ -523,6 +552,715 @@ class DotfTuiTest(unittest.TestCase):
         )
         (root / "home").mkdir(exist_ok=True)
         return [str(ROOT / "home" / "dot_local" / "bin" / "executable_dotf")], env, just_log, chezmoi_log, host_log
+
+    def test_choose_case_sensitive_distinguishes_colliding_keys_and_aliases_others(self) -> None:
+        items = [
+            TUI.MenuItem("d", "diff", "diff"),
+            TUI.MenuItem("s", "skip", "skip"),
+            TUI.MenuItem("S", "Skip-conflicts", "Skip-conflicts"),
+        ]
+        # Colliding keys remain strictly case-sensitive.
+        self.assertEqual(
+            TUI.choose(items, stream=io.StringIO(), key_reader=_keys(["s"]), case_sensitive=True),
+            "skip",
+        )
+        self.assertEqual(
+            TUI.choose(items, stream=io.StringIO(), key_reader=_keys(["S"]), case_sensitive=True),
+            "Skip-conflicts",
+        )
+        # Non-colliding keys accept opposite case.
+        self.assertEqual(
+            TUI.choose(items, stream=io.StringIO(), key_reader=_keys(["D"]), case_sensitive=True),
+            "diff",
+        )
+        # Exact duplicates still fail even in case-sensitive mode.
+        with self.assertRaises(ValueError):
+            TUI.choose(
+                [TUI.MenuItem("S", "1", "Uno"), TUI.MenuItem("S", "2", "Dos")],
+                stream=io.StringIO(),
+                key_reader=_keys(["esc"]),
+                case_sensitive=True,
+            )
+        # Default mode stays case-insensitive.
+        with self.assertRaises(ValueError):
+            TUI.choose(
+                [TUI.MenuItem("s", "1", "Uno"), TUI.MenuItem("S", "2", "Dos")],
+                stream=io.StringIO(),
+                key_reader=_keys(["esc"]),
+            )
+
+    def test_chezmoi_prompt_parsing_menu_and_wire_bytes(self) -> None:
+        q_changed = TUI._parse_chezmoi_question(
+            b"\x1b[1m.config/mimeapps.list\x1b[0m has changed since chezmoi last wrote it; action?\r\n"
+        )
+        self.assertEqual(q_changed, TUI.ChezmoiQuestion("changed", ".config/mimeapps.list", ".config/mimeapps.list has changed since chezmoi last wrote it; action?"))
+        self.assertEqual(
+            TUI._parse_chezmoi_question(b"\rfoo.txt already exists; action?\r\n"),
+            TUI.ChezmoiQuestion("exists", "foo.txt", "foo.txt already exists; action?"),
+        )
+        self.assertEqual(
+            TUI._parse_chezmoi_question(b"Apply new.txt?\r\n"),
+            TUI.ChezmoiQuestion("apply", "new.txt", "Apply new.txt?"),
+        )
+        self.assertEqual(
+            TUI._parse_chezmoi_question(b"Remove old.txt?\r\n"),
+            TUI.ChezmoiQuestion("remove", "old.txt", "Remove old.txt?"),
+        )
+        self.assertIsNone(TUI._parse_chezmoi_question(b"Plain status output\n"))
+
+        expected_conflict = ["diff", "overwrite", "all-overwrite", "skip", "Skip-conflicts", "quit"]
+        for raw in (
+            b"\x1b[?25l\x1b[?2004h\r> \x1b[7md\x1b[0m\x1b[38;5;240miff/overwrite/all-overwrite/skip/Skip-conflicts/quit\x1b[0m\x1b[K\r",
+            b"\x1b[?25l\x1b[?2004h\r> diff/overwrite/all-overwrite/skip/Skip-conflicts/quit\x1b[K\r",
+            b"\x1b[?25l\x1b[?2004h\r> \x1b[7md\x1b[0m\x1b[90miff/overwrite/all-overwrite/skip/Skip-conflicts/quit\x1b[0m\x1b[K\r",
+            b"\x1b[?25l\x1b[?2004h\r> \x1b[7md\x1b[0m\x1b[38;5;240miff/overwrite/all-overwrite/skip/Skip\x1b[0m\r",
+        ):
+            self.assertEqual(TUI._parse_chezmoi_bubbletea_choices(raw, "changed"), expected_conflict)
+
+        self.assertEqual(
+            TUI._parse_chezmoi_bubbletea_choices(
+                b"\x1b[?25l\x1b[?2004h\r> \x1b[7md\x1b[0m\x1b[38;5;240miff/yes/no/all/quit\x1b[0m\x1b[K\r",
+                "apply",
+            ),
+            ["diff", "yes", "no", "all", "quit"],
+        )
+
+        # Fallback for unseen future choice lists when erase-to-EOL marker is present.
+        self.assertEqual(
+            TUI._parse_chezmoi_bubbletea_choices(
+                b"\x1b[?25l\x1b[?2004h\r> \x1b[7md\x1b[0miff/merge/quit\x1b[K\r",
+                "changed",
+            ),
+            ["diff", "merge", "quit"],
+        )
+        self.assertIsNone(TUI._parse_chezmoi_bubbletea_choices(b"not a bubbletea frame\n", "changed"))
+
+        assert q_changed is not None
+        header, items, case_sensitive, hint = TUI._build_chezmoi_menu(q_changed, expected_conflict)
+        self.assertTrue(header.startswith(".config/mimeapps.list"))
+        self.assertTrue(case_sensitive)
+        self.assertIn("Shift+S", hint)
+        self.assertEqual([(i.key, i.value, i.tone) for i in items], [
+            ("d", "diff", "default"),
+            ("o", "overwrite", "warn"),
+            ("a", "all-overwrite", "danger"),
+            ("s", "skip", "default"),
+            ("S", "Skip-conflicts", "default"),
+            ("q", "quit", "muted"),
+        ])
+
+        for ch, expected_wire in (
+            ("diff", b"d"),
+            ("overwrite", b"o"),
+            ("all-overwrite", b"a"),
+            ("skip", b"s"),
+            ("Skip-conflicts", b"S"),
+            ("quit", b"q"),
+        ):
+            self.assertEqual(TUI._chezmoi_choice_wire_bytes(ch, expected_conflict), expected_wire)
+        # Shared prefixes send minimal unique abbreviation; non-unique sends full choice + CR.
+        self.assertEqual(TUI._chezmoi_choice_wire_bytes("foo", ["foo", "far", "quit"]), b"fo")
+        self.assertEqual(TUI._chezmoi_choice_wire_bytes("skip", ["skip", "skip-all", "quit"]), b"skip\r")
+
+    def _make_chezmoi_conflict_env(self, root: Path, files: dict[str, tuple[str, str, str]]) -> tuple[Path, Path, Path]:
+        src = root / "src"
+        dst = root / "dst"
+        state = root / "state.boltdb"
+        cfg = root / "chezmoi.toml"
+        src.mkdir()
+        dst.mkdir()
+        cfg.write_text(f'sourceDir = "{src}"\ndestDir = "{dst}"\n', encoding="utf-8")
+        for name, (v1, _local, _v2) in files.items():
+            (src / name).write_text(v1, encoding="utf-8")
+        subprocess.run(
+            ["chezmoi", "--config", str(cfg), "--persistent-state", str(state), "apply", "--force"],
+            check=True,
+        )
+        for name, (_v1, local, v2) in files.items():
+            (dst / name).write_text(local, encoding="utf-8")
+            (src / name).write_text(v2, encoding="utf-8")
+        return dst, cfg, state
+
+    def test_pty_chezmoi_apply_conflict_diff_overwrite_and_skip_conflicts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dst, cfg, state = self._make_chezmoi_conflict_env(
+                root,
+                {
+                    "a.txt": ("v1\n", "local-a\n", "v2-a\n"),
+                    "b.txt": ("v1\n", "local-b\n", "v2-b\n"),
+                },
+            )
+            rc, raw, plain = _run_pty(
+                [
+                    sys.executable,
+                    str(TOOL),
+                    "chezmoi-apply",
+                    "--",
+                    "--config",
+                    str(cfg),
+                    "--persistent-state",
+                    str(state),
+                ],
+                [
+                    ("a.txt · cambió desde el último apply", b"d"),
+                    ("a.txt · cambió desde el último apply", b"o"),
+                    ("b.txt · cambió desde el último apply", b"S"),
+                ],
+                rows=24,
+                cols=100,
+                reply_terminal_queries=True,
+            )
+            self.assertEqual(rc, 0, plain)
+            self.assertNotIn("diff/overwrite/all-overwrite/skip/Skip-conflicts/quit", plain)
+            self.assertIn("\033[1;4;33md\033[0m\033[1;37miff\033[0m", raw)
+            self.assertIn("\033[1;4;33mS\033[0mkip-conflicts", raw)
+            self.assertIn("\033[31m-local-a", raw)
+            self.assertIn("+v2-a", plain)
+            self.assertEqual((dst / "a.txt").read_text(encoding="utf-8"), "v2-a\n")
+            self.assertEqual((dst / "b.txt").read_text(encoding="utf-8"), "local-b\n")
+
+    def test_pty_chezmoi_apply_skip_esc_all_overwrite_interactive_and_50_cols(self) -> None:
+        # skip only a.txt, then Esc on b.txt leaves b.txt untouched.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dst, cfg, state = self._make_chezmoi_conflict_env(
+                root,
+                {
+                    "a.txt": ("v1\n", "local-a\n", "v2-a\n"),
+                    "b.txt": ("v1\n", "local-b\n", "v2-b\n"),
+                },
+            )
+            rc, _raw, plain = _run_pty(
+                [
+                    sys.executable,
+                    str(TOOL),
+                    "chezmoi-apply",
+                    "--",
+                    "--config",
+                    str(cfg),
+                    "--persistent-state",
+                    str(state),
+                ],
+                [
+                    ("a.txt · cambió desde el último apply", b"s"),
+                    ("b.txt · cambió desde el último apply", b"\x1b"),
+                ],
+                rows=24,
+                cols=100,
+                reply_terminal_queries=True,
+            )
+            self.assertEqual(rc, 0, plain)
+            self.assertEqual((dst / "a.txt").read_text(encoding="utf-8"), "local-a\n")
+            self.assertEqual((dst / "b.txt").read_text(encoding="utf-8"), "local-b\n")
+
+        # all-overwrite updates both files.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dst, cfg, state = self._make_chezmoi_conflict_env(
+                root,
+                {
+                    "a.txt": ("v1\n", "local-a\n", "v2-a\n"),
+                    "b.txt": ("v1\n", "local-b\n", "v2-b\n"),
+                },
+            )
+            rc, _raw, plain = _run_pty(
+                [
+                    sys.executable,
+                    str(TOOL),
+                    "chezmoi-apply",
+                    "--",
+                    "--config",
+                    str(cfg),
+                    "--persistent-state",
+                    str(state),
+                ],
+                [("a.txt · cambió desde el último apply", b"a")],
+                rows=24,
+                cols=100,
+                reply_terminal_queries=True,
+            )
+            self.assertEqual(rc, 0, plain)
+            self.assertEqual((dst / "a.txt").read_text(encoding="utf-8"), "v2-a\n")
+            self.assertEqual((dst / "b.txt").read_text(encoding="utf-8"), "v2-b\n")
+
+        # --interactive renders diff/yes/no/all/quit menu.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "src"
+            dst = root / "dst"
+            state = root / "state.boltdb"
+            cfg = root / "chezmoi.toml"
+            src.mkdir()
+            dst.mkdir()
+            cfg.write_text(f'sourceDir = "{src}"\ndestDir = "{dst}"\n', encoding="utf-8")
+            (src / "new.txt").write_text("hello\n", encoding="utf-8")
+            rc, _raw, plain = _run_pty(
+                [
+                    sys.executable,
+                    str(TOOL),
+                    "chezmoi-apply",
+                    "--",
+                    "--config",
+                    str(cfg),
+                    "--persistent-state",
+                    str(state),
+                    "--interactive",
+                ],
+                [("Aplicar new.txt", b"y")],
+                rows=24,
+                cols=100,
+                reply_terminal_queries=True,
+            )
+            self.assertEqual(rc, 0, plain)
+            self.assertEqual((dst / "new.txt").read_text(encoding="utf-8"), "hello\n")
+            self.assertNotIn("diff/yes/no/all/quit", plain)
+
+        # Narrow 50-col PTY still displays all 6 conflict options without line overflow.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dst, cfg, state = self._make_chezmoi_conflict_env(
+                root,
+                {"a.txt": ("v1\n", "local-a\n", "v2-a\n")},
+            )
+            rc, raw, plain = _run_pty(
+                [
+                    sys.executable,
+                    str(TOOL),
+                    "chezmoi-apply",
+                    "--",
+                    "--config",
+                    str(cfg),
+                    "--persistent-state",
+                    str(state),
+                ],
+                [("Skip-conflicts", b"q")],
+                rows=24,
+                cols=50,
+                reply_terminal_queries=True,
+            )
+            self.assertEqual(rc, 0, plain)
+            for opt in ("diff", "overwrite", "all-overwrite", "skip", "Skip-conflicts", "quit"):
+                self.assertIn(opt, plain)
+            cleaned = re.sub(r"\x1b\]11;\?(?:\x1b\\|\x07)", "", raw)
+            cleaned = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", cleaned).replace("\r", "")
+            for line in cleaned.splitlines():
+                self.assertLessEqual(
+                    TUI.display_width(line),
+                    50,
+                    msg=f"PTY 50-col chezmoi-apply overflow: {line!r}",
+                )
+
+    def test_pty_chezmoi_apply_passthrough_no_newline_prompt_and_dotf_apply(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stub = root / "fake_chezmoi"
+            stub.write_text(
+                "#!/usr/bin/env bash\n"
+                "printf 'Password: '\n"
+                "IFS= read -r pw\n"
+                "printf 'GOT=%s\\n' \"$pw\"\n",
+                encoding="utf-8",
+            )
+            os.chmod(stub, 0o755)
+            code = (
+                f"import sys; sys.path.insert(0, {str(ROOT / 'scripts')!r}); "
+                f"import dotf_tui as t; raise SystemExit(t.run_chezmoi_apply((), executable={str(stub)!r}))"
+            )
+            rc, _raw, plain = _run_pty(
+                [sys.executable, "-c", code],
+                [("Password: ", b"secret-token\r")],
+                rows=24,
+                cols=80,
+                timeout=3.0,
+            )
+            self.assertEqual(rc, 0, plain)
+            self.assertIn("GOT=secret-token", plain)
+
+        # executable_dotf apply wraps chezmoi in TTY and invokes chezmoi directly in non-TTY.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cmd, env, _just_log, chezmoi_log, _host_log = self._make_stub_dotf_env(root, host_rc=0)
+            res = subprocess.run(
+                [*cmd, "apply", "--dry-run"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env=env,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr.decode(errors="replace"))
+            self.assertEqual(chezmoi_log.read_text(encoding="utf-8").strip(), "apply --dry-run")
+
+            # In TTY mode, dotf apply invokes the PTY proxy and renders our menu.
+            repo = root / "repo"
+            stub_cz = root / "bin" / "chezmoi"
+            stub_cz.write_text(
+                "#!/usr/bin/env bash\n"
+                "printf 'foo.txt has changed since chezmoi last wrote it; action?\\r\\n'\n"
+                "printf '\\033[?25l\\033[?2004h\\r> \\033[7md\\033[0m\\033[38;5;240miff/overwrite/all-overwrite/skip/Skip-conflicts/quit\\033[0m\\033[K\\r'\n"
+                "IFS= read -r -n1 ch\n"
+                "printf '\\033[2K\\r\\033[?2004l\\033[?25h'\n"
+                f"printf '%s:%s\\n' \"$*\" \"$ch\" >> {str(chezmoi_log)!r}\n",
+                encoding="utf-8",
+            )
+            os.chmod(stub_cz, 0o755)
+            self.assertTrue((repo / "scripts" / "dotf_tui.py").exists())
+            rc, _raw, plain = _run_pty(
+                [*cmd, "apply", "--verbose"],
+                [("foo.txt · cambió desde el último apply", b"S")],
+                env=env,
+                rows=24,
+                cols=100,
+            )
+            self.assertEqual(rc, 0, plain)
+            lines = chezmoi_log.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(lines[-1], "apply --verbose:S")
+
+    def test_pty_chezmoi_apply_stale_ready_sigstop_race(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            started_file = root / "stub_started"
+            ready_file = root / "prompt_written"
+            choice_log = root / "choice.log"
+            stub = root / "fake_chezmoi"
+            stub.write_text(
+                "#!/usr/bin/env bash\n"
+                f"printf '1\\n' > {str(started_file)!r}\n"
+                "sleep 0.15\n"
+                "printf 'foo.txt has changed since chezmoi last wrote it; action?\\r\\n'\n"
+                "printf '\\033[?25l\\033[?2004h\\r> \\033[7md\\033[0m\\033[38;5;240miff/overwrite/all-overwrite/skip/Skip-conflicts/quit\\033[0m\\033[K\\r'\n"
+                f"printf '1\\n' > {str(ready_file)!r}\n"
+                "IFS= read -r -n1 ch\n"
+                "printf '\\033[2K\\r\\033[?2004l\\033[?25h'\n"
+                f"printf '%s\\n' \"$ch\" > {str(choice_log)!r}\n"
+                "printf 'DONE_AFTER_CHOICE\\n'\n",
+                encoding="utf-8",
+            )
+            os.chmod(stub, 0o755)
+            code = (
+                f"import sys; sys.path.insert(0, {str(ROOT / 'scripts')!r}); "
+                f"import dotf_tui as t; raise SystemExit(t.run_chezmoi_apply((), executable={str(stub)!r}))"
+            )
+            master, slave = pty.openpty()
+            fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 100, 0, 0))
+
+            def preexec() -> None:
+                os.setsid()
+                fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+
+            env = dict(os.environ, TERM="xterm-256color")
+            env.pop("NO_COLOR", None)
+            proc = subprocess.Popen(
+                [sys.executable, "-c", code],
+                stdin=slave,
+                stdout=slave,
+                stderr=slave,
+                preexec_fn=preexec,
+                env=env,
+            )
+            os.close(slave)
+            captured = bytearray()
+            try:
+                import signal as _signal
+
+                deadline = time.monotonic() + 3.0
+                while not started_file.is_file() and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                self.assertTrue(started_file.is_file(), "proxy did not start stub before SIGSTOP")
+                os.kill(proc.pid, _signal.SIGSTOP)
+                deadline = time.monotonic() + 3.0
+                while not ready_file.is_file() and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                self.assertTrue(ready_file.is_file(), "stub did not emit prompt while proxy was stopped")
+                # Queue outer stdin so master_fd and stdin_fd are ready in the same select() tick.
+                os.write(master, b"x")
+                os.kill(proc.pid, _signal.SIGCONT)
+
+                deadline = time.monotonic() + 3.0
+                while time.monotonic() < deadline:
+                    r, _, _ = select.select([master], [], [], 0.05)
+                    if r:
+                        captured.extend(os.read(master, 4096))
+                    if "foo.txt · cambió desde el último apply" in TUI.strip_ansi(captured.decode("utf-8", errors="replace")):
+                        break
+                self.assertIn(
+                    "foo.txt · cambió desde el último apply",
+                    TUI.strip_ansi(captured.decode("utf-8", errors="replace")),
+                )
+                cursor = len(captured)
+                os.write(master, b"s")
+                deadline = time.monotonic() + 2.0
+                while time.monotonic() < deadline:
+                    r, _, _ = select.select([master], [], [], 0.05)
+                    if r:
+                        try:
+                            chunk = os.read(master, 4096)
+                        except OSError:
+                            break
+                        if not chunk:
+                            break
+                        captured.extend(chunk)
+                    if proc.poll() is not None:
+                        break
+                while select.select([master], [], [], 0.05)[0]:
+                    try:
+                        chunk = os.read(master, 4096)
+                    except OSError:
+                        break
+                    if not chunk:
+                        break
+                    captured.extend(chunk)
+                self.assertEqual(proc.poll(), 0, TUI.strip_ansi(captured.decode("utf-8", errors="replace")))
+                self.assertIn("DONE_AFTER_CHOICE", TUI.strip_ansi(captured[cursor:].decode("utf-8", errors="replace")))
+                self.assertEqual(choice_log.read_text(encoding="utf-8").strip(), "s")
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(timeout=2)
+                os.close(master)
+
+    def test_pty_chezmoi_apply_typeahead_oo_ctrl_d_and_ctrl_c(self) -> None:
+        # Burst "oo" on a.txt must not overwrite b.txt without displaying b.txt's menu.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dst, cfg, state = self._make_chezmoi_conflict_env(
+                root,
+                {
+                    "a.txt": ("v1\n", "local-a\n", "v2-a\n"),
+                    "b.txt": ("v1\n", "local-b\n", "v2-b\n"),
+                },
+            )
+            rc, _raw, plain = _run_pty(
+                [
+                    sys.executable,
+                    str(TOOL),
+                    "chezmoi-apply",
+                    "--",
+                    "--config",
+                    str(cfg),
+                    "--persistent-state",
+                    str(state),
+                ],
+                [
+                    ("a.txt · cambió desde el último apply", b"oo"),
+                    ("b.txt · cambió desde el último apply", b"q"),
+                ],
+                rows=24,
+                cols=100,
+                reply_terminal_queries=True,
+            )
+            self.assertEqual(rc, 0, plain)
+            self.assertEqual((dst / "a.txt").read_text(encoding="utf-8"), "v2-a\n")
+            self.assertEqual((dst / "b.txt").read_text(encoding="utf-8"), "local-b\n")
+
+        # Key typed during PASSTHROUGH (before conflict prompt arrives) must not answer the prompt.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dst, cfg, state = self._make_chezmoi_conflict_env(
+                root,
+                {"b.txt": ("v1\n", "local-b\n", "v2-b\n")},
+            )
+            hook = root / "src" / "run_before_01_wait.sh"
+            hook.write_text(
+                "#!/usr/bin/env bash\n"
+                "echo BEFORE_WAIT\n"
+                "sleep 0.4\n",
+                encoding="utf-8",
+            )
+            os.chmod(hook, 0o755)
+            rc, _raw, plain = _run_pty(
+                [
+                    sys.executable,
+                    str(TOOL),
+                    "chezmoi-apply",
+                    "--",
+                    "--config",
+                    str(cfg),
+                    "--persistent-state",
+                    str(state),
+                ],
+                [
+                    ("BEFORE_WAIT", b"o"),
+                    ("b.txt · cambió desde el último apply", b"q"),
+                ],
+                rows=24,
+                cols=100,
+                reply_terminal_queries=True,
+                timeout=6.0,
+            )
+            self.assertEqual(rc, 0, plain)
+            self.assertEqual((dst / "b.txt").read_text(encoding="utf-8"), "local-b\n")
+
+        # Ctrl+D and Ctrl+C both cancel cleanly without leaving chezmoi hung.
+        for key in (b"\x04", b"\x03"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                dst, cfg, state = self._make_chezmoi_conflict_env(
+                    root,
+                    {"a.txt": ("v1\n", "local-a\n", "v2-a\n")},
+                )
+                rc, _raw, plain = _run_pty(
+                    [
+                        sys.executable,
+                        str(TOOL),
+                        "chezmoi-apply",
+                        "--",
+                        "--config",
+                        str(cfg),
+                        "--persistent-state",
+                        str(state),
+                    ],
+                    [("a.txt · cambió desde el último apply", key)],
+                    rows=24,
+                    cols=100,
+                    reply_terminal_queries=True,
+                    timeout=4.0,
+                )
+                self.assertEqual(rc, 0, plain)
+                self.assertIn("cancelado", plain)
+                self.assertEqual((dst / "a.txt").read_text(encoding="utf-8"), "local-a\n")
+
+    def test_pty_chezmoi_apply_detached_descendant_signal_and_missing_executable(self) -> None:
+        # Child exits rc=3 while a detached descendant holds the slave PTY open.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pidfile = root / "sleep.pid"
+            stub = root / "fake_chezmoi"
+            stub.write_text(
+                "#!/usr/bin/env bash\n"
+                f"setsid sleep 15 & echo $! > {str(pidfile)!r}\n"
+                "echo BEFORE_EXIT\n"
+                "exit 3\n",
+                encoding="utf-8",
+            )
+            os.chmod(stub, 0o755)
+            code = (
+                f"import sys; sys.path.insert(0, {str(ROOT / 'scripts')!r}); "
+                f"import dotf_tui as t; raise SystemExit(t.run_chezmoi_apply((), executable={str(stub)!r}))"
+            )
+            started = time.monotonic()
+            try:
+                rc, _raw, plain = _run_pty([sys.executable, "-c", code], [], rows=24, cols=80, timeout=3.0)
+                elapsed = time.monotonic() - started
+                self.assertEqual(rc, 3, plain)
+                self.assertLess(elapsed, 3.0, f"Proxy hung with detached descendant: {elapsed:.2f}s")
+                self.assertIn("BEFORE_EXIT", plain)
+            finally:
+                if pidfile.is_file():
+                    try:
+                        import signal as _signal
+
+                        os.kill(int(pidfile.read_text(encoding="utf-8").strip()), _signal.SIGKILL)
+                    except (OSError, ValueError):
+                        pass
+
+        # Slow outer reader must not lose tail output after the child exits.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stub = root / "fake_chezmoi_tail"
+            stub.write_text(
+                "#!/usr/bin/env bash\n"
+                "for i in $(seq 1 3000); do printf 'LINE_%04d\\n' \"$i\"; done\n"
+                "printf 'FINAL_TAIL_MARKER\\n'\n",
+                encoding="utf-8",
+            )
+            os.chmod(stub, 0o755)
+            code = (
+                f"import sys; sys.path.insert(0, {str(ROOT / 'scripts')!r}); "
+                f"import dotf_tui as t; raise SystemExit(t.run_chezmoi_apply((), executable={str(stub)!r}))"
+            )
+            master, slave = pty.openpty()
+            fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+
+            def preexec() -> None:
+                os.setsid()
+                fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+
+            env = dict(os.environ, TERM="xterm-256color")
+            env.pop("NO_COLOR", None)
+            proc = subprocess.Popen(
+                [sys.executable, "-c", code],
+                stdin=slave,
+                stdout=slave,
+                stderr=slave,
+                preexec_fn=preexec,
+                env=env,
+            )
+            os.close(slave)
+            captured = bytearray()
+            try:
+                deadline = time.monotonic() + 10.0
+                while time.monotonic() < deadline:
+                    ready, _, _ = select.select([master], [], [], 0.1)
+                    if ready:
+                        try:
+                            chunk = os.read(master, 4096)
+                        except OSError:
+                            break
+                        if not chunk:
+                            break
+                        captured.extend(chunk)
+                        time.sleep(0.01)
+                    elif proc.poll() is not None:
+                        break
+                rc = proc.wait(timeout=2)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(timeout=2)
+                os.close(master)
+            plain = TUI.strip_ansi(captured.decode("utf-8", errors="replace"))
+            self.assertEqual(rc, 0, plain[-400:])
+            self.assertIn("LINE_3000", plain)
+            self.assertIn("FINAL_TAIL_MARKER", plain)
+
+        # Child killed by SIGTERM returns 128 + SIGTERM (143).
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stub = root / "fake_chezmoi_term"
+            stub.write_text("#!/usr/bin/env bash\nkill -TERM $$\n", encoding="utf-8")
+            os.chmod(stub, 0o755)
+            code = (
+                f"import sys; sys.path.insert(0, {str(ROOT / 'scripts')!r}); "
+                f"import dotf_tui as t; raise SystemExit(t.run_chezmoi_apply((), executable={str(stub)!r}))"
+            )
+            rc, _raw, plain = _run_pty([sys.executable, "-c", code], [], rows=24, cols=80, timeout=3.0)
+            self.assertEqual(rc, 143, plain)
+
+        # Missing executable returns 127 without a Python traceback in both non-TTY and TTY modes.
+        missing = "/nonexistent/dotf-chezmoi-missing"
+        res = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                f"import sys; sys.path.insert(0, {str(ROOT / 'scripts')!r}); "
+                f"import dotf_tui as t; raise SystemExit(t.run_chezmoi_apply((), executable={missing!r}))",
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 127)
+        self.assertNotIn(b"Traceback", res.stderr)
+        self.assertIn(missing.encode(), res.stderr)
+
+        rc, _raw, plain = _run_pty(
+            [
+                sys.executable,
+                "-c",
+                f"import sys; sys.path.insert(0, {str(ROOT / 'scripts')!r}); "
+                f"import dotf_tui as t; raise SystemExit(t.run_chezmoi_apply((), executable={missing!r}))",
+            ],
+            [],
+            rows=24,
+            cols=80,
+            timeout=3.0,
+        )
+        self.assertEqual(rc, 127, plain)
+        self.assertNotIn("Traceback", plain)
+        self.assertIn(missing, plain)
 
     def test_pty_dotf_system_check_sddm_and_configure_cancel_and_50_cols(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

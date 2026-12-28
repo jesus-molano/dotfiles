@@ -5,16 +5,20 @@ from __future__ import annotations
 
 import argparse
 import csv
+import fcntl
 import io
 import os
+import pty
 import re
 import select
 import shutil
 import signal
+import struct
 import subprocess
 import sys
 import termios
 import threading
+import time
 import tomllib
 import unicodedata
 from contextlib import contextmanager
@@ -115,10 +119,13 @@ def _gum_env() -> dict[str, str]:
     return env
 
 
-def fold_char(ch: str) -> str:
+def _fold_preserve_case(ch: str) -> str:
     decomposed = unicodedata.normalize("NFD", ch)
-    stripped = "".join(c for c in decomposed if unicodedata.category(c) != "Mn")
-    return stripped.casefold()
+    return "".join(c for c in decomposed if unicodedata.category(c) != "Mn")
+
+
+def fold_char(ch: str) -> str:
+    return _fold_preserve_case(ch).casefold()
 
 
 def find_mnemonic_index(label: str, key: str) -> int | None:
@@ -261,11 +268,22 @@ def _glyph(nerd: str, plain: str) -> str:
 
 
 @contextmanager
-def raw_terminal(fd: int, out: TextIO) -> Iterator[None]:
+def raw_terminal(
+    fd: int,
+    out: TextIO,
+    *,
+    hide_cursor: bool = True,
+    raw_input: bool = False,
+) -> Iterator[None]:
     """Disable echo/canonical/signals while keeping OPOST and restoring terminal state on exit or signal."""
     old = termios.tcgetattr(fd)
     new = termios.tcgetattr(fd)
+    if raw_input:
+        # Keep OPOST so choose() newlines translate normally, while passing CR/Ctrl+S/Ctrl+Q straight to child TUIs.
+        new[0] &= ~(termios.ICRNL | termios.IXON)
     new[3] &= ~(termios.ECHO | termios.ICANON | termios.ISIG)
+    if raw_input:
+        new[3] &= ~termios.IEXTEN
     new[6][termios.VMIN] = 1
     new[6][termios.VTIME] = 0
     restored = False
@@ -302,7 +320,7 @@ def raw_terminal(fd: int, out: TextIO) -> Iterator[None]:
         # Flush buffered type-ahead so keys pressed during prior commands cannot trigger options.
         termios.tcsetattr(fd, termios.TCSAFLUSH, new)
         try:
-            if out.isatty():
+            if hide_cursor and out.isatty():
                 out.write("\033[?25l")
                 out.flush()
         except (OSError, ValueError):
@@ -334,7 +352,7 @@ def _drain_csi(fd: int) -> bytes:
     return bytes(buf)
 
 
-def read_key(fd: int) -> str:
+def read_key(fd: int, *, preserve_case: bool = False) -> str:
     first = os.read(fd, 1)
     if not first:
         return "eof"
@@ -382,7 +400,7 @@ def read_key(fd: int) -> str:
     if first == b"\x03":
         return "ctrl_c"
     if first == b"\x04":
-        return "eof"
+        return "ctrl_d"
     lead = first[0]
     if lead >= 0xC0:
         if lead >= 0xF0:
@@ -401,9 +419,12 @@ def read_key(fd: int) -> str:
             decoded = raw.decode("utf-8")
         except UnicodeDecodeError:
             return "unknown"
-        return fold_char(decoded) if decoded else "unknown"
+        if not decoded:
+            return "unknown"
+        return _fold_preserve_case(decoded) if preserve_case else fold_char(decoded)
     if 0x20 <= lead <= 0x7E:
-        return first.decode("ascii").lower()
+        text = first.decode("ascii")
+        return text if preserve_case else text.lower()
     return "unknown"
 
 
@@ -420,15 +441,37 @@ def _clear_lines(stream: TextIO, line_count: int) -> None:
     stream.flush()
 
 
-def _validate_unique_keys(items: Sequence[MenuItem]) -> dict[str, int]:
+def _validate_unique_keys(items: Sequence[MenuItem], *, case_sensitive: bool = False) -> dict[str, int]:
     key_map: dict[str, int] = {}
-    for idx, item in enumerate(items):
-        norm = fold_char(item.key)
+    if not case_sensitive:
+        for idx, item in enumerate(items):
+            norm = fold_char(item.key)
+            if len(norm) != 1:
+                raise ValueError(f"Tecla inválida para {item.label!r}: {item.key!r}")
+            if norm in key_map:
+                raise ValueError(f"Tecla duplicada {item.key!r} en {item.label!r}")
+            key_map[norm] = idx
+        return key_map
+
+    folded_counts: dict[str, int] = {}
+    for item in items:
+        norm = _fold_preserve_case(item.key)
         if len(norm) != 1:
             raise ValueError(f"Tecla inválida para {item.label!r}: {item.key!r}")
+        folded = norm.casefold()
+        folded_counts[folded] = folded_counts.get(folded, 0) + 1
+    for idx, item in enumerate(items):
+        norm = _fold_preserve_case(item.key)
         if norm in key_map:
             raise ValueError(f"Tecla duplicada {item.key!r} en {item.label!r}")
         key_map[norm] = idx
+    # Alias opposite case only for non-colliding keys (e.g. D/d -> diff while s != S).
+    for idx, item in enumerate(items):
+        norm = _fold_preserve_case(item.key)
+        if folded_counts.get(norm.casefold(), 0) == 1:
+            for alias in (norm.lower(), norm.upper()):
+                if len(alias) == 1 and alias not in key_map:
+                    key_map[alias] = idx
     return key_map
 
 
@@ -548,15 +591,20 @@ def choose(
     allow_back_keys: bool = False,
     stream: TextIO | None = None,
     key_reader: Callable[[int], str] | None = None,
+    case_sensitive: bool = False,
 ) -> str | None:
     """Interactive single-key + arrow menu returning the selected value or None on cancel."""
     if not items:
         return None
-    key_map = _validate_unique_keys(items)
+    key_map = _validate_unique_keys(items, case_sensitive=case_sensitive)
     out = stream if stream is not None else sys.stderr
     index = 0
     fd = sys.stdin.fileno() if key_reader is None else -1
-    reader = key_reader if key_reader is not None else read_key
+    reader = (
+        key_reader
+        if key_reader is not None
+        else lambda read_fd: read_key(read_fd, preserve_case=case_sensitive)
+    )
 
     def render_and_wait() -> str | None:
         nonlocal index
@@ -571,19 +619,22 @@ def choose(
             prev_lines = len(lines)
 
             raw_key = reader(fd)
-            key = fold_char(raw_key) if len(raw_key) == 1 else raw_key
+            if len(raw_key) == 1:
+                key = _fold_preserve_case(raw_key) if case_sensitive else fold_char(raw_key)
+            else:
+                key = raw_key
             if key in key_map:
                 _clear_lines(out, prev_lines)
                 return items[key_map[key]].value
             if key == "enter":
                 _clear_lines(out, prev_lines)
                 return items[index].value
-            if key in ("esc", "ctrl_c", "eof") or (allow_back_keys and key == "backspace"):
+            if key in ("esc", "ctrl_c", "ctrl_d", "eof") or (allow_back_keys and key == "backspace"):
                 _clear_lines(out, prev_lines)
                 return None
-            if key in ("down", "tab") or (key == "j" and "j" not in key_map):
+            if key in ("down", "tab") or (key.lower() == "j" and "j" not in key_map and "J" not in key_map):
                 index = (index + 1) % len(items)
-            elif key in ("up", "shift_tab") or (key == "k" and "k" not in key_map):
+            elif key in ("up", "shift_tab") or (key.lower() == "k" and "k" not in key_map and "K" not in key_map):
                 index = (index - 1) % len(items)
             elif key == "home":
                 index = 0
@@ -681,7 +732,7 @@ def confirm(
                 _clear_lines(out, prev_lines)
                 summarize(selected)
                 return selected
-            if key in ("esc", "ctrl_c", "eof"):
+            if key in ("esc", "ctrl_c", "ctrl_d", "eof"):
                 _clear_lines(out, prev_lines)
                 summarize(None)
                 return None
@@ -780,7 +831,7 @@ def multiselect(
             if key == "enter":
                 _clear_lines(out, prev_lines)
                 return [item.value for item in items if item.value in active]
-            if key in ("esc", "ctrl_c", "eof"):
+            if key in ("esc", "ctrl_c", "ctrl_d", "eof"):
                 _clear_lines(out, prev_lines)
                 return None
             if key in ("down", "tab") or (key == "j" and "j" not in key_map):
@@ -824,6 +875,628 @@ def pause(
         pass
     out.write("\n")
     out.flush()
+
+
+_TERMINAL_QUERY_RE = re.compile(rb"\x1b\]11;\?(?:\x1b\\|\x07)|\x1b\[6n")
+_BUBBLETEA_TEARDOWN_TAIL_RE = re.compile(rb"(?:\x1b\[\?100[0236]l|\x1b\[\?2004l|\x1b\[2K|\r)+")
+_CHEZMOI_CHOICE_LINE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9-]*(?:/[A-Za-z][A-Za-z0-9-]*)+$")
+_CHEZMOI_QUESTION_RES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("changed", re.compile(r"^(?P<target>.+) has changed since chezmoi last wrote it; action\?$")),
+    ("exists", re.compile(r"^(?P<target>.+) already exists; action\?$")),
+    ("apply", re.compile(r"^Apply (?P<target>.+)\?$")),
+    ("remove", re.compile(r"^Remove (?P<target>.+)\?$")),
+)
+_CHEZMOI_CANONICAL_CHOICES: dict[str, tuple[tuple[str, ...], ...]] = {
+    "changed": (("diff", "overwrite", "all-overwrite", "skip", "Skip-conflicts", "quit"),),
+    "exists": (("diff", "overwrite", "all-overwrite", "skip", "Skip-conflicts", "quit"),),
+    "apply": (
+        ("diff", "yes", "no", "all", "quit"),
+        ("yes", "no", "all", "quit"),
+    ),
+    "remove": (
+        ("diff", "yes", "no", "all", "quit"),
+        ("yes", "no", "all", "quit"),
+    ),
+}
+_CHEZMOI_CHOICE_META: dict[str, tuple[str, str, str]] = {
+    "diff": ("ver diferencias locales vs repo", "󰦓", "default"),
+    "overwrite": ("sobrescribir con la versión del repo", "󰆓", "warn"),
+    "all-overwrite": ("sobrescribir este y todos los conflictos", "󰀦", "danger"),
+    "skip": ("mantener archivo local y continuar", "󰒭", "default"),
+    "Skip-conflicts": ("saltar este y los demás conflictos (Shift+S)", "󰒮", "default"),
+    "quit": ("detener chezmoi apply", "󰗼", "muted"),
+    "yes": ("aplicar este cambio", "󰄬", "default"),
+    "no": ("no aplicar este cambio", "󰜺", "muted"),
+    "all": ("aplicar este y todos los siguientes", "󰄭", "warn"),
+    "merge": ("abrir herramienta de fusión", "󰃸", "default"),
+}
+
+
+@dataclass(frozen=True)
+class ChezmoiQuestion:
+    kind: str
+    target: str
+    raw_text: str
+
+
+def _parse_chezmoi_question(raw_line: bytes) -> ChezmoiQuestion | None:
+    text = strip_ansi(raw_line.decode("utf-8", errors="replace")).strip("\r\n")
+    if not text:
+        return None
+    for kind, pattern in _CHEZMOI_QUESTION_RES:
+        match = pattern.match(text)
+        if match:
+            target = match.group("target").strip()
+            if target:
+                return ChezmoiQuestion(kind=kind, target=target, raw_text=text)
+    return None
+
+
+def _parse_chezmoi_bubbletea_choices(raw: bytes, kind: str) -> list[str] | None:
+    marker_idx = raw.find(b"\x1b[?2004h")
+    if marker_idx != -1:
+        tail = raw[marker_idx + len(b"\x1b[?2004h") :]
+    else:
+        marker_idx = raw.find(b"\x1b[?25l")
+        if marker_idx == -1:
+            return None
+        tail = raw[marker_idx + len(b"\x1b[?25l") :]
+
+    gt_idx = tail.find(b"> ")
+    if gt_idx == -1:
+        return None
+    cr_idx = tail.find(b"\r", gt_idx + 2)
+    if cr_idx == -1:
+        return None
+    frame = tail[gt_idx + 2 : cr_idx]
+    has_erase = b"\x1b[K" in frame
+    placeholder = strip_ansi(frame.decode("utf-8", errors="replace")).strip()
+    if not placeholder:
+        return None
+
+    min_len = 8 if kind in ("changed", "exists") else 6
+    for canonical in _CHEZMOI_CANONICAL_CHOICES.get(kind, ()):
+        joined = "/".join(canonical)
+        if len(placeholder) >= min_len and joined.startswith(placeholder):
+            return list(canonical)
+    if has_erase and _CHEZMOI_CHOICE_LINE_RE.fullmatch(placeholder):
+        return placeholder.split("/")
+    return None
+
+
+def _chezmoi_choice_wire_bytes(choice: str, choices: Sequence[str]) -> bytes:
+    """Return the shortest unique case-sensitive prefix matching chezmoibubbles' uniqueAbbreviations."""
+    for length in range(1, len(choice) + 1):
+        prefix = choice[:length]
+        if sum(1 for item in choices if item.startswith(prefix)) == 1:
+            return prefix.encode("utf-8")
+    return choice.encode("utf-8") + b"\r"
+
+
+def _assign_chezmoi_keys(choices: Sequence[str]) -> list[str]:
+    used: set[str] = set()
+    assigned: list[str] = []
+    for choice in choices:
+        candidate: str | None = None
+        if choice:
+            first = _fold_preserve_case(choice[0])
+            if len(first) == 1 and first not in used:
+                candidate = first
+        if candidate is None:
+            for ch in (*choice, *DEFAULT_FALLBACK_KEYS):
+                norm = _fold_preserve_case(ch)
+                if len(norm) == 1 and norm not in used and norm.lower() in DEFAULT_FALLBACK_KEYS:
+                    candidate = norm
+                    break
+        if candidate is None:
+            raise ValueError(f"Sin teclas disponibles para {choice!r}")
+        used.add(candidate)
+        assigned.append(candidate)
+    return assigned
+
+
+def _build_chezmoi_menu(
+    question: ChezmoiQuestion,
+    choices: Sequence[str],
+) -> tuple[str, list[MenuItem], bool, str]:
+    headers = {
+        "changed": f"{question.target} · cambió desde el último apply",
+        "exists": f"{question.target} · ya existe en destino",
+        "apply": f"Aplicar {question.target}",
+        "remove": f"Eliminar {question.target}",
+    }
+    header = headers.get(question.kind, f"{question.target} · acción")
+    keys = _assign_chezmoi_keys(choices)
+    items: list[MenuItem] = []
+    for key, choice in zip(keys, choices):
+        desc, icon, tone = _CHEZMOI_CHOICE_META.get(choice, ("", "", "default"))
+        items.append(MenuItem(key=key, value=choice, label=choice, description=desc, icon=icon, tone=tone))
+    case_sensitive = len({fold_char(item.key) for item in items}) < len(items)
+    arrows = _glyph("↑/↓", "up/down")
+    sep = _glyph("·", "|")
+    has_s_pair = "s" in keys and "S" in keys
+    letter_hint = "pulsa la letra subrayada (S = Shift+S)" if has_s_pair else "pulsa la letra subrayada"
+    hint = f"{arrows} mover {sep} Enter confirmar {sep} {letter_hint} {sep} Esc salir"
+    return header, items, case_sensitive, hint
+
+
+def _format_chezmoi_summary(question: ChezmoiQuestion, choice: str | None) -> str:
+    sep = _glyph("·", "-")
+    if choice in ("overwrite", "all-overwrite", "all"):
+        mark = _style(_glyph("✓", "+"), STYLE_WARN)
+        answer = _style(choice, STYLE_WARN)
+    elif choice == "yes":
+        mark = _style(_glyph("✓", "+"), STYLE_OK)
+        answer = _style(choice, STYLE_OK)
+    elif choice is None:
+        mark = _style(_glyph("·", "-"), STYLE_MUTED)
+        answer = _style("cancelado", STYLE_MUTED)
+    else:
+        mark = _style(_glyph("·", "-"), STYLE_MUTED)
+        answer = _style(choice, STYLE_MUTED)
+    return f" {mark} {question.target} {sep} {answer}\n"
+
+
+def _write_all(fd: int, data: bytes) -> bool:
+    view = memoryview(data)
+    while view:
+        try:
+            written = os.write(fd, view)
+        except InterruptedError:
+            continue
+        except OSError:
+            return False
+        if written <= 0:
+            return False
+        view = view[written:]
+    return True
+
+
+def _emit_passthrough(stdout_fd: int, data: bytes) -> None:
+    if not data:
+        return
+    # Outer tty retains OPOST; collapse CRLF from inner PTY to avoid double CR.
+    _write_all(stdout_fd, data.replace(b"\r\n", b"\n"))
+
+
+def _copy_winsize(src_fd: int, dst_fd: int) -> None:
+    try:
+        packed = fcntl.ioctl(src_fd, termios.TIOCGWINSZ, struct.pack("HHHH", 0, 0, 0, 0))
+        fcntl.ioctl(dst_fd, termios.TIOCSWINSZ, packed)
+    except (OSError, ValueError):
+        pass
+
+
+def _flush_pty_slave_input(master_fd: int) -> None:
+    """Discard unread input queued on the inner PTY slave (TCOFLUSH on master does not clear it on Linux)."""
+    flush_fd = -1
+    try:
+        flush_fd = os.open(os.ptsname(master_fd), os.O_RDWR | os.O_NOCTTY)
+        termios.tcflush(flush_fd, termios.TCIFLUSH)
+    except (OSError, termios.error):
+        pass
+    finally:
+        if flush_fd != -1:
+            try:
+                os.close(flush_fd)
+            except OSError:
+                pass
+
+
+def run_chezmoi_apply(
+    chezmoi_args: Sequence[str] = (),
+    *,
+    executable: str = "chezmoi",
+) -> int:
+    """Run `chezmoi apply` through a PTY proxy that renders conflict/action prompts via choose()."""
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        try:
+            return subprocess.run([executable, "apply", *chezmoi_args], check=False).returncode
+        except FileNotFoundError:
+            sys.stderr.write(f"No se encontró el ejecutable: {executable}\n")
+            sys.stderr.flush()
+            return 127
+
+    stdin_fd = sys.stdin.fileno()
+    stdout_fd = sys.stdout.fileno()
+    master_fd, slave_fd = pty.openpty()
+    _copy_winsize(stdout_fd, slave_fd)
+
+    def _setup_ctty() -> None:
+        os.setsid()
+        fcntl.ioctl(slave_fd, termios.TIOCSCTTY, 0)
+
+    state = "PASSTHROUGH"
+    line_buf = bytearray()
+    line_flush_deadline: float | None = None
+    prompt_buf = bytearray()
+    held_raw_line = b""
+    held_question: ChezmoiQuestion | None = None
+    wait_deadline = 0.0
+    prompt_forwarded_query = False
+    prompt_shown_this_tick = False
+    stdin_eof = False
+    teardown_buf = bytearray()
+    teardown_deadline = 0.0
+    master_closed = False
+    proc: subprocess.Popen[bytes] | None = None
+    prev_winch: Any = None
+    in_main_thread = threading.current_thread() is threading.main_thread()
+
+    def _handle_winch(_signum: int, _frame: Any) -> None:
+        _copy_winsize(stdout_fd, master_fd)
+
+    def _flush_prompt_fail_safe() -> None:
+        nonlocal state, held_raw_line, held_question, prompt_forwarded_query
+        if held_raw_line:
+            _emit_passthrough(stdout_fd, held_raw_line)
+        leftover = bytes(prompt_buf)
+        prompt_buf.clear()
+        held_raw_line = b""
+        held_question = None
+        prompt_forwarded_query = False
+        state = "PASSTHROUGH"
+        if leftover:
+            _process_passthrough_chunk(leftover)
+
+    def _handle_wait_prompt() -> None:
+        nonlocal state, held_raw_line, held_question, wait_deadline
+        nonlocal prompt_forwarded_query, prompt_shown_this_tick, stdin_eof
+        nonlocal teardown_deadline, master_closed
+        if held_question is None:
+            state = "PASSTHROUGH"
+            return
+        while True:
+            q_match = _TERMINAL_QUERY_RE.search(prompt_buf)
+            if q_match is None:
+                break
+            _emit_passthrough(stdout_fd, bytes(prompt_buf[: q_match.end()]))
+            del prompt_buf[: q_match.end()]
+            prompt_forwarded_query = True
+
+        choices = _parse_chezmoi_bubbletea_choices(bytes(prompt_buf), held_question.kind)
+        if choices is not None:
+            try:
+                termios.tcflush(stdin_fd, termios.TCIFLUSH)
+            except termios.error:
+                pass
+            header, items, case_sensitive, hint = _build_chezmoi_menu(held_question, choices)
+            last_key = [""]
+            child_advanced = False
+            unexpected_child_data = bytearray()
+
+            def _proxy_key_reader(_fd: int) -> str:
+                nonlocal master_closed, stdin_eof, child_advanced
+                while True:
+                    if proc is not None and proc.poll() is not None:
+                        master_closed = True
+                        last_key[0] = "eof"
+                        return "eof"
+                    wait_fds = [master_fd]
+                    if not stdin_eof:
+                        wait_fds.append(stdin_fd)
+                    try:
+                        ready, _, _ = select.select(wait_fds, [], [], 0.1)
+                    except InterruptedError:
+                        continue
+                    if master_fd in ready:
+                        try:
+                            drained = os.read(master_fd, 4096)
+                        except OSError:
+                            master_closed = True
+                            last_key[0] = "eof"
+                            return "eof"
+                        if not drained:
+                            master_closed = True
+                            last_key[0] = "eof"
+                            return "eof"
+                        # Bail out if child moved past the Bubbletea prompt instead of only blinking its cursor.
+                        if b"\n" in drained or b"\x1b[?25h" in drained:
+                            unexpected_child_data.extend(drained)
+                            child_advanced = True
+                            last_key[0] = "eof"
+                            return "eof"
+                    if not stdin_eof and stdin_fd in ready:
+                        key = read_key(stdin_fd, preserve_case=case_sensitive)
+                        last_key[0] = key
+                        if key == "eof":
+                            stdin_eof = True
+                        return key
+
+            prompt_shown_this_tick = True
+            sys.stdout.write("\033[?25l")
+            sys.stdout.flush()
+            selected = choose(
+                items,
+                header=header,
+                hint=hint,
+                case_sensitive=case_sensitive,
+                stream=sys.stdout,
+                key_reader=_proxy_key_reader,
+            )
+            sys.stdout.write("\033[?25h")
+            sys.stdout.flush()
+            try:
+                termios.tcflush(stdin_fd, termios.TCIFLUSH)
+            except termios.error:
+                pass
+
+            if master_closed:
+                held_raw_line = b""
+                held_question = None
+                prompt_buf.clear()
+                prompt_forwarded_query = False
+                state = "PASSTHROUGH"
+                return
+
+            if child_advanced:
+                held_raw_line = b""
+                held_question = None
+                prompt_buf.clear()
+                prompt_forwarded_query = False
+                teardown_buf.clear()
+                teardown_deadline = time.monotonic() + 0.25
+                state = "CONSUME_TEARDOWN"
+                _handle_teardown_chunk(bytes(unexpected_child_data))
+                return
+
+            if selected is not None:
+                send_bytes = _chezmoi_choice_wire_bytes(selected, choices)
+                summary_choice: str | None = selected
+            elif last_key[0] == "esc" and "quit" in choices:
+                send_bytes = _chezmoi_choice_wire_bytes("quit", choices)
+                summary_choice = "quit"
+            else:
+                send_bytes = b"\x03"
+                summary_choice = None
+
+            sys.stdout.write(_format_chezmoi_summary(held_question, summary_choice))
+            sys.stdout.flush()
+            _write_all(master_fd, send_bytes)
+            held_raw_line = b""
+            held_question = None
+            prompt_buf.clear()
+            prompt_forwarded_query = False
+            teardown_buf.clear()
+            teardown_deadline = time.monotonic() + 0.25
+            state = "CONSUME_TEARDOWN"
+            return
+
+        if b"\n" in prompt_buf or time.monotonic() >= wait_deadline:
+            _flush_prompt_fail_safe()
+
+    def _process_passthrough_chunk(chunk: bytes) -> None:
+        nonlocal state, line_flush_deadline, held_raw_line, held_question
+        nonlocal wait_deadline, prompt_forwarded_query
+        if chunk:
+            line_buf.extend(chunk)
+        line_flush_deadline = None
+        while line_buf:
+            nl_idx = line_buf.find(b"\n")
+            q_match = _TERMINAL_QUERY_RE.search(line_buf)
+            if q_match is not None and (nl_idx == -1 or q_match.start() < nl_idx):
+                _emit_passthrough(stdout_fd, bytes(line_buf[: q_match.end()]))
+                del line_buf[: q_match.end()]
+                continue
+            if nl_idx != -1:
+                raw_line = bytes(line_buf[: nl_idx + 1])
+                del line_buf[: nl_idx + 1]
+                question = _parse_chezmoi_question(raw_line)
+                if question is not None:
+                    # Drop type-ahead already forwarded to the inner PTY so it cannot answer this prompt.
+                    _flush_pty_slave_input(master_fd)
+                    held_raw_line = raw_line
+                    held_question = question
+                    prompt_buf.clear()
+                    prompt_buf.extend(line_buf)
+                    line_buf.clear()
+                    wait_deadline = time.monotonic() + 0.35
+                    prompt_forwarded_query = False
+                    state = "WAIT_PROMPT"
+                    _handle_wait_prompt()
+                    return
+                _emit_passthrough(stdout_fd, raw_line)
+                continue
+            if len(line_buf) > 512:
+                _emit_passthrough(stdout_fd, bytes(line_buf))
+                line_buf.clear()
+            else:
+                line_flush_deadline = time.monotonic() + 0.02
+            break
+
+    def _handle_teardown_chunk(chunk: bytes) -> None:
+        nonlocal state
+        if chunk:
+            teardown_buf.extend(chunk)
+        show_idx = teardown_buf.find(b"\x1b[?25h")
+        if show_idx != -1:
+            pos = show_idx + len(b"\x1b[?25h")
+            tail_m = _BUBBLETEA_TEARDOWN_TAIL_RE.match(teardown_buf, pos)
+            if tail_m is not None:
+                pos = tail_m.end()
+            remainder = bytes(teardown_buf[pos:])
+            teardown_buf.clear()
+            state = "PASSTHROUGH"
+            if remainder:
+                _process_passthrough_chunk(remainder)
+            return
+        nl_idx = teardown_buf.find(b"\n")
+        if nl_idx != -1:
+            line_end = nl_idx - 1 if nl_idx > 0 and teardown_buf[nl_idx - 1 : nl_idx] == b"\r" else nl_idx
+            cr_idx = teardown_buf.rfind(b"\r", 0, line_end)
+            remainder = bytes(teardown_buf[cr_idx + 1 :]) if cr_idx != -1 else bytes(teardown_buf)
+            teardown_buf.clear()
+            state = "PASSTHROUGH"
+            if remainder:
+                _process_passthrough_chunk(remainder)
+            return
+        if time.monotonic() >= teardown_deadline:
+            stripped = strip_ansi(teardown_buf.decode("utf-8", errors="replace")).replace("\r", "").strip()
+            raw_leftover = bytes(teardown_buf)
+            teardown_buf.clear()
+            state = "PASSTHROUGH"
+            if stripped and not re.fullmatch(r">\s*\S{0,32}", stripped):
+                _process_passthrough_chunk(raw_leftover)
+
+    def _dispatch_master_chunk(chunk: bytes) -> None:
+        if state == "PASSTHROUGH":
+            _process_passthrough_chunk(chunk)
+        elif state == "WAIT_PROMPT":
+            prompt_buf.extend(chunk)
+            _handle_wait_prompt()
+        elif state == "CONSUME_TEARDOWN":
+            _handle_teardown_chunk(chunk)
+
+    try:
+        # Enter raw mode before spawning chezmoi so TCSAFLUSH never drops OSC/DSR replies.
+        with raw_terminal(stdin_fd, sys.stdout, hide_cursor=False, raw_input=True):
+            if in_main_thread:
+                prev_winch = signal.getsignal(signal.SIGWINCH)
+                signal.signal(signal.SIGWINCH, _handle_winch)
+            try:
+                proc = subprocess.Popen(
+                    [executable, "apply", *chezmoi_args],
+                    stdin=slave_fd,
+                    stdout=slave_fd,
+                    stderr=slave_fd,
+                    preexec_fn=_setup_ctty,
+                    close_fds=True,
+                )
+            except FileNotFoundError:
+                sys.stderr.write(f"No se encontró el ejecutable: {executable}\n")
+                sys.stderr.flush()
+                return 127
+            os.close(slave_fd)
+            slave_fd = -1
+
+            while not master_closed:
+                prompt_shown_this_tick = False
+                now = time.monotonic()
+                timeout: float | None = None
+                if state == "PASSTHROUGH" and line_flush_deadline is not None:
+                    timeout = max(0.0, line_flush_deadline - now)
+                elif state == "WAIT_PROMPT":
+                    timeout = max(0.0, wait_deadline - now)
+                elif state == "CONSUME_TEARDOWN":
+                    timeout = max(0.0, teardown_deadline - now)
+                timeout = 0.1 if timeout is None else min(timeout, 0.1)
+
+                read_fds = [master_fd]
+                can_read_stdin = not stdin_eof and (
+                    state == "PASSTHROUGH" or (state == "WAIT_PROMPT" and prompt_forwarded_query)
+                )
+                if can_read_stdin:
+                    read_fds.append(stdin_fd)
+
+                try:
+                    ready, _, _ = select.select(read_fds, [], [], timeout)
+                except InterruptedError:
+                    continue
+
+                if master_fd in ready:
+                    try:
+                        chunk = os.read(master_fd, 4096)
+                    except OSError:
+                        chunk = b""
+                    if not chunk:
+                        master_closed = True
+                        break
+                    _dispatch_master_chunk(chunk)
+
+                if (
+                    not master_closed
+                    and not stdin_eof
+                    and not prompt_shown_this_tick
+                    and stdin_fd in ready
+                    and (state == "PASSTHROUGH" or (state == "WAIT_PROMPT" and prompt_forwarded_query))
+                ):
+                    if select.select([stdin_fd], [], [], 0)[0]:
+                        try:
+                            user_bytes = os.read(stdin_fd, 1024)
+                        except OSError:
+                            user_bytes = b""
+                        if not user_bytes:
+                            stdin_eof = True
+                        else:
+                            _write_all(master_fd, user_bytes)
+
+                now = time.monotonic()
+                if state == "PASSTHROUGH" and line_buf and line_flush_deadline is not None and now >= line_flush_deadline:
+                    _emit_passthrough(stdout_fd, bytes(line_buf))
+                    line_buf.clear()
+                    line_flush_deadline = None
+                elif state == "WAIT_PROMPT" and now >= wait_deadline:
+                    _flush_prompt_fail_safe()
+                elif state == "CONSUME_TEARDOWN" and now >= teardown_deadline:
+                    _handle_teardown_chunk(b"")
+
+                if not master_closed and proc.poll() is not None:
+                    # Drain until idle (bounded by bytes, not wall clock) so slow outer terminals keep tail output.
+                    max_drain_bytes = 4 * 1024 * 1024
+                    drained_bytes = 0
+                    while drained_bytes < max_drain_bytes:
+                        try:
+                            drain_ready, _, _ = select.select([master_fd], [], [], 0.05)
+                        except InterruptedError:
+                            continue
+                        if not drain_ready:
+                            break
+                        try:
+                            tail_chunk = os.read(master_fd, 4096)
+                        except OSError:
+                            break
+                        if not tail_chunk:
+                            break
+                        drained_bytes += len(tail_chunk)
+                        _dispatch_master_chunk(tail_chunk)
+                    master_closed = True
+                    break
+
+            if state == "PASSTHROUGH" and line_buf:
+                _emit_passthrough(stdout_fd, bytes(line_buf))
+                line_buf.clear()
+            elif state == "WAIT_PROMPT":
+                if held_raw_line:
+                    _emit_passthrough(stdout_fd, held_raw_line)
+                if prompt_buf:
+                    _emit_passthrough(stdout_fd, bytes(prompt_buf))
+                held_raw_line = b""
+                prompt_buf.clear()
+            elif state == "CONSUME_TEARDOWN" and teardown_buf:
+                stripped = strip_ansi(teardown_buf.decode("utf-8", errors="replace")).replace("\r", "").strip()
+                if stripped and not re.fullmatch(r">\s*\S{0,32}", stripped):
+                    _emit_passthrough(stdout_fd, bytes(teardown_buf))
+                teardown_buf.clear()
+    finally:
+        if in_main_thread and prev_winch is not None:
+            signal.signal(signal.SIGWINCH, prev_winch)
+        if slave_fd != -1:
+            try:
+                os.close(slave_fd)
+            except OSError:
+                pass
+        try:
+            os.close(master_fd)
+        except OSError:
+            pass
+        if proc is not None:
+            if proc.poll() is None:
+                try:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                except OSError:
+                    pass
+                try:
+                    proc.wait(timeout=1.0)
+                except subprocess.TimeoutExpired:
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except OSError:
+                        pass
+                    proc.wait(timeout=1.0)
+
+    if proc is None:
+        return 1
+    return 128 + abs(proc.returncode) if proc.returncode < 0 else proc.returncode
 
 
 def _shorten_path(path: Path) -> str:
@@ -1311,6 +1984,9 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_pkg = sub.add_parser("packages-table")
     p_pkg.add_argument("--repo", required=True)
+
+    p_cz = sub.add_parser("chezmoi-apply")
+    p_cz.add_argument("chezmoi_args", nargs=argparse.REMAINDER)
     return root
 
 
@@ -1356,6 +2032,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "packages-table":
         print(render_packages_table(Path(args.repo)))
         return 0
+    if args.command == "chezmoi-apply":
+        cz_args = list(args.chezmoi_args)
+        if cz_args and cz_args[0] == "--":
+            cz_args = cz_args[1:]
+        return run_chezmoi_apply(cz_args)
     return 2
 
 
