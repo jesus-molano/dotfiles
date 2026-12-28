@@ -147,25 +147,25 @@ class DotfTuiTest(unittest.TestCase):
     def test_highlight_mnemonic_word_start_mid_word_and_accents(self) -> None:
         with mock.patch.dict(os.environ, {"TERM": "xterm-256color"}, clear=False):
             os.environ.pop("NO_COLOR", None)
-            word_start = TUI.highlight_mnemonic("Actualizar todo", "a", "\033[1m", "\033[1;4;33m")
-            self.assertEqual(word_start, "\033[1;4;33mA\033[0m\033[1mctualizar todo\033[0m")
+            word_start = TUI.highlight_mnemonic("Update all", "u", "\033[1m", "\033[1;4;33m")
+            self.assertEqual(word_start, "\033[1;4;33mU\033[0m\033[1mpdate all\033[0m")
 
-            mid_word = TUI.highlight_mnemonic("Extras del sistema", "x", "\033[1;37m", "\033[1;4;33m")
-            self.assertEqual(mid_word, "\033[1;37mE\033[0m\033[1;4;33mx\033[0m\033[1;37mtras del sistema\033[0m")
+            mid_word = TUI.highlight_mnemonic("System extras", "x", "\033[1;37m", "\033[1;4;33m")
+            self.assertEqual(mid_word, "\033[1;37mSystem e\033[0m\033[1;4;33mx\033[0m\033[1;37mtras\033[0m")
 
             snapper = TUI.highlight_mnemonic("snapper", "n", "", "\033[1;4;33m")
             self.assertEqual(snapper, "s\033[1;4;33mn\033[0mapper")
 
-            accent = TUI.highlight_mnemonic("Índices", "i", "", "\033[1;4;33m")
-            self.assertEqual(accent, "\033[1;4;33mÍ\033[0mndices")
+            accent = TUI.highlight_mnemonic("Éclair", "e", "", "\033[1;4;33m")
+            self.assertEqual(accent, "\033[1;4;33mÉ\033[0mclair")
 
-            missing = TUI.highlight_mnemonic("Salir", "q", "", "\033[1;4;33m")
-            self.assertEqual(missing, "Salir")
+            missing = TUI.highlight_mnemonic("Quit", "z", "", "\033[1;4;33m")
+            self.assertEqual(missing, "Quit")
 
     def test_no_color_disables_ansi_across_helpers(self) -> None:
         with mock.patch.dict(os.environ, {"NO_COLOR": "1", "TERM": "xterm-256color"}):
             self.assertEqual(TUI.gum_theme_env(), {})
-            self.assertEqual(TUI.highlight_mnemonic("Actualizar", "a", "\033[1m", "\033[1;4;33m"), "Actualizar")
+            self.assertEqual(TUI.highlight_mnemonic("Update", "u", "\033[1m", "\033[1;4;33m"), "Update")
             self.assertEqual(TUI.format_diff_text("@@ -1 +1 @@\n-old\n+new\n"), "@@ -1 +1 @@\n-old\n+new\n")
             self.assertEqual(TUI.format_doctor_text("✓ ok\n! warn\n✗ fail\n"), "✓ ok\n! warn\n✗ fail\n")
             dash = TUI.render_dashboard(
@@ -202,8 +202,8 @@ class DotfTuiTest(unittest.TestCase):
 
     def test_choose_single_key_arrows_jk_and_cancel(self) -> None:
         items = [
-            TUI.MenuItem("a", "up", "Actualizar todo", "pull + apply"),
-            TUI.MenuItem("d", "diff", "Diff y pendientes", "cambios"),
+            TUI.MenuItem("u", "up", "Update all", "pull + apply"),
+            TUI.MenuItem("d", "diff", "Diff & pending", "changes"),
             TUI.MenuItem("j", "journal", "Journal", "logs"),
         ]
         # Direct uppercase hotkey selects immediately.
@@ -219,8 +219,8 @@ class DotfTuiTest(unittest.TestCase):
 
         # Unassigned j/k navigate.
         simple = [
-            TUI.MenuItem("a", "one", "Uno"),
-            TUI.MenuItem("b", "two", "Dos"),
+            TUI.MenuItem("a", "one", "One"),
+            TUI.MenuItem("b", "two", "Two"),
         ]
         self.assertEqual(TUI.choose(simple, stream=io.StringIO(), key_reader=_keys(["j", "enter"])), "two")
 
@@ -232,7 +232,7 @@ class DotfTuiTest(unittest.TestCase):
         # Duplicate keys fail fast.
         with self.assertRaises(ValueError):
             TUI.choose(
-                [TUI.MenuItem("a", "1", "Uno"), TUI.MenuItem("A", "2", "Dos")],
+                [TUI.MenuItem("a", "1", "One"), TUI.MenuItem("A", "2", "Two")],
                 stream=io.StringIO(),
                 key_reader=_keys(["esc"]),
             )
@@ -242,8 +242,8 @@ class DotfTuiTest(unittest.TestCase):
             TUI.MenuItem(
                 "x",
                 "sys",
-                "Extras del sistema muy largos",
-                "descripción suficientemente larga para forzar truncado en terminal estrecha",
+                "Very long system extras label",
+                "description long enough to force truncation inside a narrow terminal window",
                 icon="󰒋",
             )
         ]
@@ -251,7 +251,7 @@ class DotfTuiTest(unittest.TestCase):
         with mock.patch.object(TUI, "_terminal_width", return_value=50), \
                 mock.patch.dict(os.environ, {"TERM": "xterm-256color"}):
             os.environ.pop("NO_COLOR", None)
-            chosen = TUI.choose(items, header="Acciones principales", stream=buf, key_reader=_keys(["esc"]))
+            chosen = TUI.choose(items, header="Main actions", stream=buf, key_reader=_keys(["esc"]))
         self.assertIsNone(chosen)
         for line in buf.getvalue().splitlines():
             self.assertLessEqual(TUI.display_width(line), 50, msg=f"Line too wide: {TUI.strip_ansi(line)!r}")
@@ -260,15 +260,16 @@ class DotfTuiTest(unittest.TestCase):
         buf = io.StringIO()
         with mock.patch.dict(os.environ, {"TERM": "xterm-256color"}):
             os.environ.pop("NO_COLOR", None)
-            self.assertTrue(TUI.confirm("¿Aplicar?", default=False, stream=buf, key_reader=_keys(["s"])))
+            self.assertTrue(TUI.confirm("Apply?", default=False, stream=buf, key_reader=_keys(["y"])))
             rendered = buf.getvalue()
-            self.assertIn("\033[1;4;33mS\033[0m", rendered)
+            self.assertIn("\033[1;4;33mY\033[0m", rendered)
             self.assertIn("\033[1;4;7;31mN\033[0m", rendered)
 
-        self.assertTrue(TUI.confirm("¿Aplicar?", default=False, stream=io.StringIO(), key_reader=_keys(["y"])))
-        self.assertFalse(TUI.confirm("¿Aplicar?", default=True, stream=io.StringIO(), key_reader=_keys(["n"])))
-        self.assertTrue(TUI.confirm("¿Aplicar?", default=False, stream=io.StringIO(), key_reader=_keys(["right", "enter"])))
-        self.assertIsNone(TUI.confirm("¿Aplicar?", default=False, stream=io.StringIO(), key_reader=_keys(["esc"])))
+        self.assertTrue(TUI.confirm("Apply?", default=False, stream=io.StringIO(), key_reader=_keys(["Y"])))
+        self.assertFalse(TUI.confirm("Apply?", default=True, stream=io.StringIO(), key_reader=_keys(["n"])))
+        self.assertFalse(TUI.confirm("Apply?", default=False, stream=io.StringIO(), key_reader=_keys(["s", "n"])))
+        self.assertTrue(TUI.confirm("Apply?", default=False, stream=io.StringIO(), key_reader=_keys(["right", "enter"])))
+        self.assertIsNone(TUI.confirm("Apply?", default=False, stream=io.StringIO(), key_reader=_keys(["esc"])))
 
     def test_dashboard_does_not_wrap_lines_with_long_paths_and_bundles(self) -> None:
         status = {
@@ -296,7 +297,7 @@ class DotfTuiTest(unittest.TestCase):
 
     def test_multiselect_hotkey_space_order_and_cancel(self) -> None:
         items = [
-            TUI.MenuItem("g", "gaming-core", "gaming-core", "juegos"),
+            TUI.MenuItem("g", "gaming-core", "gaming-core", "games"),
             TUI.MenuItem("b", "backup", "backup", "restic"),
             TUI.MenuItem("a", "local-ai", "local-ai", "whisper"),
         ]
@@ -350,7 +351,7 @@ class DotfTuiTest(unittest.TestCase):
             os.environ.pop("NO_COLOR", None)
             os.environ.pop("DOTF_ASCII", None)
             dash = TUI.render_dashboard(status, width=88)
-            section = TUI.render_section("Extras del sistema", "Cambios con confirmación", width=80)
+            section = TUI.render_section("System extras", "Changes with confirmation", width=80)
             self.assertIn("\033[", dash)
             self.assertIn("\033[", section)
             if TUI._gum_available():
@@ -376,19 +377,19 @@ class DotfTuiTest(unittest.TestCase):
         }
         summary_rows = [
             ("Bundles", ", ".join(status["bundles"])),
-            ("Teclado", "es,us"),
+            ("Keyboard", "es,us"),
             ("Noctalia", "40.4168, -3.7038 (07:30–20:30)"),
-            ("Grabador", "1920x1080 @ 60 fps"),
-            ("Pantallas", "2"),
-            ("Archivo", "/home/user/.config/dotfiles/host.toml"),
+            ("Recorder", "1920x1080 @ 60 fps"),
+            ("Displays", "2"),
+            ("File", "/home/user/.config/dotfiles/host.toml"),
         ]
         with mock.patch.dict(os.environ, {"TERM": "xterm-256color"}):
             os.environ.pop("NO_COLOR", None)
             for width in (32, 50):
                 for output in (
                     TUI.render_dashboard(status, width=width),
-                    TUI.render_section("Configuración del equipo muy larga", "Subtítulo muy largo de prueba", width=width),
-                    TUI.render_summary_card("Configuración guardada", summary_rows, width=width),
+                    TUI.render_section("Very long host configuration title", "Very long test subtitle text", width=width),
+                    TUI.render_summary_card("Configuration saved", summary_rows, width=width),
                 ):
                     for line in output.splitlines():
                         self.assertLessEqual(
@@ -452,7 +453,7 @@ class DotfTuiTest(unittest.TestCase):
             "import sys, time; time.sleep(0.25); "
             f"sys.path.insert(0, {str(ROOT / 'scripts')!r}); "
             "import dotf_tui as t; "
-            "res = t.choose([t.MenuItem('a', 'up', 'Actualizar'), t.MenuItem('d', 'diff', 'Diff')]); "
+            "res = t.choose([t.MenuItem('u', 'up', 'Update'), t.MenuItem('d', 'diff', 'Diff')]); "
             "print(res or 'NONE')"
         )
         env = dict(os.environ, TERM="xterm-256color")
@@ -470,7 +471,7 @@ class DotfTuiTest(unittest.TestCase):
             # Type 'd' before raw_terminal starts; it must be flushed and ignored.
             os.write(master, b"d")
             time.sleep(0.5)
-            os.write(master, b"a")
+            os.write(master, b"u")
             out, _ = proc.communicate(timeout=5)
         finally:
             os.close(master)
@@ -1269,12 +1270,12 @@ class DotfTuiTest(unittest.TestCase):
             rc, _raw, plain = _run_pty(
                 cmd,
                 [
-                    ("Esc salir", b"x"),
-                    ("Esc volver", b"c"),
-                    ("Esc volver", b"s"),
-                    ("Pulsa cualquier tecla", b" "),
-                    ("Esc volver", b"v"),
-                    ("Esc salir", b"q"),
+                    ("Esc quit", b"s"),
+                    ("Esc back", b"c"),
+                    ("Esc back", b"s"),
+                    ("Press any key", b" "),
+                    ("Esc back", b"b"),
+                    ("Esc quit", b"q"),
                 ],
                 env=env,
                 rows=24,
@@ -1290,9 +1291,9 @@ class DotfTuiTest(unittest.TestCase):
             rc, _raw, plain = _run_pty(
                 cmd,
                 [
-                    ("Esc salir", b"c"),
-                    ("Pulsa cualquier tecla", b" "),
-                    ("Esc salir", b"q"),
+                    ("Esc quit", b"c"),
+                    ("Press any key", b" "),
+                    ("Esc quit", b"q"),
                 ],
                 env=env,
                 rows=24,
@@ -1303,12 +1304,12 @@ class DotfTuiTest(unittest.TestCase):
             self.assertIn("configure", host_log.read_text(encoding="utf-8"))
             chezmoi_calls = chezmoi_log.read_text(encoding="utf-8") if chezmoi_log.is_file() else ""
             self.assertNotIn("init", chezmoi_calls)
-            self.assertNotIn("¿Aplicar la nueva configuración ahora?", plain)
+            self.assertNotIn("Apply the new configuration now?", plain)
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             cmd, env, _just_log, _chezmoi_log, _host_log = self._make_stub_dotf_env(root, host_rc=0)
-            rc, raw, _plain = _run_pty(cmd, [("↑/↓ mover", b"q")], env=env, rows=24, cols=50)
+            rc, raw, _plain = _run_pty(cmd, [("↑/↓ move", b"q")], env=env, rows=24, cols=50)
             self.assertEqual(rc, 0)
             cleaned = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", raw)
             cleaned = cleaned.replace("\r", "")

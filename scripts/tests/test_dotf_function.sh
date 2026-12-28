@@ -50,6 +50,7 @@ usage_output=$(
 	env HOME="$test_root/home" XDG_CONFIG_HOME="$test_root/config" \
 		"$dotf_bin" </dev/null
 )
+grep -Fq 'Usage: dotf [command]' <<<"$usage_output"
 grep -Fq 'up, update' <<<"$usage_output"
 grep -Fq 'plugins [subcmd]' <<<"$usage_output"
 
@@ -60,7 +61,7 @@ python3 -m py_compile "$tui_bin"
 diff_out=$(printf 'diff --git a/x b/x\n@@ -1 +1 @@\n-old\n+new\n' | env NO_COLOR=1 python3 "$tui_bin" format-diff)
 grep -Fq '+new' <<<"$diff_out"
 
-doc_out=$(printf '✓ ok\n! aviso\n' | env NO_COLOR=1 python3 "$tui_bin" format-doctor)
+doc_out=$(printf '✓ ok\n! warning\n' | env NO_COLOR=1 python3 "$tui_bin" format-doctor)
 grep -Fq '✓ ok' <<<"$doc_out"
 
 pkg_out=$(env XDG_CONFIG_HOME="$test_root/config" NO_COLOR=1 python3 "$tui_bin" packages-table --repo "$repo_root")
@@ -88,4 +89,4 @@ for block in blocks:
     assert len(keys) == len(set(keys)), f"Duplicate hotkeys in menu block: {keys}"
 PY
 
-printf '%s\n' 'PASS: dotf usa el registro XDG, Chezmoi, TUI compartida y comandos sin perfiles'
+printf '%s\n' 'PASS: dotf uses XDG registry, Chezmoi, shared TUI, and profileless commands'

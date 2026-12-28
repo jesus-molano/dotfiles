@@ -51,7 +51,7 @@ def _load_sibling(name: str) -> Any:
     path = Path(__file__).resolve().parent / f"{name}.py"
     spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
-        raise RuntimeError(f"No se pudo cargar {path}")
+        raise RuntimeError(f"Could not load {path}")
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
@@ -73,33 +73,33 @@ def load_accepted_state(path: Path | None = None) -> tuple[dict[str, dict[str, A
     except FileNotFoundError:
         return {}, None
     except UnicodeDecodeError:
-        return {}, f"Estado local de plugins Noctalia corrupto ({target}); se ignora hasta aceptar de nuevo"
+        return {}, f"Corrupt local Noctalia plugin state ({target}); ignoring until accepted again"
     except OSError as exc:
-        return {}, f"No se pudo leer el estado local de plugins Noctalia ({target}): {exc}"
+        return {}, f"Could not read local Noctalia plugin state ({target}): {exc}"
     try:
         data = json.loads(raw)
     except json.JSONDecodeError:
-        return {}, f"Estado local de plugins Noctalia corrupto ({target}); se ignora hasta aceptar de nuevo"
+        return {}, f"Corrupt local Noctalia plugin state ({target}); ignoring until accepted again"
     if not isinstance(data, dict) or data.get("schema") != STATE_SCHEMA:
-        return {}, f"Estado local de plugins Noctalia corrupto ({target}); se ignora hasta aceptar de nuevo"
+        return {}, f"Corrupt local Noctalia plugin state ({target}); ignoring until accepted again"
     accepted = data.get("accepted")
     if not isinstance(accepted, dict):
-        return {}, f"Estado local de plugins Noctalia corrupto ({target}); se ignora hasta aceptar de nuevo"
+        return {}, f"Corrupt local Noctalia plugin state ({target}); ignoring until accepted again"
     validated: dict[str, dict[str, Any]] = {}
     for plugin_id, entry in accepted.items():
         if not isinstance(plugin_id, str) or not HOST.SAFE_PLUGIN_ID.fullmatch(plugin_id):
-            return {}, f"Estado local de plugins Noctalia corrupto ({target}); se ignora hasta aceptar de nuevo"
+            return {}, f"Corrupt local Noctalia plugin state ({target}); ignoring until accepted again"
         if not isinstance(entry, dict):
-            return {}, f"Estado local de plugins Noctalia corrupto ({target}); se ignora hasta aceptar de nuevo"
+            return {}, f"Corrupt local Noctalia plugin state ({target}); ignoring until accepted again"
         version = entry.get("version")
         source = entry.get("source")
         accepted_at = entry.get("accepted_at")
         if not isinstance(version, str) or not HOST.SAFE_VERSION.fullmatch(version):
-            return {}, f"Estado local de plugins Noctalia corrupto ({target}); se ignora hasta aceptar de nuevo"
+            return {}, f"Corrupt local Noctalia plugin state ({target}); ignoring until accepted again"
         if source not in ("official", "community"):
-            return {}, f"Estado local de plugins Noctalia corrupto ({target}); se ignora hasta aceptar de nuevo"
+            return {}, f"Corrupt local Noctalia plugin state ({target}); ignoring until accepted again"
         if accepted_at is not None and (isinstance(accepted_at, bool) or not isinstance(accepted_at, int)):
-            return {}, f"Estado local de plugins Noctalia corrupto ({target}); se ignora hasta aceptar de nuevo"
+            return {}, f"Corrupt local Noctalia plugin state ({target}); ignoring until accepted again"
         item: dict[str, Any] = {"version": version, "source": source}
         if accepted_at is not None:
             item["accepted_at"] = accepted_at
@@ -115,11 +115,11 @@ def save_accepted_version(
     path: Path | None = None,
 ) -> Path:
     if not HOST.SAFE_PLUGIN_ID.fullmatch(plugin_id):
-        raise ValueError(f"ID de plugin inválido: {plugin_id}")
+        raise ValueError(f"Invalid plugin ID: {plugin_id}")
     if not HOST.SAFE_VERSION.fullmatch(version):
-        raise ValueError(f"Versión inválida: {version}")
+        raise ValueError(f"Invalid version: {version}")
     if source not in ("official", "community"):
-        raise ValueError(f"Origen inválido para aceptación local: {source}")
+        raise ValueError(f"Invalid source for local acceptance: {source}")
     target = path if path is not None else accepted_state_path()
     accepted, warning = load_accepted_state(target)
     if warning is not None:
@@ -137,7 +137,7 @@ def save_accepted_version(
 def _split_version(version: str) -> tuple[list[str], list[str]]:
     match = VERSION_PARSE_RE.match(version.strip())
     if not match:
-        raise ValueError(f"Versión no válida: {version}")
+        raise ValueError(f"Invalid version: {version}")
     base = match.group("base").split(".")
     raw_pre = match.group("pre_alpha") or match.group("pre_num") or ""
     pre = re.findall(r"[0-9]+|[A-Za-z]+", raw_pre) if raw_pre else []
@@ -233,7 +233,7 @@ def resolve_wayland_display() -> str | None:
 def run_noctalia_plugins_cmd(*args: str) -> tuple[int, str, str]:
     noctalia = shutil.which("noctalia")
     if not noctalia:
-        return 127, "", "noctalia no está disponible"
+        return 127, "", "noctalia is not available"
     env = dict(os.environ)
     if not env.get("WAYLAND_DISPLAY"):
         wl_disp = resolve_wayland_display()
@@ -250,7 +250,7 @@ def run_noctalia_plugins_cmd(*args: str) -> tuple[int, str, str]:
             env=env,
         )
     except subprocess.TimeoutExpired:
-        return 124, "", "tiempo de espera agotado al consultar Noctalia"
+        return 124, "", "timed out querying Noctalia"
     except OSError as exc:
         return 127, "", str(exc)
     return completed.returncode, completed.stdout, completed.stderr
@@ -309,7 +309,7 @@ def audit_plugins(
         findings.append(
             {
                 "id": "_state",
-                "label": "Estado local de plugins",
+                "label": "Local plugin state",
                 "source": "",
                 "policy": "",
                 "expected": "",
@@ -375,7 +375,7 @@ def audit_plugins(
             base.update(
                 status="invalid_version",
                 severity="fail",
-                message=f"{label} devolvió metadatos con caracteres de control no válidos: [{live_source}] {live_version}",
+                message=f"{label} returned metadata with invalid control characters: [{live_source}] {live_version}",
             )
             findings.append(base)
             continue
@@ -385,13 +385,13 @@ def audit_plugins(
                 base.update(
                     status="missing",
                     severity="fail",
-                    message=f"{label} no encontrado en el catálogo de Noctalia",
+                    message=f"{label} not found in Noctalia catalog",
                 )
             elif live_source != source:
                 base.update(
                     status="source_mismatch",
                     severity="fail",
-                    message=f"{label} esperado [{source}], activo [{live_source}] {live_version}",
+                    message=f"{label} expected [{source}], active [{live_source}] {live_version}",
                 )
             else:
                 cmp = _safe_compare_versions(live_version or "", str(minimum))
@@ -399,20 +399,20 @@ def audit_plugins(
                     base.update(
                         status="invalid_version",
                         severity="fail",
-                        message=f"{label} tiene una versión no válida: {_sanitize_terminal_text(str(live_version))} (mínimo {minimum})",
+                        message=f"{label} has an invalid version: {_sanitize_terminal_text(str(live_version))} (minimum {minimum})",
                     )
                 elif live_state != "enabled":
                     if cmp < 0:
                         base.update(
                             status="below_minimum_disabled",
                             severity="fail",
-                            message=f"{label} {live_version} está deshabilitado y es anterior al mínimo {minimum}",
+                            message=f"{label} {live_version} is disabled and below minimum {minimum}",
                         )
                     else:
                         base.update(
                             status="disabled",
                             severity="fail",
-                            message=f"{label} deshabilitado (actual: {live_version}; activa con: dotf plugins)",
+                            message=f"{label} disabled (current: {live_version}; enable with: dotf plugins)",
                             actionable=True,
                             action_kind="enable",
                         )
@@ -420,26 +420,26 @@ def audit_plugins(
                     base.update(
                         status="below_minimum",
                         severity="fail",
-                        message=f"{label} {live_version} es anterior al mínimo {minimum}",
+                        message=f"{label} {live_version} is below minimum {minimum}",
                     )
                 else:
                     base.update(
                         status="ok",
                         severity="ok",
-                        message=f"{label} {live_version} habilitado (>= {minimum})",
+                        message=f"{label} {live_version} enabled (>= {minimum})",
                     )
         elif policy == "review":
             if live is None:
                 base.update(
                     status="missing",
                     severity="fail",
-                    message=f"{label} no encontrado en el catálogo de Noctalia",
+                    message=f"{label} not found in Noctalia catalog",
                 )
             elif live_source != source:
                 base.update(
                     status="source_mismatch",
                     severity="fail",
-                    message=f"{label} esperado [{source}], activo [{live_source}] {live_version}",
+                    message=f"{label} expected [{source}], active [{live_source}] {live_version}",
                 )
             else:
                 cmp = _safe_compare_versions(live_version or "", str(minimum))
@@ -449,14 +449,14 @@ def audit_plugins(
                     base.update(
                         status="invalid_version",
                         severity="fail",
-                        message=f"{label} tiene una versión no válida: {_sanitize_terminal_text(str(live_version))} (mínimo {minimum})",
+                        message=f"{label} has an invalid version: {_sanitize_terminal_text(str(live_version))} (minimum {minimum})",
                     )
                 elif live_state != "enabled":
                     if cmp < 0:
                         base.update(
                             status="below_minimum_disabled",
                             severity="fail",
-                            message=f"{label} {live_version} está deshabilitado y es anterior al mínimo {minimum}",
+                            message=f"{label} {live_version} is disabled and below minimum {minimum}",
                         )
                     elif not is_reviewed and not is_accepted:
                         prev_ref = _latest_version(reviewed, accepted_version)
@@ -464,8 +464,8 @@ def audit_plugins(
                             status="disabled_needs_review",
                             severity="fail",
                             message=(
-                                f"{label} deshabilitado con versión sin revisar: {prev_ref} -> {live_version} "
-                                "(revisa con: dotf plugins)"
+                                f"{label} disabled with unreviewed version: {prev_ref} -> {live_version} "
+                                "(review with: dotf plugins)"
                             ),
                             actionable=True,
                             action_kind="enable_and_review",
@@ -474,7 +474,7 @@ def audit_plugins(
                         base.update(
                             status="disabled",
                             severity="fail",
-                            message=f"{label} deshabilitado (actual: {live_version}; activa con: dotf plugins)",
+                            message=f"{label} disabled (current: {live_version}; enable with: dotf plugins)",
                             actionable=True,
                             action_kind="enable",
                         )
@@ -482,19 +482,19 @@ def audit_plugins(
                     base.update(
                         status="below_minimum",
                         severity="fail",
-                        message=f"{label} {live_version} es anterior al mínimo {minimum}",
+                        message=f"{label} {live_version} is below minimum {minimum}",
                     )
                 elif is_reviewed:
                     base.update(
                         status="ok",
                         severity="ok",
-                        message=f"{label} {live_version} habilitado",
+                        message=f"{label} {live_version} enabled",
                     )
                 elif is_accepted:
                     base.update(
                         status="ok",
                         severity="ok",
-                        message=f"{label} {live_version} habilitado (aceptado localmente; base repo {reviewed})",
+                        message=f"{label} {live_version} enabled (accepted locally; repo baseline {reviewed})",
                     )
                 else:
                     prev_ref = _latest_version(reviewed, accepted_version)
@@ -502,8 +502,8 @@ def audit_plugins(
                         status="needs_review",
                         severity="warn",
                         message=(
-                            f"{label} cambió de versión: {prev_ref} -> {live_version} "
-                            "(habilitado; revisa y acepta con: dotf plugins)"
+                            f"{label} version changed: {prev_ref} -> {live_version} "
+                            "(enabled; review and accept with: dotf plugins)"
                         ),
                         actionable=True,
                         action_kind="review",
@@ -516,31 +516,31 @@ def audit_plugins(
                     base.update(
                         status="pending_deploy",
                         severity="info",
-                        message=f"{label} {pinned_version} pendiente de despliegue (just apply desde main)",
+                        message=f"{label} {pinned_version} pending deployment (just apply from main)",
                     )
                 else:
                     base.update(
                         status="not_deployed",
                         severity="fail",
-                        message=f"{label} {pinned_version} no está desplegado (ejecuta dotf apply desde main)",
+                        message=f"{label} {pinned_version} not deployed (run dotf apply from main)",
                     )
             elif live is None:
                 base.update(
                     status="missing",
                     severity="fail",
-                    message=f"{label} {pinned_version} desplegado pero no detectado por Noctalia",
+                    message=f"{label} {pinned_version} deployed but not detected by Noctalia",
                 )
             elif live_source != "local" or live_version != pinned_version:
                 base.update(
                     status="version_mismatch",
                     severity="fail",
-                    message=f"{label} esperado [local] {pinned_version}, activo [{live_source}] {live_version}",
+                    message=f"{label} expected [local] {pinned_version}, active [{live_source}] {live_version}",
                 )
             elif live_state != "enabled":
                 base.update(
                     status="disabled",
                     severity="fail",
-                    message=f"{label} {pinned_version} desplegado pero deshabilitado (activa con: dotf plugins)",
+                    message=f"{label} {pinned_version} deployed but disabled (enable with: dotf plugins)",
                     actionable=True,
                     action_kind="enable",
                 )
@@ -548,7 +548,7 @@ def audit_plugins(
                 base.update(
                     status="ok",
                     severity="ok",
-                    message=f"{label} {pinned_version} habilitado",
+                    message=f"{label} {pinned_version} enabled",
                 )
 
         findings.append(base)
@@ -663,13 +663,13 @@ def inspect_plugin_changes(
 def _fetch_live_plugins() -> tuple[dict[str, dict[str, Any]] | None, str]:
     rc, stdout, stderr = run_noctalia_plugins_cmd("list")
     if rc != 0:
-        detail = (stderr or stdout or "error al consultar noctalia msg plugins list").strip().splitlines()
-        return None, detail[0] if detail else "error al consultar Noctalia"
+        detail = (stderr or stdout or "error querying noctalia msg plugins list").strip().splitlines()
+        return None, detail[0] if detail else "error querying Noctalia"
     return parse_plugin_list(stdout), ""
 
 
 def _render_status_table(findings: Sequence[dict[str, Any]]) -> str:
-    headers = ("Plugin", "Origen", "Política", "Esperada", "Instalada", "Estado")
+    headers = ("Plugin", "Source", "Policy", "Expected", "Installed", "Status")
     rows: list[tuple[str, str, str, str, str, str]] = []
     warnings: list[str] = []
     for item in findings:
@@ -677,13 +677,13 @@ def _render_status_table(findings: Sequence[dict[str, Any]]) -> str:
             warnings.append(str(item["message"]))
             continue
         severity = item["severity"]
-        state_text = str(item["live_state"] or "ausente")
+        state_text = str(item["live_state"] or "missing")
         if severity == "ok":
             status_cell = f"✓ {state_text}"
         elif severity == "warn":
-            status_cell = f"! revisar ({state_text})"
+            status_cell = f"! review ({state_text})"
         elif severity == "info":
-            status_cell = "· pendiente"
+            status_cell = "· pending"
         else:
             status_cell = f"✗ {item['status']}"
         expected = str(item["expected"] or "-")
@@ -741,17 +741,17 @@ def _print_plugin_inspection(item: dict[str, Any], details: dict[str, Any]) -> N
     plugin_id = _sanitize_terminal_text(str(item["id"]))
     source = _sanitize_terminal_text(str(item["source"]))
     policy = _sanitize_terminal_text(str(item["policy"]))
-    live_version = _sanitize_terminal_text(str(item["live_version"] or "ausente"))
-    live_state = _sanitize_terminal_text(str(item["live_state"] or "ausente"))
+    live_version = _sanitize_terminal_text(str(item["live_version"] or "missing"))
+    live_state = _sanitize_terminal_text(str(item["live_state"] or "missing"))
     if item["status"] in ("needs_review", "disabled_needs_review"):
         prev_ref = _sanitize_terminal_text(str(_latest_version(item.get("reviewed"), item.get("accepted")) or "-"))
-        change_text = f"{prev_ref} -> {live_version} (pendiente de revisión)"
+        change_text = f"{prev_ref} -> {live_version} (pending review)"
     elif policy == "review":
-        change_text = f"{live_version} (base repo {_sanitize_terminal_text(str(item['reviewed']))})"
+        change_text = f"{live_version} (repo baseline {_sanitize_terminal_text(str(item['reviewed']))})"
     elif policy == "minimum":
         change_text = f"{live_version} (>= {_sanitize_terminal_text(str(item['minimum']))})"
     else:
-        change_text = f"{live_version} (esperada {_sanitize_terminal_text(str(item['expected']))})"
+        change_text = f"{live_version} (expected {_sanitize_terminal_text(str(item['expected']))})"
 
     deps = details.get("dependencies") or []
     if deps:
@@ -759,33 +759,33 @@ def _print_plugin_inspection(item: dict[str, Any], details: dict[str, Any]) -> N
             f"{'✓' if d['present'] else '✗'} {_sanitize_terminal_text(str(d['name']))}" for d in deps
         )
     else:
-        deps_text = "ninguna"
+        deps_text = "none"
 
     live_source = _sanitize_terminal_text(str(item.get("live_source") or ""))
     source_label = (
-        f"{live_source} (esperado {source}; {policy})"
+        f"{live_source} (expected {source}; {policy})"
         if live_source and live_source != source
         else f"{source} ({policy})"
     )
     rows = [
         ("ID", plugin_id),
-        ("Origen", source_label),
-        ("Versión", change_text),
-        ("Estado", live_state),
-        ("plugin_api", str(details["plugin_api"]) if details.get("plugin_api") is not None else "n/d"),
-        ("Dependencias", deps_text),
-        ("Widgets", ", ".join(_sanitize_terminal_text(str(w)) for w in details["widgets"]) if details.get("widgets") else "ninguno"),
-        ("Paneles", ", ".join(_sanitize_terminal_text(str(p)) for p in details["panels"]) if details.get("panels") else "ninguno"),
+        ("Source", source_label),
+        ("Version", change_text),
+        ("State", live_state),
+        ("plugin_api", str(details["plugin_api"]) if details.get("plugin_api") is not None else "n/a"),
+        ("Dependencies", deps_text),
+        ("Widgets", ", ".join(_sanitize_terminal_text(str(w)) for w in details["widgets"]) if details.get("widgets") else "none"),
+        ("Panels", ", ".join(_sanitize_terminal_text(str(p)) for p in details["panels"]) if details.get("panels") else "none"),
     ]
     print(TUI.render_section(label, plugin_id))
-    print(TUI.render_summary_card("Detalles del plugin", rows))
+    print(TUI.render_summary_card("Plugin details", rows))
     commits = details.get("commits") or []
     if commits:
-        print("\nÚltimos commits locales (sin red):")
+        print("\nRecent local commits (offline):")
         for commit in commits:
             print(f"  {_sanitize_terminal_text(str(commit))}")
     elif source in ("official", "community"):
-        print("\nCommits locales no disponibles en el caché de fuentes.")
+        print("\nLocal commits unavailable in source cache.")
     print()
 
 
@@ -793,9 +793,9 @@ def _save_acceptance_cli(plugin_id: str, version: str, source: str) -> bool:
     try:
         saved_path = save_accepted_version(plugin_id, version, source)
     except (OSError, ValueError) as exc:
-        print(f"✗ No se pudo guardar la aceptación local: {exc}", file=sys.stderr)
+        print(f"✗ Could not save local acceptance: {exc}", file=sys.stderr)
         return False
-    print(f"✓ Versión {version} de {plugin_id} aceptada en {saved_path}")
+    print(f"✓ Accepted version {version} of {plugin_id} in {saved_path}")
     return True
 
 
@@ -810,39 +810,39 @@ def _handle_actionable_item(
     if item["action_kind"] == "review":
         choice = TUI.choose(
             [
-                TUI.MenuItem("a", "accept", f"Aceptar versión {safe_ver}", "guardar en estado local XDG"),
-                TUI.MenuItem("d", "disable", "Deshabilitar plugin", "noctalia msg plugins disable", tone="danger"),
-                TUI.MenuItem("o", "skip", "Omitir por ahora", "mantener el aviso en doctor", tone="muted"),
+                TUI.MenuItem("a", "accept", f"Accept version {safe_ver}", "save to local XDG state"),
+                TUI.MenuItem("d", "disable", "Disable plugin", "noctalia msg plugins disable", tone="danger"),
+                TUI.MenuItem("s", "skip", "Skip for now", "keep warning in doctor", tone="muted"),
             ],
-            header=f"¿Qué quieres hacer con {item['label']}?",
+            header=f"What do you want to do with {item['label']}?",
         )
         if choice == "accept":
             return _save_acceptance_cli(item["id"], str(item["live_version"]), str(item["source"]))
         if choice == "disable":
             rc, stdout, stderr = run_noctalia_plugins_cmd("disable", item["id"])
             if rc == 0:
-                print(f"✓ Plugin {item['id']} deshabilitado.")
+                print(f"✓ Plugin {item['id']} disabled.")
                 return True
-            msg = (stderr or stdout or "fallo al deshabilitar").strip()
-            print(f"✗ No se pudo deshabilitar {item['id']}: {msg}", file=sys.stderr)
+            msg = (stderr or stdout or "failed to disable").strip()
+            print(f"✗ Could not disable {item['id']}: {msg}", file=sys.stderr)
             return False
         return False
 
     if item["action_kind"] == "enable_and_review":
         choice = TUI.choose(
             [
-                TUI.MenuItem("a", "accept_and_enable", f"Aceptar y habilitar versión {safe_ver}", "habilita y guarda en estado local XDG"),
-                TUI.MenuItem("o", "skip", "Omitir por ahora", "mantener deshabilitado en doctor", tone="muted"),
+                TUI.MenuItem("a", "accept_and_enable", f"Accept and enable version {safe_ver}", "enable and save to local XDG state"),
+                TUI.MenuItem("s", "skip", "Skip for now", "keep disabled in doctor", tone="muted"),
             ],
-            header=f"{item['label']} tiene una versión sin revisar; ¿qué deseas hacer?",
+            header=f"{item['label']} has an unreviewed version; what do you want to do?",
         )
         if choice == "accept_and_enable":
             rc, stdout, stderr = run_noctalia_plugins_cmd("enable", item["id"])
             if rc != 0:
-                msg = (stderr or stdout or "fallo al habilitar").strip()
-                print(f"✗ No se pudo habilitar {item['id']}: {msg}", file=sys.stderr)
+                msg = (stderr or stdout or "failed to enable").strip()
+                print(f"✗ Could not enable {item['id']}: {msg}", file=sys.stderr)
                 return False
-            print(f"✓ Plugin {item['id']} habilitado.")
+            print(f"✓ Plugin {item['id']} enabled.")
             _save_acceptance_cli(item["id"], str(item["live_version"]), str(item["source"]))
             return True
         return False
@@ -850,18 +850,18 @@ def _handle_actionable_item(
     if item["action_kind"] == "enable":
         choice = TUI.choose(
             [
-                TUI.MenuItem("h", "enable", "Habilitar plugin", "noctalia msg plugins enable"),
-                TUI.MenuItem("o", "skip", "Omitir por ahora", "mantener el fallo en doctor", tone="muted"),
+                TUI.MenuItem("e", "enable", "Enable plugin", "noctalia msg plugins enable"),
+                TUI.MenuItem("s", "skip", "Skip for now", "keep failure in doctor", tone="muted"),
             ],
-            header=f"¿Quieres habilitar {item['label']}?",
+            header=f"Enable {item['label']}?",
         )
         if choice == "enable":
             rc, stdout, stderr = run_noctalia_plugins_cmd("enable", item["id"])
             if rc == 0:
-                print(f"✓ Plugin {item['id']} habilitado.")
+                print(f"✓ Plugin {item['id']} enabled.")
                 return True
-            msg = (stderr or stdout or "fallo al habilitar").strip()
-            print(f"✗ No se pudo habilitar {item['id']}: {msg}", file=sys.stderr)
+            msg = (stderr or stdout or "failed to enable").strip()
+            print(f"✗ Could not enable {item['id']}: {msg}", file=sys.stderr)
             return False
         return False
 
@@ -893,7 +893,7 @@ def _manage_single_plugin(item: dict[str, Any], spec: dict[str, Any]) -> bool:
 
     if item["live_state"] == "enabled" and needs_review_ack:
         menu.append(
-            TUI.MenuItem("a", "accept", f"Aceptar versión {safe_ver}", "guardar en estado local XDG")
+            TUI.MenuItem("a", "accept", f"Accept version {safe_ver}", "save to local XDG state")
         )
     if item["live_state"] == "disabled":
         if source_ok and version_ok:
@@ -902,42 +902,42 @@ def _manage_single_plugin(item: dict[str, Any], spec: dict[str, Any]) -> bool:
                     TUI.MenuItem(
                         "a",
                         "accept_and_enable",
-                        f"Aceptar y habilitar versión {safe_ver}",
-                        "habilita y guarda en estado local XDG",
+                        f"Accept and enable version {safe_ver}",
+                        "enable and save to local XDG state",
                     )
                 )
             else:
-                menu.append(TUI.MenuItem("h", "enable", "Habilitar plugin", "noctalia msg plugins enable"))
+                menu.append(TUI.MenuItem("e", "enable", "Enable plugin", "noctalia msg plugins enable"))
     elif item["live_state"] == "enabled":
         menu.append(
-            TUI.MenuItem("d", "disable", "Deshabilitar plugin", "noctalia msg plugins disable", tone="danger")
+            TUI.MenuItem("d", "disable", "Disable plugin", "noctalia msg plugins disable", tone="danger")
         )
-    menu.append(TUI.MenuItem("v", "back", "Volver", "regresar sin cambios", tone="muted"))
+    menu.append(TUI.MenuItem("b", "back", "Back", "return without changes", tone="muted"))
 
-    choice = TUI.choose(menu, header=f"Acciones para {item['label']}", allow_back_keys=True)
+    choice = TUI.choose(menu, header=f"Actions for {item['label']}", allow_back_keys=True)
     if choice == "accept":
         return _save_acceptance_cli(item["id"], str(item["live_version"]), str(item["source"]))
     if choice == "accept_and_enable":
         rc, stdout, stderr = run_noctalia_plugins_cmd("enable", item["id"])
         if rc != 0:
-            print(f"✗ No se pudo habilitar {item['id']}: {(stderr or stdout).strip()}", file=sys.stderr)
+            print(f"✗ Could not enable {item['id']}: {(stderr or stdout).strip()}", file=sys.stderr)
             return False
-        print(f"✓ Plugin {item['id']} habilitado.")
+        print(f"✓ Plugin {item['id']} enabled.")
         _save_acceptance_cli(item["id"], str(item["live_version"]), str(item["source"]))
         return True
     if choice == "enable":
         rc, stdout, stderr = run_noctalia_plugins_cmd("enable", item["id"])
         if rc == 0:
-            print(f"✓ Plugin {item['id']} habilitado.")
+            print(f"✓ Plugin {item['id']} enabled.")
             return True
-        print(f"✗ No se pudo habilitar {item['id']}: {(stderr or stdout).strip()}", file=sys.stderr)
+        print(f"✗ Could not enable {item['id']}: {(stderr or stdout).strip()}", file=sys.stderr)
         return False
     if choice == "disable":
         rc, stdout, stderr = run_noctalia_plugins_cmd("disable", item["id"])
         if rc == 0:
-            print(f"✓ Plugin {item['id']} deshabilitado.")
+            print(f"✓ Plugin {item['id']} disabled.")
             return True
-        print(f"✗ No se pudo deshabilitar {item['id']}: {(stderr or stdout).strip()}", file=sys.stderr)
+        print(f"✗ Could not disable {item['id']}: {(stderr or stdout).strip()}", file=sys.stderr)
         return False
     return False
 
@@ -964,7 +964,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     requirements = load_plugin_requirements(repo)
     live, err = _fetch_live_plugins()
     if live is None:
-        print(f"! No se pudo consultar plugins Noctalia activos: {err}", file=sys.stderr)
+        print(f"! Could not query active Noctalia plugins: {err}", file=sys.stderr)
         return 1
     accepted, warning = load_accepted_state()
     findings = audit_plugins(requirements, live_plugins=live, accepted_state=accepted, state_warning=warning)
@@ -978,48 +978,48 @@ def cmd_accept(args: argparse.Namespace) -> int:
     plugin_id = args.plugin_id
     spec = requirements.get(plugin_id)
     if spec is None:
-        print(f"✗ Plugin no declarado en dotfiles.toml: {plugin_id}", file=sys.stderr)
+        print(f"✗ Plugin not declared in dotfiles.toml: {plugin_id}", file=sys.stderr)
         return 1
     if spec["policy"] != "review":
         print(
-            f"✗ Solo se pueden aceptar localmente plugins con política 'review' ({plugin_id} es '{spec['policy']}').",
+            f"✗ Only plugins with policy 'review' can be accepted locally ({plugin_id} is '{spec['policy']}').",
             file=sys.stderr,
         )
         return 1
     live, err = _fetch_live_plugins()
     if live is None:
-        print(f"✗ No se pudo consultar Noctalia: {err}", file=sys.stderr)
+        print(f"✗ Could not query Noctalia: {err}", file=sys.stderr)
         return 1
     entry = live.get(plugin_id)
     if entry is None:
-        print(f"✗ {plugin_id} no está presente en el catálogo activo de Noctalia.", file=sys.stderr)
+        print(f"✗ {plugin_id} is not present in the active Noctalia catalog.", file=sys.stderr)
         return 1
     if entry.get("version_tainted") or entry.get("source_tainted"):
         print(
-            f"✗ {plugin_id} devolvió metadatos con caracteres de control no válidos; no se puede aceptar.",
+            f"✗ {plugin_id} returned metadata with invalid control characters; cannot accept.",
             file=sys.stderr,
         )
         return 1
     if entry["source"] != spec["source"]:
         print(
-            f"✗ Origen incompatible para {plugin_id}: esperado [{spec['source']}], activo [{entry['source']}].",
+            f"✗ Incompatible source for {plugin_id}: expected [{spec['source']}], active [{entry['source']}].",
             file=sys.stderr,
         )
         return 1
     if entry["state"] != "enabled":
-        print(f"✗ {plugin_id} está deshabilitado; habilítalo antes de aceptar su versión.", file=sys.stderr)
+        print(f"✗ {plugin_id} is disabled; enable it before accepting its version.", file=sys.stderr)
         return 1
     try:
         cmp = compare_versions(entry["version"], str(spec["minimum"]))
     except ValueError:
         print(
-            f"✗ {plugin_id} tiene una versión no válida: {_sanitize_terminal_text(entry['version'])}; no se puede aceptar.",
+            f"✗ {plugin_id} has an invalid version: {_sanitize_terminal_text(entry['version'])}; cannot accept.",
             file=sys.stderr,
         )
         return 1
     if cmp < 0:
         print(
-            f"✗ {plugin_id} {entry['version']} es anterior al mínimo {spec['minimum']}; no se puede aceptar.",
+            f"✗ {plugin_id} {entry['version']} is below minimum {spec['minimum']}; cannot accept.",
             file=sys.stderr,
         )
         return 1
@@ -1029,7 +1029,7 @@ def cmd_accept(args: argparse.Namespace) -> int:
 def cmd_toggle(args: argparse.Namespace, action: str) -> int:
     plugin_id = args.plugin_id
     if not HOST.SAFE_PLUGIN_ID.fullmatch(plugin_id):
-        print(f"✗ ID de plugin inválido: {plugin_id}", file=sys.stderr)
+        print(f"✗ Invalid plugin ID: {plugin_id}", file=sys.stderr)
         return 2
     rc, stdout, stderr = run_noctalia_plugins_cmd(action, plugin_id)
     if stdout.strip():
@@ -1044,7 +1044,7 @@ def cmd_review(args: argparse.Namespace) -> int:
     requirements = load_plugin_requirements(repo)
     live, err = _fetch_live_plugins()
     if live is None:
-        print(f"! No se pudo consultar plugins Noctalia activos: {err}", file=sys.stderr)
+        print(f"! Could not query active Noctalia plugins: {err}", file=sys.stderr)
         return 1
     accepted, warning = load_accepted_state()
     findings = audit_plugins(requirements, live_plugins=live, accepted_state=accepted, state_warning=warning)
@@ -1059,7 +1059,7 @@ def cmd_review(args: argparse.Namespace) -> int:
                 prefix = "!" if item["severity"] == "warn" else "✗"
                 print(f"{prefix} {item['message']}")
         else:
-            print("✓ Sin cambios ni incidencias pendientes en plugins Noctalia.")
+            print("✓ No pending changes or issues in Noctalia plugins.")
         return 0
 
     changed = False
@@ -1068,25 +1068,25 @@ def cmd_review(args: argparse.Namespace) -> int:
             if _handle_actionable_item(item, requirements[item["id"]]):
                 changed = True
     elif not args.all:
-        print("✓ Sin cambios ni incidencias pendientes en plugins Noctalia.")
+        print("✓ No pending changes or issues in Noctalia plugins.")
 
     if args.all:
         while True:
             live, err = _fetch_live_plugins()
             if live is None:
-                print(f"! No se pudo consultar plugins Noctalia activos: {err}", file=sys.stderr)
+                print(f"! Could not query active Noctalia plugins: {err}", file=sys.stderr)
                 break
             accepted, warning = load_accepted_state()
             findings = audit_plugins(requirements, live_plugins=live, accepted_state=accepted, state_warning=warning)
             plugin_items = [item for item in findings if item["id"] != "_state"]
             if not plugin_items:
-                print("No hay plugins de Noctalia declarados en dotfiles.toml.")
+                print("No Noctalia plugins declared in dotfiles.toml.")
                 return 0
-            # Pass the back item first so assign_unique_keys reserves 'v' without collisions.
+            # Pass the back item first so assign_unique_keys reserves 'b' without collisions.
             keys = TUI.assign_unique_keys(
-                [("back", "Volver"), *[(item["id"], item["label"]) for item in plugin_items]],
+                [("back", "Back"), *[(item["id"], item["label"]) for item in plugin_items]],
                 preferred={
-                    "back": "v",
+                    "back": "b",
                     "jamesfeeder/special-workspaces": "s",
                     "noctalia/notes": "n",
                     "noctalia/timer": "t",
@@ -1099,12 +1099,12 @@ def cmd_review(args: argparse.Namespace) -> int:
                     key,
                     item["id"],
                     item["label"],
-                    f"{item['source']} · {item['live_version'] or 'ausente'} ({item['live_state'] or 'ausente'})",
+                    f"{item['source']} · {item['live_version'] or 'missing'} ({item['live_state'] or 'missing'})",
                 )
                 for key, item in zip(plugin_keys, plugin_items)
             ]
-            menu.append(TUI.MenuItem(keys[0], "back", "Volver", "cerrar gestión de plugins", tone="muted"))
-            selected = TUI.choose(menu, header="Plugins de Noctalia gestionados", allow_back_keys=True)
+            menu.append(TUI.MenuItem(keys[0], "back", "Back", "close plugin manager", tone="muted"))
+            selected = TUI.choose(menu, header="Managed Noctalia plugins", allow_back_keys=True)
             if selected is None or selected == "back":
                 break
             chosen = next(item for item in plugin_items if item["id"] == selected)

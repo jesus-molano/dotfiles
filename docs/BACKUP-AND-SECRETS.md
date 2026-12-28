@@ -81,7 +81,7 @@ just apply-user-timers
 `systemd-creds` y la vincula al host y TPM2. Si falla, deja los timers
 desactivados y conserva el flujo manual hasta resolver el soporte local.
 
-`just apply-user-timers` exige `ACTIVAR` y habilita únicamente:
+`just apply-user-timers` exige `ENABLE` y habilita únicamente:
 
 - `restic-backup.timer`
 - `restic-maintenance.timer`

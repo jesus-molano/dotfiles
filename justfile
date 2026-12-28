@@ -144,11 +144,11 @@ check-user-timers:
 apply-user-timers:
     #!/usr/bin/env bash
     set -euo pipefail
-    printf '%s\n' 'Unidades exactas: restic-backup.timer y restic-maintenance.timer (usuario actual).'
-    printf 'Escribe ACTIVAR: '
+    printf '%s\n' 'Exact units: restic-backup.timer and restic-maintenance.timer (current user).'
+    printf 'Type ENABLE: '
     read -r confirmation
-    [[ "$confirmation" == ACTIVAR ]] || {
-        printf '%s\n' 'Cancelado sin cambios.'
+    [[ "$confirmation" == ENABLE ]] || {
+        printf '%s\n' 'Cancelled without changes.'
         exit 1
     }
     systemctl --user daemon-reload
@@ -164,12 +164,12 @@ check-maintenance:
 apply-maintenance:
     #!/usr/bin/env bash
     set -euo pipefail
-    printf '%s\n' 'Unidades exactas: btrfs-scrub@-.timer y smartd.service.'
+    printf '%s\n' 'Exact units: btrfs-scrub@-.timer and smartd.service.'
     printf '%s\n' 'Rollback: pkexec systemctl disable --now btrfs-scrub@-.timer smartd.service'
-    printf 'Escribe ACTIVAR: '
+    printf 'Type ENABLE: '
     read -r confirmation
-    [[ "$confirmation" == ACTIVAR ]] || {
-        printf '%s\n' 'Cancelado sin cambios.'
+    [[ "$confirmation" == ENABLE ]] || {
+        printf '%s\n' 'Cancelled without changes.'
         exit 1
     }
     pkexec /usr/bin/systemctl enable --now btrfs-scrub@-.timer smartd.service
@@ -187,30 +187,30 @@ apply-system module:
     module={{ quote(module) }}
     read -r -a allowed <<< "{{ system_packages }}"
     [[ " ${allowed[*]} " == *" $module "* ]] || {
-        printf 'Módulo de sistema no permitido: %s\n' "$module" >&2
+        printf 'Disallowed system module: %s\n' "$module" >&2
         exit 2
     }
 
     source_root="{{ dotfiles_dir }}/system-etc/$module"
     target_root="/etc/$module"
     [[ -d "$source_root" ]] || {
-        printf 'No existe el módulo: %s\n' "$source_root" >&2
+        printf 'Module does not exist: %s\n' "$source_root" >&2
         exit 2
     }
 
     if [[ "$module" == sddm ]]; then
-        printf 'Destinos exactos: /etc/sddm.conf.d y /etc/sddm/themes\n'
+        printf 'Exact targets: /etc/sddm.conf.d and /etc/sddm/themes\n'
     elif [[ "$module" == sysctl ]]; then
-        printf 'Destino exacto: /etc/sysctl.d\n'
+        printf 'Exact target: /etc/sysctl.d\n'
     elif [[ "$module" == snapper ]]; then
-        printf 'Destinos exactos: /etc/snapper y /etc/snap-pac.ini\n'
+        printf 'Exact targets: /etc/snapper and /etc/snap-pac.ini\n'
     else
-        printf 'Destino exacto: %s\n' "$target_root"
+        printf 'Exact target: %s\n' "$target_root"
     fi
-    printf 'Se copiarán archivos y se respaldarán los existentes. Escribe APLICAR: '
+    printf 'Files will be copied and existing ones backed up. Type APPLY: '
     read -r confirmation
-    [[ "$confirmation" == APLICAR ]] || {
-        printf 'Cancelado sin cambios.\n'
+    [[ "$confirmation" == APPLY ]] || {
+        printf 'Cancelled without changes.\n'
         exit 1
     }
 
@@ -224,19 +224,19 @@ apply-backup-automount:
     automount_unit=/etc/systemd/system/mnt-backups.automount
     for unit in "$mount_unit" "$automount_unit"; do
         [[ -f "$unit" && ! -L "$unit" ]] || {
-            printf 'Falta la unidad aplicada por system-etc: %s\n' "$unit" >&2
-            printf '%s\n' 'Ejecuta primero: just apply-system systemd'
+            printf 'Missing unit applied by system-etc: %s\n' "$unit" >&2
+            printf '%s\n' 'Run first: just apply-system systemd'
             exit 2
         }
     done
-    printf 'Unidades exactas: %s y %s\n' "$mount_unit" "$automount_unit"
-    printf '%s\n' 'Acciones: daemon-reload y enable --now de mnt-backups.automount.'
-    printf '%s\n' 'Rollback exacto: pkexec systemctl disable --now mnt-backups.automount; pkexec systemctl daemon-reload'
-    printf '%s\n' 'No se modificará ningún otro módulo ni unidad.'
-    printf 'Escribe ACTIVAR: '
+    printf 'Exact units: %s and %s\n' "$mount_unit" "$automount_unit"
+    printf '%s\n' 'Actions: daemon-reload and enable --now of mnt-backups.automount.'
+    printf '%s\n' 'Exact rollback: pkexec systemctl disable --now mnt-backups.automount; pkexec systemctl daemon-reload'
+    printf '%s\n' 'No other module or unit will be modified.'
+    printf 'Type ENABLE: '
     read -r confirmation
-    [[ "$confirmation" == ACTIVAR ]] || {
-        printf 'Cancelado sin cambios.\n'
+    [[ "$confirmation" == ENABLE ]] || {
+        printf 'Cancelled without changes.\n'
         exit 1
     }
     pkexec /usr/bin/systemctl daemon-reload

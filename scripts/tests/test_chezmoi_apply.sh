@@ -294,12 +294,12 @@ if grep -qxF -- '--user enable --now kanata.service' "$reload_log"; then exit 1;
 
 run_reload_case missing_uinput disabled "$reload_dir/missing-uinput" "$reload_dir/state-missing-uinput"
 if grep -qxF -- '--user enable --now kanata.service' "$reload_log"; then exit 1; fi
-grep -Fq 'kanata.service está deshabilitado' "$reload_dir/stderr-missing_uinput.log"
+grep -Fq 'kanata.service is disabled' "$reload_dir/stderr-missing_uinput.log"
 [[ ! -e "$reload_dir/state-missing-uinput/dotfiles/kanata-service-bootstrapped" ]]
 
 run_reload_case enable_fails disabled "$uinput_ok" "$reload_dir/state-enable-fails" 1
 [[ "$(grep -cxF -- '--user enable --now kanata.service' "$reload_log")" -eq 1 ]]
-grep -Fq 'No se pudo habilitar kanata.service' "$reload_dir/stderr-enable_fails.log"
+grep -Fq 'Could not enable kanata.service' "$reload_dir/stderr-enable_fails.log"
 [[ ! -e "$reload_dir/state-enable-fails/dotfiles/kanata-service-bootstrapped" ]]
 
 printf '%s\n' 'PASS: Chezmoi apply hermético (base, bundles, remove, ai-only, staged perms, lint, reload-kanata)'

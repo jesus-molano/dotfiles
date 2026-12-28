@@ -97,7 +97,7 @@ class CheckCodexSkillsTest(unittest.TestCase):
                 skills, agents, installed_skills_roots=(installed,)
             )
             self.assertNotEqual(checked.returncode, 0)
-            self.assertIn("name instalado duplicado engineering-flow", checked.stderr)
+            self.assertIn("duplicate installed name engineering-flow", checked.stderr)
 
     def test_installed_skills_compare_all_repeated_roots(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -112,7 +112,7 @@ class CheckCodexSkillsTest(unittest.TestCase):
                 skills, agents, installed_skills_roots=(first, second)
             )
             self.assertNotEqual(checked.returncode, 0)
-            self.assertIn("name instalado duplicado shared-name", checked.stderr)
+            self.assertIn("duplicate installed name shared-name", checked.stderr)
 
     def test_installed_symlink_and_backup_with_same_name_are_duplicates(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -128,7 +128,7 @@ class CheckCodexSkillsTest(unittest.TestCase):
                 skills, agents, installed_skills_roots=(installed,)
             )
             self.assertNotEqual(checked.returncode, 0)
-            self.assertIn("name instalado duplicado test-driven-development", checked.stderr)
+            self.assertIn("duplicate installed name test-driven-development", checked.stderr)
 
     def test_installed_external_skills_only_require_distinct_names(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -172,7 +172,7 @@ class CheckCodexSkillsTest(unittest.TestCase):
                 skills, agents, installed_skills_roots=(installed,)
             )
             self.assertNotEqual(checked.returncode, 0)
-            self.assertIn("no se recorrerá su destino", checked.stderr)
+            self.assertIn("will not traverse its target", checked.stderr)
             self.assertNotIn("must-not-be-read", checked.stderr)
 
     def test_installed_skill_resources_are_not_discovered_as_extra_skills(self) -> None:
@@ -191,7 +191,7 @@ class CheckCodexSkillsTest(unittest.TestCase):
     def test_catalog_budget_rejects_skill_or_description_growth(self) -> None:
         with self.assertRaisesRegex(ValueError, "skills"):
             CHECKS["check_catalog_budget"](CHECKS["MAX_CATALOG_SKILLS"] + 1, 10)
-        with self.assertRaisesRegex(ValueError, "descripciones"):
+        with self.assertRaisesRegex(ValueError, "descriptions"):
             CHECKS["check_catalog_budget"](19, CHECKS["MAX_DESCRIPTION_WORDS"] + 1)
 
     def test_user_skills_do_not_consume_model_description_budget(self) -> None:
@@ -225,7 +225,7 @@ class CheckCodexSkillsTest(unittest.TestCase):
                 write_metadata(implicit_skill, implicit=True)
             rejected = run_checker(skills, agents)
             self.assertNotEqual(rejected.returncode, 0)
-            self.assertIn("presupuesto", rejected.stderr)
+            self.assertIn("budget", rejected.stderr)
 
     def test_valid_minimal_skill(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -235,8 +235,7 @@ class CheckCodexSkillsTest(unittest.TestCase):
             self.assertEqual(checked.returncode, 0, checked.stderr)
 
     def test_reports_utf8_whatever_the_locale(self) -> None:
-        # Windows pipes default to cp1252, which cannot encode "✓" and gives
-        # "á" a byte that is not UTF-8.
+        # Windows pipes default to cp1252, which cannot encode "✓" or "✗".
         locale = {"PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"}
         with tempfile.TemporaryDirectory() as temporary:
             skills, agents, skill = roots(Path(temporary), "engineering-flow")
@@ -247,7 +246,7 @@ class CheckCodexSkillsTest(unittest.TestCase):
             invalid = run_checker(
                 skills, agents, required_agents=("reviewer-web",), env=locale
             )
-            self.assertIn("Skills Codex inválidas", invalid.stderr)
+            self.assertIn("✗ Invalid Codex skills", invalid.stderr)
 
     def test_rejects_unterminated_frontmatter_quote(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -258,7 +257,7 @@ class CheckCodexSkillsTest(unittest.TestCase):
             )
             checked = run_checker(skills, agents)
             self.assertNotEqual(checked.returncode, 0)
-            self.assertIn("YAML no válido", checked.stderr)
+            self.assertIn("invalid YAML", checked.stderr)
 
     def test_codex_openai_yaml_derives_display_name_and_routing_policy(self) -> None:
         sys.path.insert(0, str(SCRIPTS))
@@ -334,7 +333,7 @@ class CheckCodexSkillsTest(unittest.TestCase):
                 document.write_text(text.replace("\n---\n", fields, 1), encoding="utf-8")
                 checked = run_checker(skills, agents)
                 self.assertNotEqual(checked.returncode, 0, fields)
-                self.assertIn("van siempre juntos", checked.stderr)
+                self.assertIn("must always be used together", checked.stderr)
 
     def test_rejects_skill_missing_from_routing_inventory(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -342,7 +341,7 @@ class CheckCodexSkillsTest(unittest.TestCase):
             write_metadata(skill, implicit=True)
             checked = run_checker(skills, agents)
             self.assertNotEqual(checked.returncode, 0)
-            self.assertIn("no figura en el inventario de routing", checked.stderr)
+            self.assertIn("is not listed in the routing inventory", checked.stderr)
 
     def test_user_skill_rejects_missing_disable_model_invocation(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -366,7 +365,7 @@ class CheckCodexSkillsTest(unittest.TestCase):
             )
             checked = run_checker(skills, agents)
             self.assertNotEqual(checked.returncode, 0)
-            self.assertIn("heredar el modelo principal", checked.stderr)
+            self.assertIn("inherit the main model", checked.stderr)
 
     def test_reviewer_accepts_valid_configuration_and_required_agent(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -393,7 +392,7 @@ class CheckCodexSkillsTest(unittest.TestCase):
                 skills, agents, required_agents=("reviewer-web",)
             )
             self.assertNotEqual(checked.returncode, 0)
-            self.assertIn("faltan agentes requeridos: reviewer-web", checked.stderr)
+            self.assertIn("missing required agents: reviewer-web", checked.stderr)
 
 
 if __name__ == "__main__":

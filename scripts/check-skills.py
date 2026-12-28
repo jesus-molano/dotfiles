@@ -46,12 +46,12 @@ ROUTED_SKILLS = IMPLICIT_SKILLS | EXPLICIT_SKILLS
 def check_catalog_budget(skill_count: int, description_words: int) -> None:
     if skill_count > MAX_CATALOG_SKILLS:
         raise ValueError(
-            f"el catálogo supera el límite de {MAX_CATALOG_SKILLS} skills"
+            f"catalog exceeds the limit of {MAX_CATALOG_SKILLS} skills"
         )
     if description_words > MAX_DESCRIPTION_WORDS:
         raise ValueError(
-            "las descripciones superan el presupuesto de "
-            f"{MAX_DESCRIPTION_WORDS} palabras"
+            "descriptions exceed the budget of "
+            f"{MAX_DESCRIPTION_WORDS} words"
         )
 
 
@@ -65,14 +65,14 @@ def parse_args() -> argparse.Namespace:
         "--agents-root",
         type=Path,
         default=None,
-        help="directorio de agentes Codex TOML desplegados; si se omite, valida los roles renderizados desde ai/roles",
+        help="directory of deployed Codex TOML agents; if omitted, validates roles rendered from ai/roles",
     )
     parser.add_argument(
         "--required-agent",
         action="append",
         default=[],
         metavar="NAME",
-        help="nombre de agente que debe estar presente; se puede repetir",
+        help="agent name that must be present; repeatable",
     )
     parser.add_argument(
         "--installed-skills-root",
@@ -81,8 +81,8 @@ def parse_args() -> argparse.Namespace:
         default=[],
         metavar="PATH",
         help=(
-            "raíz de una instalación efectiva de skills; se puede repetir para "
-            "detectar names duplicados sin validar el catálogo local"
+            "root directory of installed skills; repeatable to detect "
+            "duplicate names without validating the local catalog"
         ),
     )
     return parser.parse_args()
@@ -91,83 +91,83 @@ def parse_args() -> argparse.Namespace:
 def parse_frontmatter(path: Path) -> dict[str, str]:
     match = FRONTMATTER.match(path.read_text(encoding="utf-8"))
     if not match:
-        raise ValueError("frontmatter YAML ausente o mal delimitado")
+        raise ValueError("missing or malformed YAML frontmatter")
     values: dict[str, str] = {}
     for line in match.group(1).splitlines():
         if not line or line.lstrip().startswith("#"):
             continue
         if ":" not in line or line.startswith((" ", "\t", "-")):
             raise ValueError(
-                "frontmatter debe contener solo pares simples name/description"
+                "frontmatter must contain only simple name/description pairs"
             )
         key, value = line.split(":", 1)
         if key in values:
-            raise ValueError(f"clave de frontmatter repetida: {key}")
+            raise ValueError(f"duplicate frontmatter key: {key}")
         if key in CLAUDE_FIELDS:
             # Claude-only fields; Codex ignores unknown frontmatter keys.
             if value.strip() not in CLAUDE_FIELDS[key]:
-                raise ValueError(f"valor no admitido para {key}")
+                raise ValueError(f"unsupported value for {key}")
             values[key] = value.strip()
             continue
         if key not in {"name", "description"}:
-            raise ValueError(f"clave de frontmatter no permitida: {key}")
+            raise ValueError(f"disallowed frontmatter key: {key}")
         values[key] = parse_yaml_string(value, key)
     fork_fields = {"context", "agent", "background"} & set(values)
     if fork_fields and len(fork_fields) < 3:
         raise ValueError(
-            "context: fork, agent: Explore y background: false van siempre juntos"
+            "context: fork, agent: Explore, and background: false must always be used together"
         )
     if not {"name", "description"} <= set(values) or not values.get("name") or not values.get("description"):
-        raise ValueError("frontmatter requiere name y description no vacíos")
+        raise ValueError("frontmatter requires non-empty name and description")
     if not SKILL_NAME.fullmatch(values["name"]) or len(values["name"]) > 64:
-        raise ValueError("name debe ser kebab-case válido de hasta 64 caracteres")
+        raise ValueError("name must be valid kebab-case up to 64 characters")
     if len(values["description"]) > 1024 or any(
         marker in values["description"] for marker in "<>"
     ):
-        raise ValueError("description supera límites o contiene < >")
+        raise ValueError("description exceeds limits or contains < >")
     return values
 
 
 def parse_yaml_string(raw: str, key: str) -> str:
-    """Valida el subconjunto escalar usado por el frontmatter local."""
+    """Validate the scalar subset used by local frontmatter."""
     value = raw.strip()
     if not value:
-        raise ValueError(f"{key} no puede estar vacío")
+        raise ValueError(f"{key} cannot be empty")
     if value.startswith('"'):
         try:
             parsed = json.loads(value)
         except json.JSONDecodeError as error:
-            raise ValueError(f"YAML no válido en {key}: {error.msg}") from error
+            raise ValueError(f"invalid YAML in {key}: {error.msg}") from error
         if not isinstance(parsed, str):
-            raise ValueError(f"{key} debe ser texto")
+            raise ValueError(f"{key} must be text")
         return parsed.strip()
     if value.startswith("'"):
         if len(value) < 2 or not value.endswith("'"):
-            raise ValueError(f"YAML no válido en {key}: comilla sin cerrar")
+            raise ValueError(f"invalid YAML in {key}: unterminated quote")
         inner = value[1:-1]
         if "'" in inner.replace("''", ""):
-            raise ValueError(f"YAML no válido en {key}: comilla simple sin escapar")
+            raise ValueError(f"invalid YAML in {key}: unescaped single quote")
         return inner.replace("''", "'").strip()
 
     lowered = value.casefold()
     if lowered in {"null", "true", "false", "yes", "no", "on", "off", "~"}:
-        raise ValueError(f"{key} debe ser texto, no un escalar reservado")
+        raise ValueError(f"{key} must be text, not a reserved scalar")
     if re.fullmatch(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)", value):
-        raise ValueError(f"{key} debe ser texto, no un número")
+        raise ValueError(f"{key} must be text, not a number")
     if value.startswith(("[", "{", "&", "*", "!", "|", ">", "- ", "? ")):
-        raise ValueError(f"{key} usa una construcción YAML no admitida")
+        raise ValueError(f"{key} uses an unsupported YAML construct")
     if re.search(r":(?:\s|$)|\s#", value):
-        raise ValueError(f"{key} debe entrecomillarse para usar ':' o comentarios")
+        raise ValueError(f"{key} must be quoted to use ':' or comments")
     return value
 
 
 def parse_installed_skill_name(path: Path) -> str:
-    """Extrae solo el name del frontmatter de una skill instalada externa."""
+    """Extract only name from the frontmatter of an external installed skill."""
     with path.open(encoding="utf-8") as document:
         header = document.read(64 * 1024)
     match = FRONTMATTER.match(header)
     if not match:
-        raise ValueError("frontmatter YAML ausente o mal delimitado")
+        raise ValueError("missing or malformed YAML frontmatter")
     names: list[str] = []
     for line in match.group(1).splitlines():
         if line.startswith((" ", "\t", "-")) or ":" not in line:
@@ -176,21 +176,21 @@ def parse_installed_skill_name(path: Path) -> str:
         if key == "name":
             names.append(parse_yaml_string(value, "name"))
     if len(names) != 1:
-        raise ValueError("frontmatter requiere un único name no vacío")
+        raise ValueError("frontmatter requires a single non-empty name")
     return names[0]
 
 
 def discover_installed_skill_descriptors(
     root: Path, *, max_directories: int = MAX_INSTALLED_SKILL_DIRECTORIES
 ) -> list[Path]:
-    """Encuentra SKILL.md bajo una raíz explícita, siguiendo enlaces de carpeta.
+    """Find SKILL.md under an explicit root, following directory symlinks.
 
-    Dos enlaces que exponen la misma skill siguen contando como dos entradas.
-    Una vez encontrada una skill no se recorren sus recursos internos. Los
-    enlaces de carpeta deben apuntar a una skill, no a contenedores arbitrarios.
+    Two symlinks exposing the same skill still count as two entries.
+    Once a skill is found, its internal resources are not traversed. Directory
+    symlinks must point to a skill, not to arbitrary containers.
     """
     if not root.is_dir():
-        raise ValueError("la raíz instalada no es un directorio accesible")
+        raise ValueError("installed root is not an accessible directory")
     pending = [root]
     visited: set[tuple[int, int]] = set()
     descriptors: list[Path] = []
@@ -203,20 +203,20 @@ def discover_installed_skill_descriptors(
                 continue
             if directory.is_symlink():
                 raise ValueError(
-                    f"enlace instalado sin SKILL.md directo: {directory}; "
-                    "no se recorrerá su destino"
+                    f"installed symlink without direct SKILL.md: {directory}; "
+                    "will not traverse its target"
                 )
             status = directory.stat()
         except OSError as error:
-            raise ValueError(f"no se pudo recorrer {directory}: {error}") from error
+            raise ValueError(f"could not traverse {directory}: {error}") from error
         identity = (status.st_dev, status.st_ino)
         if identity in visited:
             continue
         visited.add(identity)
         if len(visited) > max_directories:
             raise ValueError(
-                "la raíz instalada supera el límite de "
-                f"{max_directories} directorios recorridos"
+                "installed root exceeds the limit of "
+                f"{max_directories} traversed directories"
             )
         try:
             with os.scandir(directory) as entries:
@@ -231,12 +231,12 @@ def discover_installed_skill_descriptors(
                         # skill legible y no debe bloquear las demás entradas.
                         continue
         except OSError as error:
-            raise ValueError(f"no se pudo listar {directory}: {error}") from error
+            raise ValueError(f"could not list {directory}: {error}") from error
     return descriptors
 
 
 def check_installed_skill_names(roots: list[Path]) -> list[str]:
-    """Devuelve errores de nombres repetidos en instalaciones efectivas."""
+    """Return duplicate name errors across installed skill directories."""
     names: dict[str, Path] = {}
     failures: list[str] = []
     for root in roots:
@@ -250,7 +250,7 @@ def check_installed_skill_names(roots: list[Path]) -> list[str]:
                 name = parse_installed_skill_name(descriptor)
                 if name in names:
                     failures.append(
-                        f"name instalado duplicado {name}: {descriptor} y {names[name]}"
+                        f"duplicate installed name {name}: {descriptor} and {names[name]}"
                     )
                 else:
                     names[name] = descriptor
@@ -263,24 +263,24 @@ def check_agent(path: Path) -> str:
     document = tomllib.loads(path.read_text(encoding="utf-8"))
     for key in ("name", "description", "developer_instructions"):
         if not isinstance(document.get(key), str) or not document[key].strip():
-            raise ValueError(f"falta el texto obligatorio: {key}")
+            raise ValueError(f"missing required text: {key}")
     if document["name"] != path.stem:
-        raise ValueError(f"name {document['name']} no coincide con {path.stem}")
+        raise ValueError(f"name {document['name']} does not match {path.stem}")
     if (
         document["name"].startswith("reviewer-")
         and document.get("sandbox_mode") != "read-only"
     ):
-        raise ValueError("todo reviewer debe declarar sandbox_mode = read-only")
+        raise ValueError("every reviewer must declare sandbox_mode = read-only")
     if (
         document["name"].startswith("reviewer-")
         and "model" in document
     ):
-        raise ValueError("todo reviewer debe heredar el modelo principal: quita model")
+        raise ValueError("every reviewer must inherit the main model: remove model")
     if (
         document["name"].startswith("reviewer-")
         and document.get("model_reasoning_effort") != "high"
     ):
-        raise ValueError("todo reviewer debe declarar model_reasoning_effort = high")
+        raise ValueError("every reviewer must declare model_reasoning_effort = high")
     return document["name"]
 
 
@@ -294,9 +294,9 @@ def check_links(skill: Path, document: Path) -> None:
             continue
         resolved = (document.parent / target).resolve()
         if skill not in resolved.parents and resolved != skill:
-            raise ValueError(f"referencia fuera de la skill: {target}")
+            raise ValueError(f"reference outside skill: {target}")
         if not resolved.exists():
-            raise ValueError(f"referencia relativa inexistente: {target}")
+            raise ValueError(f"missing relative reference: {target}")
 
 
 def main() -> int:
@@ -312,24 +312,24 @@ def main() -> int:
         try:
             descriptor = skill / "SKILL.md"
             if not descriptor.is_file():
-                raise ValueError("falta SKILL.md")
+                raise ValueError("missing SKILL.md")
             frontmatter = parse_frontmatter(descriptor)
             if frontmatter["name"] != skill.name:
                 raise ValueError(
-                    f"carpeta {skill.name} no coincide con name {frontmatter['name']}"
+                    f"folder {skill.name} does not match name {frontmatter['name']}"
                 )
             if frontmatter["name"] in names:
-                raise ValueError(f"name duplicado con {names[frontmatter['name']]}")
+                raise ValueError(f"duplicate name with {names[frontmatter['name']]}")
             names[frontmatter["name"]] = skill
             # User skills carry `disable-model-invocation: true`, so only
             # model-visible skills (implicit and named) spend startup budget.
             if skill.name not in USER_SKILLS:
                 description_words += len(frontmatter["description"].split())
             if skill.name not in ROUTED_SKILLS:
-                raise ValueError("la skill no figura en el inventario de routing")
+                raise ValueError("skill is not listed in the routing inventory")
             if (skill.name in USER_SKILLS) != ("disable-model-invocation" in frontmatter):
                 raise ValueError(
-                    "disable-model-invocation: true debe marcar exactamente las skills de usuario"
+                    "disable-model-invocation: true must mark user skills exactly"
                 )
             for markdown in skill.rglob("*.md"):
                 check_links(skill, markdown)
@@ -338,17 +338,17 @@ def main() -> int:
     try:
         check_catalog_budget(len(names), description_words)
     except ValueError as error:
-        failures.append(f"catálogo: {error}")
+        failures.append(f"catalog: {error}")
     agent_names: dict[str, str] = {}
     if args.agents_root is not None:
         for agent in sorted(args.agents_root.glob("*.toml")):
             try:
                 name = check_agent(agent)
                 if name in agent_names:
-                    raise ValueError(f"name duplicado con {agent_names[name]}")
+                    raise ValueError(f"duplicate name with {agent_names[name]}")
                 agent_names[name] = str(agent)
             except (OSError, ValueError, tomllib.TOMLDecodeError) as error:
-                failures.append(f"{agent}: TOML no válido: {error}")
+                failures.append(f"{agent}: invalid TOML: {error}")
     else:
         import tempfile
         with tempfile.TemporaryDirectory(prefix="check-skills-agents-") as tmp_dir:
@@ -359,18 +359,18 @@ def main() -> int:
                 try:
                     name = check_agent(agent)
                     if name in agent_names:
-                        raise ValueError(f"name duplicado con {agent_names[name]}")
+                        raise ValueError(f"duplicate name with {agent_names[name]}")
                     agent_names[name] = f"ai/roles/{filename}"
                 except (OSError, ValueError, tomllib.TOMLDecodeError) as error:
-                    failures.append(f"ai/roles/{filename}: TOML no válido: {error}")
+                    failures.append(f"ai/roles/{filename}: invalid TOML: {error}")
     missing_agents = set(args.required_agent) - set(agent_names)
     if missing_agents:
         failures.append(
-            "faltan agentes requeridos: " + ", ".join(sorted(missing_agents))
+            "missing required agents: " + ", ".join(sorted(missing_agents))
         )
     failures.extend(check_installed_skill_names(args.installed_skills_root))
     if failures:
-        print("Skills Codex inválidas:", file=sys.stderr)
+        print("✗ Invalid Codex skills:", file=sys.stderr)
         print("\n".join(f"- {failure}" for failure in failures), file=sys.stderr)
         return 1
     canonical_skills_root = (
@@ -378,13 +378,13 @@ def main() -> int:
     ).resolve()
     missing = ROUTED_SKILLS - set(names)
     if args.skills_root.resolve() == canonical_skills_root and missing:
-        print("Skills Codex inválidas:", file=sys.stderr)
+        print("✗ Invalid Codex skills:", file=sys.stderr)
         print(
-            "- faltan skills del inventario de routing: " + ", ".join(sorted(missing)),
+            "- missing skills from routing inventory: " + ", ".join(sorted(missing)),
             file=sys.stderr,
         )
         return 1
-    print(f"✓ {len(names)} skills Codex y {len(agent_names)} agentes TOML válidos")
+    print(f"✓ {len(names)} Codex skills and {len(agent_names)} TOML agents valid")
     return 0
 
 

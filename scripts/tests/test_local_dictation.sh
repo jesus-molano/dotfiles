@@ -201,7 +201,7 @@ env "${common_env[@]}" "$helper" stop >"$test_root/zombie.out" 2>"$test_root/zom
 zombie_status=$?
 set -e
 if ! [[ $zombie_status -eq 2 ]] ||
-	! grep -Fq 'No hay una grabación activa o su PID quedó obsoleta.' "$test_root/zombie.err"; then
+	! grep -Fq 'No active recording or stale PID.' "$test_root/zombie.err"; then
 	printf '%s\n' 'FAIL: un zombi se trató como una grabación activa' >&2
 	exit 1
 fi

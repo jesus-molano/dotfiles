@@ -379,7 +379,7 @@ grep -Fxq "wallpaper:$test_root/wallpapers/atlas/alternate.jpg:visible=$test_roo
 printf '%s\n' '[wallpaper.default' >"$test_root/state/noctalia/settings.toml"
 [[ $(APPEARANCE_SETTINGS_PATH="$test_root/state/noctalia/settings.toml" \
 	run prepare 2>"$test_root/bad-toml.err") == atlas ]]
-grep -Fq 'aviso' "$test_root/bad-toml.err"
+grep -Fq 'warning' "$test_root/bad-toml.err"
 rm -f -- "$test_root/state/noctalia/settings.toml" "$test_root/custom.png" "$test_root/bad-toml.err"
 
 if run apply '../dracula' >/dev/null 2>&1; then

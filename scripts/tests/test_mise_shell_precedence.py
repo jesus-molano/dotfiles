@@ -40,4 +40,4 @@ assert_after(
     ),
 )
 
-print("PASS: mise se activa después de los cambios explícitos de PATH")
+print("PASS: mise activates after explicit PATH changes")

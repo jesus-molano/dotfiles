@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sincroniza preferencias duraderas de Codex sin tocar hooks ni MCP ajenos."""
+"""Sync durable Codex preferences without touching third-party hooks or MCPs."""
 
 from __future__ import annotations
 
@@ -50,16 +50,16 @@ DESIRED_SECTIONS = {
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--check", action="store_true", help="comprueba sin escribir")
+    mode.add_argument("--check", action="store_true", help="check without writing")
     mode.add_argument(
-        "--apply", action="store_true", help="aplica con backup y confirmación"
+        "--apply", action="store_true", help="apply with backup and confirmation"
     )
     parser.add_argument(
         "--config",
         type=Path,
         default=Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
         / "config.toml",
-        help="config.toml exacto que se comprobará",
+        help="exact config.toml path to check",
     )
     return parser.parse_args()
 
@@ -92,7 +92,7 @@ def set_key(lines: list[str], section: str | None, key: str, value: str) -> None
     pattern = re.compile(rf"^\s*{re.escape(key)}\s*=")
     matches = [index for index in range(start, end) if pattern.match(lines[index])]
     if len(matches) > 1:
-        raise ValueError(f"clave duplicada: {section + '.' if section else ''}{key}")
+        raise ValueError(f"duplicate key: {section + '.' if section else ''}{key}")
     if matches:
         lines[matches[0]] = f"{key} = {value}\n"
         return
@@ -122,7 +122,7 @@ def render(original: str) -> str:
     document = tomllib.loads(rendered)
     if not desired_state(document):
         raise ValueError(
-            "la configuración renderizada no contiene la política gestionada"
+            "rendered configuration does not contain the managed policy"
         )
     return rendered
 
@@ -167,25 +167,25 @@ def main() -> int:
             tomllib.loads(original)
         updated = render(original)
     except (tomllib.TOMLDecodeError, ValueError) as error:
-        print(f"Configuración Codex no válida: {error}", file=sys.stderr)
+        print(f"Invalid Codex configuration: {error}", file=sys.stderr)
         return 1
 
     if original and desired_state(tomllib.loads(original)) and original == updated:
-        print(f"✓ Configuración Codex sincronizada: {target}")
+        print(f"✓ Codex configuration synced: {target}")
         return 0
     if not args.apply:
-        print(f"! Configuración Codex pendiente: {target}")
-        print("  Se conservarán hooks, trusts, MCP y cualquier clave no gestionada.")
+        print(f"! Codex configuration pending: {target}")
+        print("  Hooks, trusts, MCP, and any unmanaged keys will be preserved.")
         return 1
 
-    print(f"Destino exacto: {target}")
-    print("Se conservarán hooks, trusts, MCP y cualquier clave no gestionada.")
+    print(f"Exact target: {target}")
+    print("Hooks, trusts, MCP, and any unmanaged keys will be preserved.")
     try:
-        confirmation = input("Escribe APLICAR: ")
+        confirmation = input("Type APPLY: ")
     except EOFError:
         confirmation = ""
-    if confirmation != "APLICAR":
-        print("Cancelado sin cambios.")
+    if confirmation != "APPLY":
+        print("Cancelled without changes.")
         return 1
 
     state = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
@@ -214,7 +214,7 @@ def main() -> int:
     finally:
         temporary.unlink(missing_ok=True)
 
-    print(f"✓ Configuración Codex sincronizada. Backup: {backup_dir}")
+    print(f"✓ Codex configuration synced. Backup: {backup_dir}")
     return 0
 
 

@@ -47,7 +47,7 @@ def main() -> int:
         for err in errors:
             print(f"ERROR: {err}", file=sys.stderr)
         return 1
-    print(f"OK: {count} adaptadores validados desde ai/")
+    print(f"OK: {count} adapters validated from ai/")
     return 0
 
 
