@@ -22,25 +22,21 @@ hl.window_rule({
     name = "route-antigravity-to-background",
     match = { initial_class = "^antigravity-app$" },
     workspace = "special:ai silent",
-    group = "set",
 })
 hl.window_rule({
     name = "route-codex-to-background",
     match = { initial_class = "^codex-desktop$" },
     workspace = "special:ai silent",
-    group = "set",
 })
 hl.window_rule({
     name = "route-claude-to-background",
     match = { initial_class = "^com\\.anthropic\\.Claude$" },
     workspace = "special:ai silent",
-    group = "set",
 })
 hl.window_rule({
     name = "route-t3code-to-background",
     match = { initial_class = "^com\\.t3tools\\.T3Code$" },
     workspace = "special:ai silent",
-    group = "set",
 })
 hl.window_rule({
     name = "demo-studio-webcam-overlay",
@@ -54,12 +50,17 @@ hl.window_rule({
 hl.window_rule({
     name = "route-spotify-to-music",
     match = { initial_class = "^[Ss]potify$" },
-    workspace = tostring(MUSIC_WORKSPACE or 4) .. " silent",
+    workspace = tostring(MUSIC_WORKSPACE or 3) .. " silent",
 })
 hl.window_rule({
     name = "route-youtube-music-to-music",
     match = { initial_class = "^com\\.github\\.th-ch\\.youtube-music$" },
-    workspace = tostring(MUSIC_WORKSPACE or 4) .. " silent",
+    workspace = tostring(MUSIC_WORKSPACE or 3) .. " silent",
+})
+hl.window_rule({
+    name = "route-whatsapp-web-to-chat",
+    match = { initial_class = "^((brave|chrome|chromium)-web\\.whatsapp\\.com__-.*|WebApp-WhatsApp.*)$" },
+    workspace = tostring(CHAT_WORKSPACE or 4),
 })
 
 -- Opacity Overrides

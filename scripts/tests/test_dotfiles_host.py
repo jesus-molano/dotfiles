@@ -119,8 +119,8 @@ fi
         by_scope: dict[str, set[str]] = {}
         for scope, _category, package, _source in rows:
             by_scope.setdefault(scope, set()).add(package)
-        self.assertEqual(len(by_scope["base"]), 127)
-        self.assertEqual(len({package for packages in by_scope.values() for package in packages}), 148)
+        self.assertEqual(len(by_scope["base"]), 130)
+        self.assertEqual(len({package for packages in by_scope.values() for package in packages}), 151)
         self.assertIn("chezmoi", by_scope["base"])
         self.assertIn("gum", by_scope["base"])
         self.assertIn("bat", by_scope["base"])
@@ -128,6 +128,9 @@ fi
         self.assertIn("antigravity-cli", by_scope["base"])
         self.assertIn("t3code-bin", by_scope["base"])
         self.assertIn("npm", by_scope["base"])
+        self.assertIn("android-tools", by_scope["base"])
+        self.assertIn("android-udev", by_scope["base"])
+        self.assertIn("scrcpy", by_scope["base"])
         self.assertEqual(len(by_scope["bundle:gaming-core"]), 6)
         self.assertEqual(len(by_scope["bundle:gaming-launchers"]), 4)
         self.assertEqual(len(by_scope["bundle:gaming-tools"]), 2)
@@ -876,6 +879,64 @@ frame_rate = 60
         self.assertTrue(declared)
         missing = [rel for rel in declared if not exists_in_chezmoi(home_root, rel)]
         self.assertEqual(missing, [], f"managed_paths sin archivo fuente en home/: {missing}")
+
+    def test_default_music_chat_and_scrolling_workspace_contracts(self) -> None:
+        import re
+
+        serialized = HOST_MODULE.serialize_host({"schema": 1, "bundles": [], "workspaces": {"chat": 4}})
+        self.assertIn("[workspaces]\nchat = 4", serialized)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            host = root / "host.toml"
+            host.write_text("schema = 1\nbundles = []\n\n[workspaces]\nchat = 4\n", encoding="utf-8")
+            caps = root / "caps.json"
+            caps.write_text('{"schema": 1, "gpu_vendors": []}', encoding="utf-8")
+            state = root / "state"
+            self.run_tool(
+                "resolve", "--host-config", str(host), "--capabilities", str(caps), "--write",
+                env={"XDG_CONFIG_HOME": str(root / "config"), "XDG_STATE_HOME": str(state)},
+            )
+            user_inputs = (state / "dotfiles/generated/hypr/config/user-inputs.lua").read_text(encoding="utf-8")
+            self.assertIn("CHAT_WORKSPACE = 4", user_inputs)
+
+            for invalid_value in ("0", "true"):
+                bad_host = root / f"bad-{invalid_value}.toml"
+                bad_host.write_text(
+                    f"schema = 1\nbundles = []\n\n[workspaces]\nchat = {invalid_value}\n",
+                    encoding="utf-8",
+                )
+                result = subprocess.run(
+                    ["python3", str(TOOL), "--repo", str(ROOT), "resolve", "--host-config", str(bad_host), "--capabilities", str(caps)],
+                    text=True,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    env={**os.environ, "XDG_STATE_HOME": str(root / "bad-state"), "XDG_CONFIG_HOME": str(root / "bad-config")},
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+
+        rules = (ROOT / "home/dot_config/hypr/config/windowrules.lua").read_text(encoding="utf-8")
+        self.assertEqual(rules.count("MUSIC_WORKSPACE or 3"), 2)
+        self.assertNotIn("MUSIC_WORKSPACE or 4", rules)
+        self.assertIn('name = "route-whatsapp-web-to-chat"', rules)
+        self.assertIn("workspace = tostring(CHAT_WORKSPACE or 4),", rules)
+        match = re.search(
+            r'name = "route-whatsapp-web-to-chat",\s*match = \{ initial_class = "([^"]+)" \}',
+            rules,
+        )
+        self.assertIsNotNone(match)
+        pattern = match.group(1).replace("\\\\", "\\")
+        for app_class in (
+            "brave-web.whatsapp.com__-Default",
+            "chrome-web.whatsapp.com__-Default",
+            "WebApp-WhatsApp6886",
+        ):
+            self.assertRegex(app_class, pattern)
+        for unrelated in ("brave-browser", "google-chrome"):
+            self.assertIsNone(re.search(pattern, unrelated))
+
+        workspaces_lua = (ROOT / "home/dot_config/hypr/config/workspaces.lua").read_text(encoding="utf-8")
+        self.assertIn("SCROLLING_WORKSPACE or 6", workspaces_lua)
 
 
 if __name__ == "__main__":

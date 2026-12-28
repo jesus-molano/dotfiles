@@ -448,9 +448,9 @@ def serialize_host(host: dict[str, Any]) -> str:
     if workspaces is not None:
         if not isinstance(workspaces, dict):
             raise ValueError("workspaces debe ser una tabla")
-        reject_unknown(workspaces, {"left", "right", "split_after", "music", "scrolling", "icons"}, "workspaces")
+        reject_unknown(workspaces, {"left", "right", "split_after", "music", "chat", "scrolling", "icons"}, "workspaces")
         lines.extend(["", "[workspaces]"])
-        for key in ("left", "right", "split_after", "music", "scrolling"):
+        for key in ("left", "right", "split_after", "music", "chat", "scrolling"):
             if key in workspaces:
                 lines.append(f"{key} = {toml_value(workspaces[key], f'workspaces.{key}')}")
         icons = workspaces.get("icons")
@@ -756,7 +756,7 @@ def generated_hypr(plan: dict[str, Any]) -> dict[str, str]:
     if icons:
         rendered_icons = ", ".join("[" + key + "] = " + lua_string(value) for key, value in sorted(icons.items(), key=lambda item: int(item[0])))
         user_lines.append("WORKSPACE_ICON_OVERRIDES = { " + rendered_icons + " }")
-    for source, lua_name in (("music", "MUSIC_WORKSPACE"), ("scrolling", "SCROLLING_WORKSPACE")):
+    for source, lua_name in (("music", "MUSIC_WORKSPACE"), ("chat", "CHAT_WORKSPACE"), ("scrolling", "SCROLLING_WORKSPACE")):
         value = workspaces.get(source)
         if source in workspaces and (not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= 99):
             raise ValueError(f"workspaces.{source} inválido")
