@@ -280,7 +280,7 @@ check_backup_runtime() {
   else
     if [[ -f "$HOME/.local/share/systemd/credentials/restic-password.cred" ]]; then
       ok 'Credencial Restic cifrada presente (sin leer)'
-      warn 'Timers Restic no activados pese a existir credencial (just apply-user-timers)'
+      warn 'Timers Restic no activados pese a existir credencial (dotf system o just apply-user-timers)'
     else
       info 'Credencial Restic aún no creada'
       info 'Timers Restic no activados'
@@ -288,7 +288,7 @@ check_backup_runtime() {
   fi
 }
 check_desktop_runtime() {
-  local command plugin_list timer_manifest ai_hub_manifest
+  local command plugins_output status_kind message
   for command in zenity localsend wl-paste systemd-run tesseract zbarimg ffmpeg magick mpv ss coredumpctl; do command -v "$command" >/dev/null 2>&1 && ok "Base runtime: $command" || fail "Falta base runtime: $command"; done
   if has bundles local-ai; then
     command -v whisper-cli >/dev/null 2>&1 && ok 'Whisper disponible' || fail 'Falta whisper-cli para local-ai'
@@ -299,18 +299,22 @@ check_desktop_runtime() {
   if has bundles productivity-extra; then for command in ttyper codexbar qmd; do command -v "$command" >/dev/null 2>&1 && ok "Productividad: $command" || fail "Falta productividad: $command"; done; else info 'Runtime productivity-extra no seleccionado'; fi
   command -v gpu-screen-recorder >/dev/null 2>&1 && ok 'gpu-screen-recorder disponible' || fail 'Falta gpu-screen-recorder'
   if command -v ddcutil >/dev/null 2>&1; then ddcutil detect --brief >/dev/null 2>&1 && ok 'DDC/CI responde' || warn 'No hay pantalla DDC/CI accesible'; else info 'ddcutil no disponible'; fi
-  if plugin_list="$(noctalia msg plugins list 2>/dev/null)"; then
-    grep -Fxq 'jamesfeeder/special-workspaces [community] 1.4.0 enabled' <<<"$plugin_list" && ok 'Noctalia Special Workspaces 1.4.0 habilitado' || fail 'Noctalia Special Workspaces cambió o no está habilitado'
-    grep -Fxq 'noctalia/notes [official] 1.0.3 enabled' <<<"$plugin_list" && ok 'Noctalia Notes 1.0.3 habilitado' || fail 'Noctalia Notes 1.0.3 no está habilitado'
-    timer_manifest="${XDG_DATA_HOME:-$HOME/.local/share}/noctalia/plugins/timer/plugin.toml"
-    grep -Fxq 'noctalia/timer [local] 1.2.1 enabled' <<<"$plugin_list" && [[ -f "$timer_manifest" ]] && ok 'Noctalia Timer 1.2.1 habilitado' || fail 'Noctalia Timer 1.2.1 no está habilitado o desplegado'
-    ai_hub_manifest="${XDG_DATA_HOME:-$HOME/.local/share}/noctalia/plugins/ai-hub/plugin.toml"
-    if [[ -f "$ai_hub_manifest" ]]; then
-      grep -Fxq 'noctalia/ai-hub [local] 1.0.0 enabled' <<<"$plugin_list" && ok 'Noctalia AI Hub 1.0.0 habilitado' || fail 'Noctalia AI Hub 1.0.0 desplegado pero no habilitado'
-    else
-      info 'Noctalia AI Hub 1.0.0 pendiente de despliegue (just apply desde main)'
-    fi
-  else warn 'No se pudo consultar plugins Noctalia activos'; fi
+  local reason
+  if plugins_output="$(python3 "$repo_root/scripts/noctalia_plugins.py" audit --repo "$repo_root" --format doctor 2>&1)"; then
+    while IFS=$'\t' read -r status_kind message; do
+      [[ -n "$status_kind" ]] || continue
+      case "$status_kind" in
+      ok) ok "$message" ;;
+      info) info "$message" ;;
+      warn) warn "$message" ;;
+      fail) fail "$message" ;;
+      *) warn "Salida inesperada al auditar plugins Noctalia: $status_kind${message:+ $message}" ;;
+      esac
+    done <<<"$plugins_output"
+  else
+    reason="$(awk 'NF { line = $0 } END { print line }' <<<"$plugins_output")"
+    warn "No se pudo consultar plugins Noctalia activos${reason:+ ($reason)}"
+  fi
 }
 check_kanata_runtime() {
   if ! command -v systemctl >/dev/null 2>&1 || ! systemctl --user show-environment >/dev/null 2>&1; then
@@ -328,7 +332,7 @@ check_kanata_runtime() {
       warn 'kanata-device-watcher.service no está activo'
     fi
   elif [[ "$enabled_state" == enabled ]]; then
-    fail 'kanata.service habilitado pero inactivo'
+    fail 'kanata.service habilitado pero inactivo (ejecuta systemctl --user enable --now kanata.service)'
   else
     fail "kanata.service no está habilitado ($enabled_state / $active_state; ejecuta systemctl --user enable --now kanata.service)"
   fi

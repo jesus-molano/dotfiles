@@ -25,6 +25,8 @@ from typing import Any
 SCHEMA = 1
 SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
 SAFE_VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.+_:-]*$")
+SAFE_PLUGIN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$")
+SAFE_PATH_SEGMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 PCI_DISPLAY_CLASS = re.compile(r"\[03[0-9a-fA-F]{2}\]:")
 PCI_DEVICE_ID = re.compile(r"\[([0-9a-fA-F]{4}):[0-9a-fA-F]{4}\]")
 PCI_GPU_VENDORS = {
@@ -66,7 +68,7 @@ _TUI = _load_tui_module()
 
 
 def xdg_path(variable: str, fallback: str) -> Path:
-    return Path(os.environ.get(variable, os.path.expanduser(fallback))).expanduser()
+    return Path(os.environ.get(variable) or os.path.expanduser(fallback)).expanduser()
 
 
 def config_root() -> Path:
@@ -318,7 +320,7 @@ def compatibility_requirements(contract: dict[str, Any]) -> dict[str, dict[str, 
     compatibility = contract.get("compatibility", {})
     if not isinstance(compatibility, dict):
         raise ValueError("compatibility debe ser una tabla")
-    reject_unknown(compatibility, {"packages"}, "compatibility")
+    reject_unknown(compatibility, {"packages", "noctalia_plugins"}, "compatibility")
     packages = compatibility.get("packages", {})
     if not isinstance(packages, dict):
         raise ValueError("compatibility.packages debe ser una tabla")
@@ -339,6 +341,100 @@ def compatibility_requirements(contract: dict[str, Any]) -> dict[str, dict[str, 
         normalized[package] = {"minimum": minimum, "source": source}
         if stable_minimum is not None:
             normalized[package]["stable_minimum"] = stable_minimum
+    return dict(sorted(normalized.items()))
+
+
+def noctalia_plugin_requirements(contract: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    compatibility = contract.get("compatibility", {})
+    if not isinstance(compatibility, dict):
+        raise ValueError("compatibility debe ser una tabla")
+    reject_unknown(compatibility, {"packages", "noctalia_plugins"}, "compatibility")
+    plugins = compatibility.get("noctalia_plugins", {})
+    if not isinstance(plugins, dict):
+        raise ValueError("compatibility.noctalia_plugins debe ser una tabla")
+    allowed_keys = {
+        "label",
+        "source",
+        "policy",
+        "minimum",
+        "reviewed",
+        "version",
+        "repo_subdir",
+        "local_dir",
+        "optional_deploy",
+    }
+    normalized: dict[str, dict[str, Any]] = {}
+    for plugin_id, requirement in plugins.items():
+        if not isinstance(plugin_id, str) or not SAFE_PLUGIN_ID.fullmatch(plugin_id):
+            raise ValueError("compatibility.noctalia_plugins contiene un ID no seguro")
+        if not isinstance(requirement, dict):
+            raise ValueError(f"compatibility.noctalia_plugins.{plugin_id} debe ser una tabla")
+        reject_unknown(requirement, allowed_keys, f"compatibility.noctalia_plugins.{plugin_id}")
+
+        label = requirement.get("label")
+        source = requirement.get("source")
+        policy = requirement.get("policy")
+        if not isinstance(label, str) or not label.strip() or "\x00" in label:
+            raise ValueError(f"Etiqueta inválida para plugin {plugin_id}")
+        if source not in ("official", "community", "local"):
+            raise ValueError(f"Origen inválido para plugin {plugin_id}")
+        if policy not in ("minimum", "review", "local"):
+            raise ValueError(f"Política inválida para plugin {plugin_id}")
+
+        entry: dict[str, Any] = {"label": label.strip(), "source": source, "policy": policy}
+
+        if policy == "minimum":
+            if source not in ("official", "community"):
+                raise ValueError(f"Plugin {plugin_id} con política minimum debe ser official o community")
+            for forbidden in ("version", "reviewed", "local_dir"):
+                if forbidden in requirement:
+                    raise ValueError(f"Plugin {plugin_id} (minimum) no admite la clave {forbidden}")
+            minimum = requirement.get("minimum")
+            if not isinstance(minimum, str) or not SAFE_VERSION.fullmatch(minimum):
+                raise ValueError(f"Mínimo inválido para plugin {plugin_id}")
+            entry["minimum"] = minimum
+        elif policy == "review":
+            if source not in ("official", "community"):
+                raise ValueError(f"Plugin {plugin_id} con política review debe ser official o community")
+            for forbidden in ("version", "local_dir"):
+                if forbidden in requirement:
+                    raise ValueError(f"Plugin {plugin_id} (review) no admite la clave {forbidden}")
+            minimum = requirement.get("minimum")
+            reviewed = requirement.get("reviewed")
+            if not isinstance(minimum, str) or not SAFE_VERSION.fullmatch(minimum):
+                raise ValueError(f"Mínimo inválido para plugin {plugin_id}")
+            if not isinstance(reviewed, str) or not SAFE_VERSION.fullmatch(reviewed):
+                raise ValueError(f"Versión revisada inválida para plugin {plugin_id}")
+            entry["minimum"] = minimum
+            entry["reviewed"] = reviewed
+        else:
+            if source != "local":
+                raise ValueError(f"Plugin {plugin_id} con política local debe tener source = 'local'")
+            for forbidden in ("minimum", "reviewed"):
+                if forbidden in requirement:
+                    raise ValueError(f"Plugin {plugin_id} (local) no admite la clave {forbidden}")
+            version = requirement.get("version")
+            local_dir = requirement.get("local_dir")
+            if not isinstance(version, str) or not SAFE_VERSION.fullmatch(version):
+                raise ValueError(f"Versión inválida para plugin {plugin_id}")
+            if not isinstance(local_dir, str) or not SAFE_PATH_SEGMENT.fullmatch(local_dir):
+                raise ValueError(f"local_dir inválido para plugin {plugin_id}")
+            entry["version"] = version
+            entry["local_dir"] = local_dir
+
+        if "repo_subdir" in requirement:
+            repo_subdir = requirement["repo_subdir"]
+            if not isinstance(repo_subdir, str) or not SAFE_PATH_SEGMENT.fullmatch(repo_subdir):
+                raise ValueError(f"repo_subdir inválido para plugin {plugin_id}")
+            entry["repo_subdir"] = repo_subdir
+
+        if "optional_deploy" in requirement:
+            optional_deploy = requirement["optional_deploy"]
+            if not isinstance(optional_deploy, bool):
+                raise ValueError(f"optional_deploy debe ser booleano para plugin {plugin_id}")
+            entry["optional_deploy"] = optional_deploy
+
+        normalized[plugin_id] = entry
     return dict(sorted(normalized.items()))
 
 
@@ -617,7 +713,10 @@ def resolve(repo: Path, host: dict[str, Any], capabilities: dict[str, Any], safe
         "bundles": bundles,
         "capabilities": capability_names,
         "package_scopes": sorted(selected_scopes),
-        "compatibility": {"packages": compatibility_requirements(contract)},
+        "compatibility": {
+            "packages": compatibility_requirements(contract),
+            "noctalia_plugins": noctalia_plugin_requirements(contract),
+        },
         "safe_defaults": safe_defaults,
         "stale_capabilities": stale,
         "hardware": host.get("hardware", {}) if host else {},

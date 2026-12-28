@@ -36,6 +36,7 @@ fi
 
 HOST_CLI="$DOTFILES_DIR/scripts/dotfiles_host.py"
 TUI_CLI="$DOTFILES_DIR/scripts/dotf_tui.py"
+PLUGINS_CLI="$DOTFILES_DIR/scripts/noctalia_plugins.py"
 JUSTFILE="$DOTFILES_DIR/justfile"
 
 # Capture TTY status once at startup so command substitutions $(...) do not disable TUI helpers.
@@ -132,7 +133,7 @@ tui_confirm() {
 }
 
 # Prints content directly when short or pipes into gum pager when longer than 22 lines.
-page_or_print() {
+page_or_print_raw() {
 	local content=$1
 	local line_count=0
 	if [[ -n "$content" ]]; then
@@ -143,7 +144,18 @@ page_or_print() {
 		return 0
 	fi
 	printf '%s\n' "$content"
-	tui_pause
+}
+
+page_or_print() {
+	local content=$1
+	local line_count=0
+	if [[ -n "$content" ]]; then
+		line_count="$(printf '%s\n' "$content" | wc -l)"
+	fi
+	page_or_print_raw "$content"
+	if ! has_gum || ((line_count <= 22)); then
+		tui_pause
+	fi
 }
 
 usage() {
@@ -158,6 +170,7 @@ Comandos:
   diff, status       Muestra cambios pendientes (Chezmoi + IA)
   check, c           Simulación hermética completa (just check)
   doctor             Auditoría rápida del sistema vivo
+  plugins [subcmd]   status | review | accept | enable | disable (Noctalia)
   packages           Lista paquetes nativos, AUR y Flatpak del plan
   host <subcmd>      detect | configure | show | refresh | export
   ai <subcmd>        plan | sync | check | rules
@@ -211,6 +224,156 @@ ensure_clean_git_for_update() {
 	fi
 }
 
+has_repairable_doctor_findings() {
+	local out=$1
+	[[ "$out" == *"dotf plugins"* ||
+		"$out" == *"Timers Restic no activados pese a existir credencial"* ||
+		"$out" == *"dotf host refresh"* ||
+		"$out" == *"appearance-switch prepare"* ||
+		"$out" == *"systemctl --user enable --now kanata.service"* ]]
+}
+
+offer_doctor_repairs() {
+	local out=$1
+	((IS_TTY)) || return 1
+	local -a items=()
+	local has_plugins=0 has_restic=0 has_hw=0 has_wall=0 has_kanata=0
+	if [[ "$out" == *"dotf plugins"* ]]; then
+		has_plugins=1
+		items+=("Plugins Noctalia")
+	fi
+	if [[ "$out" == *"Timers Restic no activados pese a existir credencial"* ]]; then
+		has_restic=1
+		items+=("Timers Restic")
+	fi
+	if [[ "$out" == *"dotf host refresh"* ]]; then
+		has_hw=1
+		items+=("Snapshot de hardware")
+	fi
+	if [[ "$out" == *"appearance-switch prepare"* ]]; then
+		has_wall=1
+		items+=("Fondos Noctalia")
+	fi
+	if [[ "$out" == *"systemctl --user enable --now kanata.service"* ]]; then
+		has_kanata=1
+		items+=("Kanata")
+	fi
+	((${#items[@]} > 0)) || return 1
+
+	local summary="" item=""
+	for item in "${items[@]}"; do
+		if [[ -z "$summary" ]]; then
+			summary="$item"
+		else
+			summary="$summary, $item"
+		fi
+	done
+	printf 'Acciones sugeridas disponibles: %s\n' "$summary"
+	tui_confirm "¿Abrir asistente guiado para resolver estas incidencias?" || return 1
+
+	local changed=0 changed_marker=""
+	if ((has_plugins)); then
+		changed_marker="$(mktemp)"
+		python3 "$PLUGINS_CLI" review --repo "$DOTFILES_DIR" --changed-file "$changed_marker" || true
+		if [[ -s "$changed_marker" ]]; then
+			changed=1
+		fi
+		rm -f -- "$changed_marker"
+	fi
+	if ((has_restic)); then
+		tui_section "Timers Restic"
+		just --justfile "$JUSTFILE" check-user-timers || true
+		printf '\n'
+		if tui_confirm "¿Activar timers Restic ahora?"; then
+			if just --justfile "$JUSTFILE" apply-user-timers; then
+				changed=1
+			fi
+		fi
+	fi
+	if ((has_hw)); then
+		tui_section "Snapshot de hardware"
+		if tui_confirm "¿Actualizar snapshot de hardware (dotf host refresh)?"; then
+			if cmd_host refresh; then
+				changed=1
+			fi
+		fi
+	fi
+	if ((has_wall)); then
+		tui_section "Fondos Noctalia"
+		if command -v appearance-switch >/dev/null 2>&1 && tui_confirm "¿Reparar fondos de Noctalia (appearance-switch prepare)?"; then
+			if appearance-switch prepare; then
+				changed=1
+			fi
+		fi
+	fi
+	if ((has_kanata)); then
+		tui_section "Kanata"
+		if tui_confirm "¿Habilitar y arrancar kanata.service ahora?"; then
+			if systemctl --user enable --now kanata.service; then
+				changed=1
+			fi
+		fi
+	fi
+	((changed))
+}
+
+print_doctor_output() {
+	local out=$1
+	if has_tui || can_color_stdout; then
+		printf '%s\n' "$out" | python3 "$TUI_CLI" format-doctor
+	else
+		printf '%s\n' "$out"
+	fi
+}
+
+cmd_doctor() {
+	if ! ((IS_TTY)); then
+		"$DOTFILES_DIR/scripts/doctor.sh" --live-only "$@"
+		return $?
+	fi
+	local doctor_out="" rc=0
+	set +e
+	doctor_out="$("$DOTFILES_DIR/scripts/doctor.sh" --live-only "$@" 2>&1)"
+	rc=$?
+	set -e
+	print_doctor_output "$doctor_out"
+	if has_repairable_doctor_findings "$doctor_out"; then
+		printf '\n'
+		if offer_doctor_repairs "$doctor_out"; then
+			set +e
+			doctor_out="$("$DOTFILES_DIR/scripts/doctor.sh" --live-only "$@" 2>&1)"
+			rc=$?
+			set -e
+			printf '\n'
+			tui_section "Salud tras aplicar cambios"
+			print_doctor_output "$doctor_out"
+		fi
+	fi
+	return "$rc"
+}
+
+cmd_plugins() {
+	local sub=${1:-}
+	if [[ -z "$sub" ]]; then
+		python3 "$PLUGINS_CLI" status --repo "$DOTFILES_DIR" || return $?
+		if ((IS_TTY)); then
+			printf '\n'
+			python3 "$PLUGINS_CLI" review --repo "$DOTFILES_DIR" || true
+		fi
+		return 0
+	fi
+	shift
+	case "$sub" in
+	status | review | accept | enable | disable)
+		python3 "$PLUGINS_CLI" "$sub" --repo "$DOTFILES_DIR" "$@"
+		;;
+	*)
+		printf 'Uso: dotf plugins {status|review|accept|enable|disable}\n' >&2
+		return 2
+		;;
+	esac
+}
+
 cmd_up() {
 	command -v chezmoi >/dev/null 2>&1 || {
 		printf 'Falta chezmoi.\n' >&2
@@ -232,12 +395,17 @@ cmd_up() {
 	tui_section "Aplicando dotfiles con Chezmoi"
 	chezmoi apply || return 1
 	printf '\n'
-	if has_tui; then
-		local doctor_out=""
-		doctor_out="$("$DOTFILES_DIR/scripts/doctor.sh" --live-only 2>&1 || true)"
-		printf '%s\n' "$doctor_out" | python3 "$TUI_CLI" format-doctor
-	else
-		"$DOTFILES_DIR/scripts/doctor.sh" --live-only || true
+	local doctor_out=""
+	doctor_out="$("$DOTFILES_DIR/scripts/doctor.sh" --live-only 2>&1 || true)"
+	print_doctor_output "$doctor_out"
+	if ((IS_TTY)) && has_repairable_doctor_findings "$doctor_out"; then
+		printf '\n'
+		if offer_doctor_repairs "$doctor_out"; then
+			doctor_out="$("$DOTFILES_DIR/scripts/doctor.sh" --live-only 2>&1 || true)"
+			printf '\n'
+			tui_section "Salud tras aplicar cambios"
+			print_doctor_output "$doctor_out"
+		fi
 	fi
 }
 
@@ -461,6 +629,7 @@ cmd_tui() {
 			--item "d|diff|Diff y pendientes|cambios de Chezmoi + plan IA|󰦓|" \
 			--item "s|doctor|Salud rápida|auditoría del sistema vivo (doctor)|󰓅|" \
 			--item "p|packages|Paquetes del plan|tabla de nativos, AUR y Flatpak|󰏖|" \
+			--item "n|plugins|Plugins Noctalia|revisar o activar plugins|󰐱|" \
 			--item "i|ai|IA y agentes|plan, sync, check y reglas locales|󰚩|" \
 			--item "x|system|Extras del sistema|/etc, Restic, Btrfs, Whisper|󰒋|" \
 			--item "e|edit|Editor del repo|abrir checkout en ${EDITOR:-micro}|󰏫|" \
@@ -484,10 +653,29 @@ cmd_tui() {
 			show_pending_diff_tui "$clients"
 			;;
 		doctor)
-			local doctor_out=""
+			local doctor_out="" formatted_doctor=""
 			doctor_out="$("$DOTFILES_DIR/scripts/doctor.sh" --live-only 2>&1 || true)"
-			doctor_out="$(printf '%s\n' "$doctor_out" | python3 "$TUI_CLI" format-doctor)"
-			page_or_print "$doctor_out"
+			formatted_doctor="$(printf '%s\n' "$doctor_out" | python3 "$TUI_CLI" format-doctor)"
+			if has_repairable_doctor_findings "$doctor_out"; then
+				page_or_print_raw "$formatted_doctor"
+				printf '\n'
+				if offer_doctor_repairs "$doctor_out"; then
+					doctor_out="$("$DOTFILES_DIR/scripts/doctor.sh" --live-only 2>&1 || true)"
+					printf '\n'
+					tui_section "Salud tras aplicar cambios"
+					printf '%s\n' "$doctor_out" | python3 "$TUI_CLI" format-doctor
+				fi
+				tui_pause
+			else
+				page_or_print "$formatted_doctor"
+			fi
+			;;
+		plugins)
+			tui_section "Plugins Noctalia"
+			python3 "$PLUGINS_CLI" status --repo "$DOTFILES_DIR" || true
+			printf '\n'
+			python3 "$PLUGINS_CLI" review --repo "$DOTFILES_DIR" --all || true
+			tui_pause
 			;;
 		packages)
 			local pkg_table=""
@@ -539,11 +727,11 @@ check | c)
 	;;
 doctor)
 	shift
-	if can_color_stdout; then
-		"$DOTFILES_DIR/scripts/doctor.sh" --live-only "$@" 2>&1 | python3 "$TUI_CLI" format-doctor
-	else
-		"$DOTFILES_DIR/scripts/doctor.sh" --live-only "$@"
-	fi
+	cmd_doctor "$@" || exit $?
+	;;
+plugins)
+	shift
+	cmd_plugins "$@" || exit $?
 	;;
 packages)
 	shift

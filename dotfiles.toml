@@ -91,3 +91,37 @@ source = "native"
 [compatibility.packages.kanata-bin]
 minimum = "1.12.0"
 source = "aur"
+
+# Política híbrida para plugins de Noctalia:
+# - minimum: plugins oficiales; exige enabled y >= minimum sin falsos positivos al actualizar.
+# - review: plugins de comunidad; exige enabled, >= minimum y versión revisada (o aceptada en XDG).
+# - local: overrides propios desplegados desde home/dot_local/share/noctalia/plugins/.
+[compatibility.noctalia_plugins."jamesfeeder/special-workspaces"]
+label = "Noctalia Special Workspaces"
+source = "community"
+policy = "review"
+minimum = "1.4.0"
+reviewed = "1.7.0"
+repo_subdir = "special-workspaces"
+
+[compatibility.noctalia_plugins."noctalia/notes"]
+label = "Noctalia Notes"
+source = "official"
+policy = "minimum"
+minimum = "1.0.3"
+repo_subdir = "notes"
+
+[compatibility.noctalia_plugins."noctalia/timer"]
+label = "Noctalia Timer"
+source = "local"
+policy = "local"
+version = "1.2.1"
+local_dir = "timer"
+
+[compatibility.noctalia_plugins."noctalia/ai-hub"]
+label = "Noctalia AI Hub"
+source = "local"
+policy = "local"
+version = "1.0.0"
+local_dir = "ai-hub"
+optional_deploy = true
