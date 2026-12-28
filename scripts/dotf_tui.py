@@ -225,7 +225,7 @@ def assign_unique_keys(
                     candidate = norm
                     break
         if candidate is None:
-            raise ValueError(f"Sin teclas disponibles para {value!r}")
+            raise ValueError(f"No available shortcut keys for {value!r}")
         used.add(candidate)
         assigned.append(candidate)
     return assigned
@@ -425,9 +425,9 @@ def _validate_unique_keys(items: Sequence[MenuItem]) -> dict[str, int]:
     for idx, item in enumerate(items):
         norm = fold_char(item.key)
         if len(norm) != 1:
-            raise ValueError(f"Tecla inválida para {item.label!r}: {item.key!r}")
+            raise ValueError(f"Invalid key for {item.label!r}: {item.key!r}")
         if norm in key_map:
-            raise ValueError(f"Tecla duplicada {item.key!r} en {item.label!r}")
+            raise ValueError(f"Duplicate key {item.key!r} on {item.label!r}")
         key_map[norm] = idx
     return key_map
 
@@ -533,10 +533,10 @@ def _choose_lines(
         lines.append(_render_menu_line(item, idx == index, label_width, cols))
     lines.append("")
     if not hint:
-        esc_label = "Esc volver" if allow_back_keys else "Esc salir"
+        esc_label = "Esc back" if allow_back_keys else "Esc quit"
         arrows = _glyph("↑/↓", "up/down")
         sep = _glyph("·", "|")
-        hint = f"{arrows} mover {sep} Enter abrir {sep} pulsa la letra subrayada {sep} {esc_label}"
+        hint = f"{arrows} move {sep} Enter open {sep} press underlined key {sep} {esc_label}"
     lines.append(_format_hint(hint, cols))
     return lines
 
@@ -615,11 +615,11 @@ def _confirm_lines(
     cols: int,
 ) -> list[str]:
     title = truncate_display(prompt, max(12, cols - 4))
-    yes_btn = _confirm_button("s", affirmative, selected, True)
+    yes_btn = _confirm_button("y", affirmative, selected, True)
     no_btn = _confirm_button("n", negative, not selected, False)
     sep = _glyph("·", "|")
     arrows = _glyph("←/→", "left/right")
-    hint = f"pulsa S o N {sep} {arrows} cambiar {sep} Enter confirmar {sep} Esc cancelar"
+    hint = f"press Y or N {sep} {arrows} toggle {sep} Enter confirm {sep} Esc cancel"
     return [
         f" {_style('?', STYLE_CURSOR)} {_style(title, BOLD)}",
         f"   {yes_btn}   {no_btn}",
@@ -630,12 +630,12 @@ def _confirm_lines(
 def confirm(
     prompt: str,
     default: bool = False,
-    affirmative: str = "Sí",
+    affirmative: str = "Yes",
     negative: str = "No",
     stream: TextIO | None = None,
     key_reader: Callable[[int], str] | None = None,
 ) -> bool | None:
-    """Interactive yes/no confirmation supporting s/y/n hotkeys and arrow toggling."""
+    """Interactive yes/no confirmation supporting y/n hotkeys and arrow toggling."""
     out = stream if stream is not None else sys.stderr
     selected = bool(default)
     fd = sys.stdin.fileno() if key_reader is None else -1
@@ -650,7 +650,7 @@ def confirm(
             answer = _style(negative, STYLE_MUTED)
         else:
             mark = _style(_glyph("·", "-"), STYLE_MUTED)
-            answer = _style("cancelado", STYLE_MUTED)
+            answer = _style("cancelled", STYLE_MUTED)
         sep = _glyph("·", "-")
         out.write(f" {mark} {prompt} {sep} {answer}\n")
         out.flush()
@@ -669,7 +669,7 @@ def confirm(
 
             raw_key = reader(fd)
             key = fold_char(raw_key) if len(raw_key) == 1 else raw_key
-            if key in ("s", "y"):
+            if key == "y":
                 _clear_lines(out, prev_lines)
                 summarize(True)
                 return True
@@ -719,10 +719,9 @@ def _multiselect_lines(
         arrows = _glyph("↑/↓", "up/down")
         sep = _glyph("·", "|")
         count = len(active)
-        noun = "activo" if count == 1 else "activos"
         hint = (
-            f"{arrows} mover {sep} letra/Espacio marcar {sep} "
-            f"Enter confirmar ({count} {noun}) {sep} Esc cancelar"
+            f"{arrows} move {sep} key/Space toggle {sep} "
+            f"Enter confirm ({count} selected) {sep} Esc cancel"
         )
     lines.append(_format_hint(hint, cols))
     return lines
@@ -799,7 +798,7 @@ def multiselect(
 
 
 def pause(
-    message: str = "Pulsa cualquier tecla para volver al menú...",
+    message: str = "Press any key to return to the menu...",
     stream: TextIO | None = None,
     key_reader: Callable[[int], str] | None = None,
 ) -> None:
@@ -902,13 +901,13 @@ def collect_status(repo: Path, ai_clients: str) -> dict[str, object]:
     return {
         "repo": str(repo),
         "repo_display": _shorten_path(repo),
-        "branch": branch or "n/d",
+        "branch": branch or "n/a",
         "dirty_count": dirty_count,
         "chezmoi_pending": chezmoi_pending,
         "configured": configured,
         "bundles": bundles,
         "keyboard_layouts": layouts,
-        "ai_clients": ai_clients or "ninguno",
+        "ai_clients": ai_clients or "none",
     }
 
 
@@ -1027,7 +1026,7 @@ def render_dashboard(status: dict[str, object], width: int | None = None) -> str
 
     brand_icon = _glyph("󰣇 ", "")
     brand_line = _style(truncate_display(f"{brand_icon}dotf", left_inner), "\033[1;36m")
-    raw_subtitle = "Chezmoi · Hyprland · IA" if not ascii_mode() else "Chezmoi | Hyprland | IA"
+    raw_subtitle = "Chezmoi · Hyprland · AI" if not ascii_mode() else "Chezmoi | Hyprland | AI"
     subtitle = _style(truncate_display(raw_subtitle, left_inner), STYLE_MUTED)
     repo_line = _middle_truncate(str(status.get("repo_display", "")), left_inner)
     left_body = "\n".join([brand_line, subtitle, "", _style(repo_line, FG_WHITE)])
@@ -1036,23 +1035,23 @@ def render_dashboard(status: dict[str, object], width: int | None = None) -> str
     if compact_labels:
         # Reserve "▸ " (2) + 4-char label + " " (1) = 7 columns before the value.
         val_max_w = max(8, right_inner - 7)
-        branch_label = f"{_style('Rama', STYLE_MUTED)}"
+        branch_label = f"{_style('Br', STYLE_MUTED)}  "
         cz_label = f"{_style('Cz', STYLE_MUTED)}  "
         bundles_label = f"{_style('Bndl', STYLE_MUTED)}"
-        ai_label = f"{_style('IA', STYLE_MUTED)}  "
+        ai_label = f"{_style('AI', STYLE_MUTED)}  "
     else:
         # Reserve "▸ " (2) + 8-char label + "  " (2) = 12 columns before the value.
         val_max_w = max(14, right_inner - 12)
-        branch_label = f"{_style('Rama', STYLE_MUTED)}    "
+        branch_label = f"{_style('Branch', STYLE_MUTED)}  "
         cz_label = f"{_style('Chezmoi', STYLE_MUTED)} "
         bundles_label = f"{_style('Bundles', STYLE_MUTED)} "
-        ai_label = f"{_style('IA', STYLE_MUTED)}      "
+        ai_label = f"{_style('AI', STYLE_MUTED)}      "
     sep = _style(_glyph("▸", ">"), STYLE_CURSOR)
 
-    branch = str(status.get("branch", "n/d"))
+    branch = str(status.get("branch", "n/a"))
     dirty_count = int(status.get("dirty_count", 0))  # type: ignore[arg-type]
-    git_plain = "limpio" if dirty_count == 0 else f"{dirty_count} cambios"
-    warn_plain = " (no main)" if branch not in ("main", "n/d") else ""
+    git_plain = "clean" if dirty_count == 0 else ("1 change" if dirty_count == 1 else f"{dirty_count} changes")
+    warn_plain = " (not main)" if branch not in ("main", "n/a") else ""
     mid = _glyph("·", "|")
     branch_tail_w = display_width(f" {mid} {git_plain}{warn_plain}")
     if warn_plain and val_max_w - branch_tail_w < 10:
@@ -1075,12 +1074,11 @@ def render_dashboard(status: dict[str, object], width: int | None = None) -> str
 
     pending = status.get("chezmoi_pending")
     if pending is None:
-        cz_val = _style("n/d", STYLE_MUTED)
+        cz_val = _style("n/a", STYLE_MUTED)
     elif pending == 0:
-        cz_val = _style("al día", STYLE_OK)
+        cz_val = _style("up to date", STYLE_OK)
     else:
-        noun = "pendiente" if pending == 1 else "pendientes"
-        cz_text = truncate_display(f"{pending} {noun}", val_max_w)
+        cz_text = truncate_display(f"{pending} pending", val_max_w)
         cz_val = _style(cz_text, STYLE_WARN)
 
     bundles = [str(b) for b in status.get("bundles", [])]  # type: ignore[arg-type]
@@ -1089,9 +1087,9 @@ def render_dashboard(status: dict[str, object], width: int | None = None) -> str
     elif status.get("configured"):
         bundles_val = _style("base", STYLE_MUTED)
     else:
-        bundles_val = _style(truncate_display("sin host.toml", val_max_w), STYLE_WARN)
+        bundles_val = _style(truncate_display("no host.toml", val_max_w), STYLE_WARN)
 
-    ai_val = truncate_display(str(status.get("ai_clients", "ninguno")), val_max_w)
+    ai_val = truncate_display(str(status.get("ai_clients", "none")), val_max_w)
     right_lines = [
         f"{sep} {branch_label} {branch_val}",
         f"{sep} {cz_label} {cz_val}",
@@ -1123,7 +1121,7 @@ def render_section(title: str, subtitle: str = "", width: int | None = None) -> 
 def render_step(index: int, total: int, title: str, detail: str = "", width: int | None = None) -> str:
     cols = width if width is not None else _terminal_width()
     inner_max = max(12, cols - 6)
-    prefix = f"Paso {index}/{total}"
+    prefix = f"Step {index}/{total}"
     sep = _glyph("·", "-")
     badge = _style(prefix, "\033[1;36m")
     title_budget = max(4, inner_max - display_width(f"{prefix} {sep} "))
@@ -1218,9 +1216,9 @@ def _collect_package_rows(repo: Path) -> list[tuple[str, str, str, str]]:
 def render_packages_table(repo: Path) -> str:
     """Render active base/bundle packages and Flatpaks as a rounded table."""
     rows = _collect_package_rows(repo)
-    headers = ("Ámbito", "Categoría", "Paquete", "Origen")
+    headers = ("Scope", "Category", "Package", "Source")
     if not rows:
-        return "No hay paquetes para los ámbitos activos."
+        return "No packages for active scopes."
 
     widths = [
         min(28, max(display_width(headers[i]), *(display_width(r[i]) for r in rows)))
@@ -1266,7 +1264,7 @@ def render_packages_table(repo: Path) -> str:
 def _parse_item_spec(spec: str) -> MenuItem:
     parts = spec.split("|")
     if len(parts) < 3:
-        raise ValueError(f"Spec inválida (se espera key|value|label[|desc|icon|tone]): {spec!r}")
+        raise ValueError(f"Invalid spec (expected key|value|label[|desc|icon|tone]): {spec!r}")
     parts.extend([""] * (6 - len(parts)))
     key, value, label, desc, icon, tone = (part.strip() for part in parts[:6])
     return MenuItem(
@@ -1292,7 +1290,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_confirm = sub.add_parser("confirm")
     p_confirm.add_argument("prompt")
     p_confirm.add_argument("--default", action="store_true")
-    p_confirm.add_argument("--affirmative", default="Sí")
+    p_confirm.add_argument("--affirmative", default="Yes")
     p_confirm.add_argument("--negative", default="No")
 
     p_dash = sub.add_parser("dashboard")
@@ -1304,7 +1302,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_section.add_argument("--subtitle", default="")
 
     p_pause = sub.add_parser("pause")
-    p_pause.add_argument("--message", default="Pulsa cualquier tecla para volver al menú...")
+    p_pause.add_argument("--message", default="Press any key to return to the menu...")
 
     sub.add_parser("format-diff")
     sub.add_parser("format-doctor")

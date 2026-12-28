@@ -359,47 +359,47 @@ class Sync:
             old_text = base64.b64decode(current["data"]).decode("utf-8-sig").splitlines(keepends=True)
             new_text = base64.b64decode(desired["data"]).decode("utf-8-sig").splitlines(keepends=True)
         except (UnicodeDecodeError, KeyError, ValueError):
-            return "(archivo binario o no UTF-8)"
+            return "(binary or non-UTF-8 file)"
         lines = list(difflib.unified_diff(old_text, new_text, fromfile=f"local:{path.name}", tofile=f"repo:{path.name}", n=2))
         if len(lines) > 80:
-            lines = lines[:80] + [f"... ({len(lines) - 80} líneas más)\n"]
-        return "".join(lines) or "(sin diferencias de texto)"
+            lines = lines[:80] + [f"... ({len(lines) - 80} more lines)\n"]
+        return "".join(lines) or "(no text differences)"
 
     def _resolve_asset_conflict(self, path: Path, current: dict, desired: dict, reason: str, is_recognized: bool) -> str:
         """Prompt user for asset conflict resolution. Returns 'adopt', 'replace', or 'skip'."""
-        print(f"\n[CONFLICTO] {reason}: {path}", file=sys.stderr)
+        print(f"\n[CONFLICT] {reason}: {path}", file=sys.stderr)
         if is_recognized:
             while True:
-                choice = input("  Parece venir de este repo. ¿[a]doptar y actualizar / [k] conservar local / [q] cancelar? [a]: ").strip().lower()
-                if choice in ("", "a", "adoptar"):
+                choice = input("  Looks like it came from this repo. [a]dopt & update / [k]eep local / [q]uit? [a]: ").strip().lower()
+                if choice in ("", "a", "adopt"):
                     return "adopt"
-                if choice in ("k", "saltar", "conservar"):
+                if choice in ("k", "keep", "skip"):
                     return "skip"
-                if choice in ("q", "cancelar"):
+                if choice in ("q", "quit", "cancel"):
                     raise ValueError(f"{reason}: {path}")
         while True:
-            extra = " / [d] ver diff" if current.get("kind") == "file" and desired.get("kind") == "file" else ""
-            choice = input(f"  ¿[r] usar versión del repo (con backup) / [k] conservar local{extra} / [q] cancelar? [k]: ").strip().lower()
-            if choice == "d" and extra:
+            extra = " / [d]iff" if current.get("kind") == "file" and desired.get("kind") == "file" else ""
+            choice = input(f"  [r]eplace with repo version (with backup) / [k]eep local{extra} / [q]uit? [k]: ").strip().lower()
+            if choice in ("d", "diff") and extra:
                 print(self._safe_text_diff(path, current, desired), file=sys.stderr)
                 continue
-            if choice in ("r", "reemplazar", "repo"):
+            if choice in ("r", "replace", "repo"):
                 return "replace"
-            if choice in ("", "k", "saltar", "conservar"):
+            if choice in ("", "k", "keep", "skip"):
                 return "skip"
-            if choice in ("q", "cancelar"):
+            if choice in ("q", "quit", "cancel"):
                 raise ValueError(f"{reason}: {path}")
 
     def _resolve_key_conflict(self, path: Path, route: tuple, reason: str) -> str:
         """Prompt user for a single JSON/TOML key conflict without printing secret values."""
-        print(f"\n[CONFLICTO] {reason}: {path} ({'.'.join(map(str, route))})", file=sys.stderr)
+        print(f"\n[CONFLICT] {reason}: {path} ({'.'.join(map(str, route))})", file=sys.stderr)
         while True:
-            choice = input("  ¿[r] usar valor del repo (con backup) / [k] conservar local / [q] cancelar? [k]: ").strip().lower()
-            if choice in ("r", "reemplazar", "repo"):
+            choice = input("  [r]eplace with repo value (with backup) / [k]eep local / [q]uit? [k]: ").strip().lower()
+            if choice in ("r", "replace", "repo"):
                 return "replace"
-            if choice in ("", "k", "saltar", "conservar"):
+            if choice in ("", "k", "keep", "skip"):
                 return "skip"
-            if choice in ("q", "cancelar"):
+            if choice in ("q", "quit", "cancel"):
                 raise ValueError(f"{reason}: {path} ({'.'.join(map(str, route))})")
 
     def observe(self, path):
@@ -542,7 +542,7 @@ class Sync:
                 else:
                     raise ValueError(f"Conflict: new key already has a different local value: {path} ({'.'.join(map(str, route))})")
         if original != desired and kept_local_routes and path.suffix == ".toml":
-            print(f"[AVISO] Se conserva {path} íntegro por clave omitida interactivamente.", file=sys.stderr)
+            print(f"[WARN] Keeping {path} intact due to interactively skipped key.", file=sys.stderr)
             return
         projection = [
             {"path": list(route), "value": effective(desired, route)}

@@ -9,7 +9,7 @@ case "${1:-}" in
 '') ;;
 --config-only) mode=config ;;
 --live-only) mode=live ;;
-*) printf 'Uso: %s [--config-only|--live-only]\n' "$0" >&2; exit 2 ;;
+*) printf 'Usage: %s [--config-only|--live-only]\n' "$0" >&2; exit 2 ;;
 esac
 
 failures=0
@@ -27,7 +27,7 @@ check() {
 
 plan_json=$(python3 "$repo_root/scripts/dotfiles_host.py" show --safe-defaults 2>&1) || {
   printf '%s\n' "$plan_json" >&2
-  fail 'No se pudo resolver la composición local'
+  fail 'Could not resolve local composition'
   plan_json='{}'
 }
 has() {
@@ -38,21 +38,21 @@ bundle_packages() {
 }
 check_bundle_packages() {
   local bundle=$1 package
-  if ! has bundles "$bundle"; then info "Bundle $bundle no seleccionado"; return; fi
+  if ! has bundles "$bundle"; then info "Bundle $bundle not selected"; return; fi
   while IFS= read -r package; do
     [[ -n "$package" ]] || continue
-    pacman -Qq "$package" >/dev/null 2>&1 && ok "$bundle: $package instalado" || fail "$bundle seleccionado: falta $package"
+    pacman -Qq "$package" >/dev/null 2>&1 && ok "$bundle: $package installed" || fail "$bundle selected: missing $package"
   done < <(bundle_packages "$bundle")
 }
 check_minimum_versions() {
   local package minimum stable_minimum source version floor comparison
-  command -v pacman >/dev/null 2>&1 || { fail 'Pacman no está disponible para comprobar versiones'; return; }
-  command -v vercmp >/dev/null 2>&1 || { fail 'vercmp no está disponible para comprobar versiones'; return; }
+  command -v pacman >/dev/null 2>&1 || { fail 'pacman is not available to check versions'; return; }
+  command -v vercmp >/dev/null 2>&1 || { fail 'vercmp is not available to check versions'; return; }
   while IFS=$'\t' read -r package minimum stable_minimum source; do
     [[ -n "$package" ]] || continue
     version=$(pacman -Q "$package" 2>/dev/null | awk 'NR == 1 { print $2 }')
     if [[ -z "$version" ]]; then
-      fail "Falta runtime compatible: $package >= $minimum ($source)"
+      fail "Missing compatible runtime: $package >= $minimum ($source)"
       continue
     fi
     floor=$minimum
@@ -63,7 +63,7 @@ check_minimum_versions() {
     if [[ "$comparison" =~ ^-?[0-9]+$ ]] && ((comparison >= 0)); then
       ok "$package $version >= $floor"
     else
-      fail "$package $version es anterior al mínimo $floor"
+      fail "$package $version is below minimum $floor"
     fi
   done < <(python3 -c '
 import json, sys
@@ -73,9 +73,9 @@ for package, item in sorted(json.load(sys.stdin).get("compatibility", {}).get("p
 }
 check_snapshot() {
   local snapshot="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/hardware/capabilities.json" current
-  [[ -f "$snapshot" ]] || { info 'Sin snapshot previo de hardware'; return; }
+  [[ -f "$snapshot" ]] || { info 'No previous hardware snapshot'; return; }
   current=$(python3 "$repo_root/scripts/dotfiles_host.py" detect 2>/dev/null || true)
-  [[ -n "$current" ]] || { warn 'No se pudo actualizar la detección de hardware'; return; }
+  [[ -n "$current" ]] || { warn 'Could not refresh hardware detection'; return; }
   if python3 - "$snapshot" "$current" <<'PY'
 import json, sys
 old = json.load(open(sys.argv[1], encoding="utf-8"))
@@ -83,158 +83,158 @@ new = json.loads(sys.argv[2])
 keys = ("gpu_vendors", "monitors", "has_internal_panel", "backlights", "batteries", "pipewire")
 raise SystemExit(0 if all(old.get(key) == new.get(key) for key in keys) else 1)
 PY
-  then ok 'Hardware coincide con el último snapshot'
-  else warn 'El hardware cambió desde el snapshot; ejecuta dotf host refresh antes de aplicar preferencias'
+  then ok 'Hardware matches last snapshot'
+  else warn 'Hardware changed since snapshot; run dotf host refresh before applying preferences'
   fi
 }
 check_backup() {
-  if ! has bundles backup; then info 'Bundle backup no seleccionado'; return; fi
-  check_command 'Restic disponible para backup' restic
-  check_command 'rclone disponible para backup' rclone
-  systemctl --user is-enabled --quiet restic-backup.timer restic-maintenance.timer 2>/dev/null && ok 'Timers Restic habilitados' || info 'Timers Restic no habilitados'
+  if ! has bundles backup; then info 'Bundle backup not selected'; return; fi
+  check_command 'Restic available for backup' restic
+  check_command 'rclone available for backup' rclone
+  systemctl --user is-enabled --quiet restic-backup.timer restic-maintenance.timer 2>/dev/null && ok 'Restic timers enabled' || info 'Restic timers not enabled'
 }
 check_android() {
   if "$repo_root/home/dot_local/bin/executable_android-sdk-check" >/dev/null 2>&1; then
-    ok 'SDK Android CLI y emulador disponibles'
+    ok 'Android CLI SDK and emulator available'
   else
-    warn 'SDK Android externo incompleto; ejecuta just android-check'
+    warn 'External Android SDK incomplete; run just android-check'
   fi
 }
 check_base_workflows() {
-	check 'Contrato de teclado Alt/Hyper y Kanata' "$repo_root/scripts/tests/test_keyboard_contract.sh"
-	check 'Fallback portable de Hyprland' "$repo_root/scripts/tests/test_hypr_host_fallback.sh"
-	check 'Resolución y generación del host' env PYTHONDONTWRITEBYTECODE=1 python "$repo_root/scripts/tests/test_dotfiles_host.py"
-	check 'Versiones mínimas sin pins' "$repo_root/scripts/tests/test_runtime_compatibility.sh"
-	check 'CLI dotf sin perfiles' "$repo_root/scripts/tests/test_dotf_function.sh"
-	check 'Chezmoi apply hermético' "$repo_root/scripts/tests/test_chezmoi_apply.sh"
-	check 'Superficie y atajos portables' "$repo_root/scripts/tests/test_desktop_surface.sh"
-  check 'Captura OCR a contexto' "$repo_root/scripts/tests/test_capture_context.sh"
-  check 'Modo foco y demo reversible' "$repo_root/scripts/tests/test_desktop_focus_mode.sh"
-  check 'Acciones locales del launcher' "$repo_root/scripts/tests/test_desktop_launcher_commands.sh"
-  check 'Compartir con LocalSend' "$repo_root/scripts/tests/test_local_share.sh"
-  check 'Launcher multimedia' "$repo_root/scripts/tests/test_desktop_launcher_media.sh"
-  check 'Navegador predeterminado (Google Chrome)' "$repo_root/scripts/tests/test_brave_browser_contract.sh"
-  check 'Política dinámica de Brave' "$repo_root/scripts/tests/test_setup_brave_theme_policy.sh"
-  check 'Práctica de mecanografía' "$repo_root/scripts/tests/test_desktop_launcher_typing.sh"
-  check 'Apariencias coordinadas' "$repo_root/scripts/tests/test_appearance_switch.sh"
-  check 'Tema dinámico de Thunderbird' "$repo_root/scripts/tests/test_thunderbird_theme.sh"
-  check 'Temas terminales generados' env PYTHONDONTWRITEBYTECODE=1 python "$repo_root/scripts/tests/test_terminal_theme_generation.py"
-  check 'Colección de fondos al iniciar' "$repo_root/scripts/tests/test_start_noctalia_ready.sh"
-  check 'Arranque único de 1Password' "$repo_root/scripts/tests/test_ensure_1password_tray.sh"
-  check 'ChatGPT en segundo plano' "$repo_root/scripts/tests/test_chatgpt_background.sh"
-  check 'Caja de herramientas de captura' "$repo_root/scripts/tests/test_capture_toolbox.sh"
+	check 'Alt/Hyper keyboard and Kanata contract' "$repo_root/scripts/tests/test_keyboard_contract.sh"
+	check 'Portable Hyprland fallback' "$repo_root/scripts/tests/test_hypr_host_fallback.sh"
+	check 'Host resolution and generation' env PYTHONDONTWRITEBYTECODE=1 python "$repo_root/scripts/tests/test_dotfiles_host.py"
+	check 'Minimum versions without pins' "$repo_root/scripts/tests/test_runtime_compatibility.sh"
+	check 'Profileless dotf CLI' "$repo_root/scripts/tests/test_dotf_function.sh"
+	check 'Hermetic Chezmoi apply' "$repo_root/scripts/tests/test_chezmoi_apply.sh"
+	check 'Portable surface and keybinds' "$repo_root/scripts/tests/test_desktop_surface.sh"
+  check 'OCR capture to context' "$repo_root/scripts/tests/test_capture_context.sh"
+  check 'Reversible focus and demo mode' "$repo_root/scripts/tests/test_desktop_focus_mode.sh"
+  check 'Local launcher actions' "$repo_root/scripts/tests/test_desktop_launcher_commands.sh"
+  check 'LocalSend sharing' "$repo_root/scripts/tests/test_local_share.sh"
+  check 'Media launcher' "$repo_root/scripts/tests/test_desktop_launcher_media.sh"
+  check 'Default browser (Google Chrome)' "$repo_root/scripts/tests/test_brave_browser_contract.sh"
+  check 'Dynamic Brave policy' "$repo_root/scripts/tests/test_setup_brave_theme_policy.sh"
+  check 'Typing practice' "$repo_root/scripts/tests/test_desktop_launcher_typing.sh"
+  check 'Coordinated appearances' "$repo_root/scripts/tests/test_appearance_switch.sh"
+  check 'Dynamic Thunderbird theme' "$repo_root/scripts/tests/test_thunderbird_theme.sh"
+  check 'Generated terminal themes' env PYTHONDONTWRITEBYTECODE=1 python "$repo_root/scripts/tests/test_terminal_theme_generation.py"
+  check 'Startup wallpaper collection' "$repo_root/scripts/tests/test_start_noctalia_ready.sh"
+  check 'Single-instance 1Password startup' "$repo_root/scripts/tests/test_ensure_1password_tray.sh"
+  check 'ChatGPT background launch' "$repo_root/scripts/tests/test_chatgpt_background.sh"
+  check 'Capture toolbox' "$repo_root/scripts/tests/test_capture_toolbox.sh"
   check 'Demo Studio' "$repo_root/scripts/tests/test_demo_studio.sh"
-  check 'Puertos de desarrollo' "$repo_root/scripts/tests/test_dev_ports.sh"
-  check 'Contexto de crashes' "$repo_root/scripts/tests/test_crash_context.sh"
-  check 'Anchos de ventana' "$repo_root/scripts/tests/test_window_width.sh"
-  check 'Direct scanout reversible' "$repo_root/scripts/tests/test_direct_scanout_toggle.sh"
+  check 'Development ports' "$repo_root/scripts/tests/test_dev_ports.sh"
+  check 'Crash context' "$repo_root/scripts/tests/test_crash_context.sh"
+  check 'Window widths' "$repo_root/scripts/tests/test_window_width.sh"
+  check 'Reversible direct scanout' "$repo_root/scripts/tests/test_direct_scanout_toggle.sh"
   check 'Kanata' kanata --check -c "$repo_root/home/dot_config/kanata/config.kbd"
 }
 check_optional_config() {
   if has bundles gaming-core; then
-    check 'Sesión gaming sin notificaciones' "$repo_root/scripts/tests/test_game_run_dnd.sh"
-  else info 'Checks gaming-core no seleccionados'; fi
+    check 'Gaming session without notifications' "$repo_root/scripts/tests/test_game_run_dnd.sh"
+  else info 'gaming-core checks not selected'; fi
   if has bundles gaming-launchers; then
     check 'Noctalia gaming' noctalia config validate "$repo_root/home/dot_config/noctalia/gaming.toml"
-    check 'Launcher gaming por bundles' "$repo_root/scripts/tests/test_gaming_launcher.sh"
-  else info 'Checks gaming-launchers no seleccionados'; fi
+    check 'Bundle-aware gaming launcher' "$repo_root/scripts/tests/test_gaming_launcher.sh"
+  else info 'gaming-launchers checks not selected'; fi
   if has bundles gaming-tools; then
-    check 'Informes gaming' "$repo_root/scripts/tests/test_game_bench_report.sh"
-  else info 'Checks gaming-tools no seleccionados'; fi
+    check 'Gaming benchmark reports' "$repo_root/scripts/tests/test_game_bench_report.sh"
+  else info 'gaming-tools checks not selected'; fi
   if has bundles backup; then
-    check 'Unidades Restic' "$repo_root/scripts/verify-restic-units.sh"
-    check 'Backup portable' "$repo_root/scripts/tests/test_backup_portable.sh"
-  else info 'Checks backup no seleccionados'; fi
-  check 'Acciones audio genéricas' "$repo_root/scripts/tests/test_cycle_desktop_audio_output.sh"
-  check 'Selector HDMI configurable' "$repo_root/scripts/tests/test_cycle_desktop_hdmi_audio.sh"
-  check 'Audio configurado al iniciar' "$repo_root/scripts/tests/test_ensure_main_hdmi_audio.sh"
-  check 'Enrutado automático de audio' "$repo_root/scripts/tests/test_auto_route_audio.sh"
+    check 'Restic units' "$repo_root/scripts/verify-restic-units.sh"
+    check 'Portable backup' "$repo_root/scripts/tests/test_backup_portable.sh"
+  else info 'backup checks not selected'; fi
+  check 'Generic audio actions' "$repo_root/scripts/tests/test_cycle_desktop_audio_output.sh"
+  check 'Configurable HDMI selector' "$repo_root/scripts/tests/test_cycle_desktop_hdmi_audio.sh"
+  check 'Startup configured audio' "$repo_root/scripts/tests/test_ensure_main_hdmi_audio.sh"
+  check 'Automatic audio routing' "$repo_root/scripts/tests/test_auto_route_audio.sh"
 }
 check_gaming_packages() {
   if ! has bundles gaming-core && ! has bundles gaming-launchers && ! has bundles gaming-tools; then
-    info 'Paquetes gaming no seleccionados'
+    info 'Gaming packages not selected'
     return
   fi
   local -a packages=()
   mapfile -t packages < <(bundle_packages gaming-core; bundle_packages gaming-launchers; bundle_packages gaming-tools)
-  ((${#packages[@]})) || { fail 'El manifiesto no declara paquetes gaming'; return; }
-  ok "Manifiesto gaming resuelto (${#packages[@]} paquetes)"
+  ((${#packages[@]})) || { fail 'Manifest declares no gaming packages'; return; }
+  ok "Gaming manifest resolved (${#packages[@]} packages)"
 }
 check_nvidia_stack() {
-  has capabilities gpu-nvidia || { info 'Stack NVIDIA no seleccionado'; return; }
+  has capabilities gpu-nvidia || { info 'NVIDIA stack not selected'; return; }
   if command -v chwd >/dev/null 2>&1; then
     local chwd_profiles
     if chwd_profiles="$(LC_ALL=C chwd --list-installed 2>/dev/null)" && grep -Eqi 'nvidia[-_[:alnum:].+]*' <<<"$chwd_profiles"; then
-      ok 'CHWD reconoce un perfil NVIDIA instalado'
+      ok 'CHWD recognizes an installed NVIDIA profile'
     else
-      warn 'CHWD no confirmó un perfil NVIDIA instalado'
+      warn 'CHWD did not confirm an installed NVIDIA profile'
     fi
   else
-    info 'CHWD no está disponible para revisar NVIDIA'
+    info 'CHWD is not available to check NVIDIA'
   fi
   if nvidia-smi --query-gpu=name,driver_version --format=csv,noheader >/dev/null 2>&1; then
-    ok 'NVIDIA operativo'
+    ok 'NVIDIA operational'
   else
-    fail 'gpu-nvidia seleccionado pero nvidia-smi no puede consultar la GPU'
+    fail 'gpu-nvidia selected but nvidia-smi cannot query the GPU'
   fi
   if has bundles gaming-core; then
-    pacman -Qq lib32-nvidia-utils lib32-vulkan-icd-loader >/dev/null 2>&1 && ok 'Runtime NVIDIA/Vulkan de 32 bits' || fail 'Falta runtime NVIDIA/Vulkan de 32 bits'
+    pacman -Qq lib32-nvidia-utils lib32-vulkan-icd-loader >/dev/null 2>&1 && ok '32-bit NVIDIA/Vulkan runtime' || fail 'Missing 32-bit NVIDIA/Vulkan runtime'
   else
-    info 'Runtime NVIDIA de 32 bits no requerido sin gaming-core'
+    info '32-bit NVIDIA runtime not required without gaming-core'
   fi
 }
 check_gaming_scheduler() {
-  has bundles gaming-core || { info 'Scheduler gaming no seleccionado'; return; }
+  has bundles gaming-core || { info 'Gaming scheduler not selected'; return; }
   local sched_ext_active=0 ananicy_active=0
   [[ "$(cat /sys/kernel/sched_ext/state 2>/dev/null || true)" == enabled ]] && sched_ext_active=1
   systemctl is-active --quiet ananicy-cpp.service && ananicy_active=1
   if ((sched_ext_active && ananicy_active)); then
-    warn 'sched-ext y ananicy-cpp activos a la vez; desactiva ananicy-cpp'
+    warn 'sched-ext and ananicy-cpp active together; disable ananicy-cpp'
   elif ((sched_ext_active)); then
-    ok 'sched-ext activo (sin ananicy-cpp)'
+    ok 'sched-ext active (without ananicy-cpp)'
   elif ((ananicy_active)); then
-    ok 'ananicy-cpp activo'
+    ok 'ananicy-cpp active'
   else
-    fail 'Ni sched-ext ni ananicy-cpp están activos'
+    fail 'Neither sched-ext nor ananicy-cpp is active'
   fi
   if pacman -Qq gamemode >/dev/null 2>&1 || command -v gamemoderun >/dev/null 2>&1 || pgrep -x gamemoded >/dev/null 2>&1; then
-    warn 'GameMode coexiste con el scheduler del host; no los envuelvas juntos'
+    warn 'GameMode coexists with host scheduler; do not wrap them together'
   else
-    ok 'Sin coexistencia activa de GameMode y scheduler del host'
+    ok 'No active coexistence of GameMode and host scheduler'
   fi
-  command -v game-performance >/dev/null 2>&1 && ok 'game-performance disponible' || fail 'game-performance no está disponible'
+  command -v game-performance >/dev/null 2>&1 && ok 'game-performance available' || fail 'game-performance is not available'
   if command -v powerprofilesctl >/dev/null 2>&1; then
-    powerprofilesctl get >/dev/null 2>&1 && ok 'Perfil energético consultable' || fail 'No se pudo consultar el perfil energético'
+    powerprofilesctl get >/dev/null 2>&1 && ok 'Power profile queryable' || fail 'Could not query power profile'
   else
-    info 'powerprofilesctl no disponible en este host'
+    info 'powerprofilesctl not available on this host'
   fi
 }
 check_gaming_firmware_state() {
-  has capabilities gpu-nvidia || { info 'Firmware NVIDIA no seleccionado'; return; }
+  has capabilities gpu-nvidia || { info 'NVIDIA firmware not selected'; return; }
   if command -v inxi >/dev/null 2>&1; then
-    inxi -mxxx --no-host --filter --color 0 >/dev/null 2>&1 && ok 'Memoria consultable para auditoría' || warn 'No se pudo leer la memoria efectiva'
+    inxi -mxxx --no-host --filter --color 0 >/dev/null 2>&1 && ok 'Memory queryable for audit' || warn 'Could not read effective memory'
   else
-    info 'inxi no disponible para auditar memoria'
+    info 'inxi not available to audit memory'
   fi
   local bar_total bar_amount bar_unit
   bar_total="$(nvidia-smi -q 2>/dev/null | awk '/BAR1 Memory Usage/ { in_bar = 1; next } in_bar && /Total/ { print $(NF - 1), $NF; exit }')"
   read -r bar_amount bar_unit <<<"$bar_total"
   if [[ "$bar_amount" =~ ^[0-9]+$ ]]; then
-    if [[ "$bar_unit" == GiB || "$bar_unit" == TiB || ( "$bar_unit" == MiB && "$bar_amount" -gt 256 ) ]]; then ok "BAR1 NVIDIA ampliada: $bar_total"; else warn "BAR1 NVIDIA limitada: $bar_total"; fi
-  else info 'No se pudo determinar BAR1 NVIDIA'; fi
+    if [[ "$bar_unit" == GiB || "$bar_unit" == TiB || ( "$bar_unit" == MiB && "$bar_amount" -gt 256 ) ]]; then ok "NVIDIA BAR1 expanded: $bar_total"; else warn "NVIDIA BAR1 limited: $bar_total"; fi
+  else info 'Could not determine NVIDIA BAR1'; fi
 }
 check_gaming_monitors() {
-  has bundles gaming-core || { info 'Monitores gaming no seleccionados'; return; }
-  [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] || { info 'Monitor gaming no comprobado: Hyprland no está accesible'; return; }
+  has bundles gaming-core || { info 'Gaming monitors not selected'; return; }
+  [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] || { info 'Gaming monitor not checked: Hyprland is not accessible'; return; }
   local monitor_json workspace_json
-  monitor_json="$(hyprctl -j monitors 2>/dev/null)" || { fail 'No se pudieron consultar los monitores activos'; return; }
-  workspace_json="$(hyprctl -j workspaces 2>/dev/null)" || { fail 'No se pudieron consultar los workspaces activos'; return; }
+  monitor_json="$(hyprctl -j monitors 2>/dev/null)" || { fail 'Could not query active monitors'; return; }
+  workspace_json="$(hyprctl -j workspaces 2>/dev/null)" || { fail 'Could not query active workspaces'; return; }
   if jq -e 'type == "array" and length > 0 and all(.[]; (.name | type) == "string" and (.activeWorkspace.id | type) == "number")' >/dev/null 2>&1 <<<"$monitor_json" && jq -e 'type == "array"' >/dev/null 2>&1 <<<"$workspace_json"; then
-    ok 'Topología Hyprland disponible para gaming'
-  else fail 'Topología Hyprland inválida para gaming'; fi
+    ok 'Hyprland topology available for gaming'
+  else fail 'Invalid Hyprland topology for gaming'; fi
 }
 check_steam_filesystems() {
-  has bundles gaming-core || { info 'Bibliotecas Steam no seleccionadas'; return; }
+  has bundles gaming-core || { info 'Steam libraries not selected'; return; }
   local -a steam_paths=("$HOME/.local/share/Steam" "$HOME/.steam/steam" "$HOME/.var/app/com.valvesoftware.Steam/data/Steam") library_files=()
   local steam_path library_file resolved fstype found=0
   local -A seen_paths=()
@@ -242,63 +242,63 @@ check_steam_filesystems() {
   for library_file in "${library_files[@]}"; do while IFS= read -r steam_path; do [[ -n "$steam_path" ]] && steam_paths+=("$steam_path"); done < <(sed -nE 's/^[[:space:]]*"path"[[:space:]]*"([^"]+)".*/\1/p' "$library_file"); done
   for steam_path in "${steam_paths[@]}"; do
     [[ -d "$steam_path" ]] || continue; resolved="$(readlink -f -- "$steam_path" 2>/dev/null || true)"; [[ -n "$resolved" && -z "${seen_paths[$resolved]+x}" ]] || continue; seen_paths["$resolved"]=1; found=$((found + 1)); fstype="$(findmnt -n -o FSTYPE -T "$resolved" 2>/dev/null || true)"
-    case "$fstype" in btrfs) ok "Biblioteca Steam en Btrfs: $resolved" ;; ntfs|ntfs3|fuseblk) fail "Biblioteca Steam en NTFS no admitida: $resolved" ;; *) warn "Biblioteca Steam fuera de Btrfs ($fstype): $resolved" ;; esac
+    case "$fstype" in btrfs) ok "Steam library on Btrfs: $resolved" ;; ntfs|ntfs3|fuseblk) fail "Steam library on NTFS not supported: $resolved" ;; *) warn "Steam library outside Btrfs ($fstype): $resolved" ;; esac
   done
-  ((found > 0)) || info 'Steam aún no tiene una biblioteca local que comprobar'
+  ((found > 0)) || info 'Steam has no local library to check yet'
 }
 check_dualsense() {
-  has bundles gaming-core || { info 'DualSense no requerido sin gaming-core'; return; }
-  modinfo hid_playstation >/dev/null 2>&1 && ok 'Driver hid-playstation disponible' || info 'Driver hid-playstation no disponible (mando opcional)'
-  systemctl is-active --quiet bluetooth.service && ok 'Bluetooth activo para mando' || warn 'Bluetooth no está activo; el mando queda disponible por USB'
-  if grep -Eiq 'Name=.*(DualSense|Sony Interactive Entertainment.*Wireless Controller)' /proc/bus/input/devices 2>/dev/null || { command -v lsusb >/dev/null 2>&1 && grep -Eiq '054c:(0ce6|0df2)' < <(lsusb); }; then ok 'DualSense conectado'; else info 'DualSense no conectado (opcional)'; fi
+  has bundles gaming-core || { info 'DualSense not required without gaming-core'; return; }
+  modinfo hid_playstation >/dev/null 2>&1 && ok 'hid-playstation driver available' || info 'hid-playstation driver not available (optional controller)'
+  systemctl is-active --quiet bluetooth.service && ok 'Bluetooth active for controller' || warn 'Bluetooth is not active; controller works over USB'
+  if grep -Eiq 'Name=.*(DualSense|Sony Interactive Entertainment.*Wireless Controller)' /proc/bus/input/devices 2>/dev/null || { command -v lsusb >/dev/null 2>&1 && grep -Eiq '054c:(0ce6|0df2)' < <(lsusb); }; then ok 'DualSense connected'; else info 'DualSense not connected (optional)'; fi
 }
 check_nvidia_cache() {
-  has capabilities gpu-nvidia || { info 'Caché NVIDIA no seleccionada'; return; }
+  has capabilities gpu-nvidia || { info 'NVIDIA cache not selected'; return; }
   local cache_config="${XDG_CONFIG_HOME:-$HOME/.config}/environment.d/90-nvidia-game-cache.conf" manager_cache=''
-  if [[ ! -f "$cache_config" ]]; then fail "Falta configuración de caché NVIDIA: $cache_config"
-  elif grep -qx '__GL_SHADER_DISK_CACHE=1' "$cache_config" && grep -qx '__GL_SHADER_DISK_CACHE_SIZE=12000000000' "$cache_config"; then ok 'Caché de shaders NVIDIA configurada'
-  else fail 'La configuración de caché NVIDIA no coincide con la política'; fi
-  if [[ "${__GL_SHADER_DISK_CACHE:-}" == 1 && "${__GL_SHADER_DISK_CACHE_SIZE:-}" == 12000000000 ]]; then ok 'Variables de caché NVIDIA cargadas en sesión'
-  elif manager_cache="$(systemctl --user show-environment 2>/dev/null | grep -E '^__GL_SHADER_DISK_CACHE(=1|_SIZE=12000000000)$' || true)" && [[ "$manager_cache" == *'__GL_SHADER_DISK_CACHE=1'* && "$manager_cache" == *'__GL_SHADER_DISK_CACHE_SIZE=12000000000'* ]]; then ok 'Variables NVIDIA cargadas para UWSM'
-  else warn 'La sesión aún no cargó variables de caché NVIDIA'; fi
+  if [[ ! -f "$cache_config" ]]; then fail "Missing NVIDIA cache config: $cache_config"
+  elif grep -qx '__GL_SHADER_DISK_CACHE=1' "$cache_config" && grep -qx '__GL_SHADER_DISK_CACHE_SIZE=12000000000' "$cache_config"; then ok 'NVIDIA shader cache configured'
+  else fail 'NVIDIA cache config does not match policy'; fi
+  if [[ "${__GL_SHADER_DISK_CACHE:-}" == 1 && "${__GL_SHADER_DISK_CACHE_SIZE:-}" == 12000000000 ]]; then ok 'NVIDIA cache variables loaded in session'
+  elif manager_cache="$(systemctl --user show-environment 2>/dev/null | grep -E '^__GL_SHADER_DISK_CACHE(=1|_SIZE=12000000000)$' || true)" && [[ "$manager_cache" == *'__GL_SHADER_DISK_CACHE=1'* && "$manager_cache" == *'__GL_SHADER_DISK_CACHE_SIZE=12000000000'* ]]; then ok 'NVIDIA variables loaded for UWSM'
+  else warn 'Session has not loaded NVIDIA cache variables yet'; fi
 }
 check_ignored_nvidia_parameter() {
   has capabilities gpu-nvidia || return
   local kernel_log
   kernel_log="$(journalctl -b -k --no-pager 2>/dev/null || true)"
-  [[ -n "$kernel_log" ]] || { info 'Journal del kernel no accesible'; return; }
-  grep -Fq "nvidia: unknown parameter 'NVreg_UsePageAttributeTable' ignored" <<<"$kernel_log" && warn 'NVIDIA ignoró un parámetro conocido' || ok 'Sin parámetros NVIDIA ignorados conocidos'
+  [[ -n "$kernel_log" ]] || { info 'Kernel journal not accessible'; return; }
+  grep -Fq "nvidia: unknown parameter 'NVreg_UsePageAttributeTable' ignored" <<<"$kernel_log" && warn 'NVIDIA ignored a known parameter' || ok 'No known ignored NVIDIA parameters'
 }
 check_backup_runtime() {
-  has bundles backup || { info 'Runtime backup no seleccionado'; return; }
+  has bundles backup || { info 'Backup runtime not selected'; return; }
   local repository_file="${XDG_CONFIG_HOME:-$HOME/.config}/restic/repository"
-  [[ -f "$HOME/.env.op" ]] && ok 'Referencias secretas locales presentes (sin leer)' || warn 'Faltan referencias secretas locales para Restic'
-  [[ -s "$repository_file" && ! -L "$repository_file" ]] && ok 'Repositorio Restic local configurado (sin mostrarlo)' || fail 'Falta el repositorio Restic local generado'
+  [[ -f "$HOME/.env.op" ]] && ok 'Local secret references present (not read)' || warn 'Missing local secret references for Restic'
+  [[ -s "$repository_file" && ! -L "$repository_file" ]] && ok 'Local Restic repository configured (not shown)' || fail 'Missing generated local Restic repository'
   if systemctl --user is-enabled --quiet restic-backup.timer restic-maintenance.timer; then
-    [[ -f "$HOME/.local/share/systemd/credentials/restic-password.cred" ]] && ok 'Credencial Restic cifrada presente (sin leer)' || fail 'Timers Restic activos sin credencial cifrada'
-    ok 'Timers Restic activos'
+    [[ -f "$HOME/.local/share/systemd/credentials/restic-password.cred" ]] && ok 'Encrypted Restic credential present (not read)' || fail 'Restic timers active without encrypted credential'
+    ok 'Restic timers active'
   else
     if [[ -f "$HOME/.local/share/systemd/credentials/restic-password.cred" ]]; then
-      ok 'Credencial Restic cifrada presente (sin leer)'
-      warn 'Timers Restic no activados pese a existir credencial (dotf system o just apply-user-timers)'
+      ok 'Encrypted Restic credential present (not read)'
+      warn 'Restic timers not enabled despite existing credential (dotf system or just apply-user-timers)'
     else
-      info 'Credencial Restic aún no creada'
-      info 'Timers Restic no activados'
+      info 'Restic credential not created yet'
+      info 'Restic timers not enabled'
     fi
   fi
 }
 check_desktop_runtime() {
   local command plugins_output status_kind message
-  for command in zenity localsend wl-paste systemd-run tesseract zbarimg ffmpeg magick mpv ss coredumpctl; do command -v "$command" >/dev/null 2>&1 && ok "Base runtime: $command" || fail "Falta base runtime: $command"; done
+  for command in zenity localsend wl-paste systemd-run tesseract zbarimg ffmpeg magick mpv ss coredumpctl; do command -v "$command" >/dev/null 2>&1 && ok "Base runtime: $command" || fail "Missing base runtime: $command"; done
   if has bundles local-ai; then
-    command -v whisper-cli >/dev/null 2>&1 && ok 'Whisper disponible' || fail 'Falta whisper-cli para local-ai'
-    command -v wtype >/dev/null 2>&1 && ok 'Pegado de dictado disponible' || fail 'Falta wtype para local-ai'
-    pacman -Qq ggml ggml-vulkan >/dev/null 2>&1 && ok 'Backends GGML instalados' || fail 'Faltan backends GGML'
-    [[ -s "${XDG_DATA_HOME:-$HOME/.local/share}/whisper.cpp/ggml-base.bin" ]] && ok 'Modelo Whisper base presente' || warn 'Falta modelo Whisper base'
-  else info 'Runtime local-ai no seleccionado'; fi
-  if has bundles productivity-extra; then for command in ttyper codexbar qmd; do command -v "$command" >/dev/null 2>&1 && ok "Productividad: $command" || fail "Falta productividad: $command"; done; else info 'Runtime productivity-extra no seleccionado'; fi
-  command -v gpu-screen-recorder >/dev/null 2>&1 && ok 'gpu-screen-recorder disponible' || fail 'Falta gpu-screen-recorder'
-  if command -v ddcutil >/dev/null 2>&1; then ddcutil detect --brief >/dev/null 2>&1 && ok 'DDC/CI responde' || warn 'No hay pantalla DDC/CI accesible'; else info 'ddcutil no disponible'; fi
+    command -v whisper-cli >/dev/null 2>&1 && ok 'Whisper available' || fail 'Missing whisper-cli for local-ai'
+    command -v wtype >/dev/null 2>&1 && ok 'Dictation paste available' || fail 'Missing wtype for local-ai'
+    pacman -Qq ggml ggml-vulkan >/dev/null 2>&1 && ok 'GGML backends installed' || fail 'Missing GGML backends'
+    [[ -s "${XDG_DATA_HOME:-$HOME/.local/share}/whisper.cpp/ggml-base.bin" ]] && ok 'Whisper base model present' || warn 'Missing Whisper base model'
+  else info 'local-ai runtime not selected'; fi
+  if has bundles productivity-extra; then for command in ttyper codexbar qmd; do command -v "$command" >/dev/null 2>&1 && ok "Productivity: $command" || fail "Missing productivity: $command"; done; else info 'productivity-extra runtime not selected'; fi
+  command -v gpu-screen-recorder >/dev/null 2>&1 && ok 'gpu-screen-recorder available' || fail 'Missing gpu-screen-recorder'
+  if command -v ddcutil >/dev/null 2>&1; then ddcutil detect --brief >/dev/null 2>&1 && ok 'DDC/CI responds' || warn 'No accessible DDC/CI display'; else info 'ddcutil not available'; fi
   local reason
   if plugins_output="$(python3 "$repo_root/scripts/noctalia_plugins.py" audit --repo "$repo_root" --format doctor 2>&1)"; then
     while IFS=$'\t' read -r status_kind message; do
@@ -308,33 +308,33 @@ check_desktop_runtime() {
       info) info "$message" ;;
       warn) warn "$message" ;;
       fail) fail "$message" ;;
-      *) warn "Salida inesperada al auditar plugins Noctalia: $status_kind${message:+ $message}" ;;
+      *) warn "Unexpected output auditing Noctalia plugins: $status_kind${message:+ $message}" ;;
       esac
     done <<<"$plugins_output"
   else
     reason="$(awk 'NF { line = $0 } END { print line }' <<<"$plugins_output")"
-    warn "No se pudo consultar plugins Noctalia activos${reason:+ ($reason)}"
+    warn "Could not query active Noctalia plugins${reason:+ ($reason)}"
   fi
 }
 check_kanata_runtime() {
   if ! command -v systemctl >/dev/null 2>&1 || ! systemctl --user show-environment >/dev/null 2>&1; then
-    info 'systemd de usuario no accesible para comprobar Kanata'
+    info 'User systemd not accessible to check Kanata'
     return
   fi
   local enabled_state active_state
   enabled_state="$(systemctl --user is-enabled kanata.service 2>/dev/null || true)"
   active_state="$(systemctl --user is-active kanata.service 2>/dev/null || true)"
   if [[ "$enabled_state" == enabled && "$active_state" == active ]]; then
-    ok 'Kanata habilitado y activo'
+    ok 'Kanata enabled and active'
     if systemctl --user is-active --quiet kanata-device-watcher.service 2>/dev/null; then
-      ok 'Watcher de dispositivos de Kanata activo'
+      ok 'Kanata device watcher active'
     else
-      warn 'kanata-device-watcher.service no está activo'
+      warn 'kanata-device-watcher.service is not active'
     fi
   elif [[ "$enabled_state" == enabled ]]; then
-    fail 'kanata.service habilitado pero inactivo (ejecuta systemctl --user enable --now kanata.service)'
+    fail 'kanata.service enabled but inactive (run systemctl --user enable --now kanata.service)'
   else
-    fail "kanata.service no está habilitado ($enabled_state / $active_state; ejecuta systemctl --user enable --now kanata.service)"
+    fail "kanata.service is not enabled ($enabled_state / $active_state; run systemctl --user enable --now kanata.service)"
   fi
 }
 check_noctalia_wallpaper_runtime() {
@@ -372,12 +372,12 @@ PY
     )"; then
       if [[ -n "$missing" ]]; then
         printf '%s\n' "$missing" >&2
-        fail 'Hay rutas de fondo inexistentes en Noctalia (ejecuta appearance-switch prepare)'
+        fail 'Missing wallpaper paths in Noctalia (run appearance-switch prepare)'
       else
-        ok 'Fondos configurados en Noctalia presentes'
+        ok 'Configured Noctalia wallpapers present'
       fi
     else
-      fail 'No se pudo validar wallpaper en settings.toml de Noctalia'
+      fail 'Could not validate wallpaper in Noctalia settings.toml'
     fi
   fi
 
@@ -389,31 +389,31 @@ PY
     active_wall="$(WAYLAND_DISPLAY="$wl_disp" noctalia msg wallpaper-get 2>/dev/null || true)"
     if [[ -n "$active_wall" ]]; then
       if [[ "$active_wall" == color:* ]]; then
-        ok 'Fondo activo de Noctalia (color sólido)'
+        ok 'Active Noctalia wallpaper (solid color)'
       elif [[ -f "$active_wall" ]]; then
-        ok 'Fondo activo de Noctalia accesible'
+        ok 'Active Noctalia wallpaper accessible'
       else
-        printf 'Fondo activo inexistente: %s\n' "$active_wall" >&2
-        fail 'Noctalia apunta a un fondo activo inexistente (ejecuta appearance-switch prepare)'
+        printf 'Missing active wallpaper: %s\n' "$active_wall" >&2
+        fail 'Noctalia points to a missing active wallpaper (run appearance-switch prepare)'
       fi
     else
-      info 'No se pudo consultar el fondo activo de Noctalia'
+      info 'Could not query active Noctalia wallpaper'
     fi
   fi
 }
 check_audio_runtime() {
   if jq -e '.audio.auto_route == true' >/dev/null 2>&1 <<<"$plan_json"; then
-    systemctl --user is-active --quiet audio-route-manager.service 2>/dev/null && ok 'Enrutado automático de audio activo' || fail 'Enrutado automático de audio configurado pero inactivo'
+    systemctl --user is-active --quiet audio-route-manager.service 2>/dev/null && ok 'Automatic audio routing active' || fail 'Automatic audio routing configured but inactive'
   else
-    info 'Enrutado automático de audio no configurado'
+    info 'Automatic audio routing not configured'
   fi
 }
 check_ai_guardrails() {
   local pre_push="${XDG_CONFIG_HOME:-$HOME/.config}/git/hooks/pre-push"
   if [[ -x "$pre_push" ]]; then
-    ok 'Hook Git global pre-push instalado'
+    ok 'Global Git pre-push hook installed'
   else
-    warn 'Falta hook Git global pre-push (~/.config/git/hooks/pre-push)'
+    warn 'Missing global Git pre-push hook (~/.config/git/hooks/pre-push)'
   fi
   local t3_profiles="${T3CODE_HOME:-$HOME/.t3}/userdata/providers/antigravity"
   if [[ -d "$t3_profiles" ]]; then
@@ -422,26 +422,26 @@ check_ai_guardrails() {
       [[ -d "$profile" ]] || continue
       if [[ -f "$profile/config/hooks.json" ]]; then
         hooks_found=1
-        info "Perfil Antigravity en T3 incluye config/hooks.json: $(basename -- "$profile")"
+        info "Antigravity profile in T3 includes config/hooks.json: $(basename -- "$profile")"
       fi
     done
-    ((hooks_found)) || warn 'T3 Code aísla el perfil de Antigravity sin config/hooks.json; depende del hook Git pre-push y ai.check'
+    ((hooks_found)) || warn 'T3 Code isolates Antigravity profile without config/hooks.json; depends on Git pre-push hook and ai.check'
   else
-    info 'Sin perfil de Antigravity en T3 Code en este equipo'
+    info 'No Antigravity profile in T3 Code on this host'
   fi
 }
 
 if [[ "$mode" != live ]]; then
-  printf 'Configuración reproducible\n'
-  check_command 'Python 3 para resolver el host' python3
-  check_command 'Chezmoi disponible' chezmoi
-  check_command 'Hyprland disponible' Hyprland
-  check_command 'Noctalia disponible' noctalia
+  printf 'Reproducible configuration\n'
+  check_command 'Python 3 to resolve host' python3
+  check_command 'Chezmoi available' chezmoi
+  check_command 'Hyprland available' Hyprland
+  check_command 'Noctalia available' noctalia
   check_minimum_versions
   if command -v noctalia >/dev/null 2>&1; then
-    noctalia config validate "$repo_root/home/dot_config/noctalia/config.toml" >/dev/null 2>&1 && ok 'Noctalia base válido' || fail 'Noctalia base inválido'
+    noctalia config validate "$repo_root/home/dot_config/noctalia/config.toml" >/dev/null 2>&1 && ok 'Base Noctalia valid' || fail 'Base Noctalia invalid'
   fi
-	check 'Hyprland host genérico' env \
+	check 'Generic Hyprland host' env \
 		HYPR_HOST_DIR="$repo_root/home/dot_config/hypr" \
 		DOTFILES_DEPLOYED_HYPR_DIR="$repo_root/home/dot_config/hypr" \
 		DOTFILES_GENERATED_HYPR_DIR="$repo_root/home/dot_config/hypr" \
@@ -450,38 +450,38 @@ if [[ "$mode" != live ]]; then
 	check_optional_config
   for bundle in gaming-core gaming-launchers gaming-tools backup local-ai productivity-extra; do check_bundle_packages "$bundle"; done
   if has capabilities gpu-nvidia; then
-    command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi --query-gpu=name --format=csv,noheader >/dev/null 2>&1 && ok 'Capacidad gpu-nvidia operativa' || fail 'Capacidad gpu-nvidia seleccionada pero no operativa'
-  else info 'Capacidad gpu-nvidia no seleccionada'
+    command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi --query-gpu=name --format=csv,noheader >/dev/null 2>&1 && ok 'Capability gpu-nvidia operational' || fail 'Capability gpu-nvidia selected but not operational'
+  else info 'Capability gpu-nvidia not selected'
   fi
-  "$repo_root/scripts/tests/test_qmd_template.sh" && ok 'Plantilla QMD portable' || fail 'Plantilla QMD no portable'
-	check 'Chezmoi hermético resuelto' "$repo_root/scripts/chezmoi-lint.sh"
-  git -C "$repo_root" diff --check && ok 'Whitespace Git' || fail 'Whitespace Git'
+  "$repo_root/scripts/tests/test_qmd_template.sh" && ok 'Portable QMD template' || fail 'QMD template not portable'
+	check 'Hermetic Chezmoi resolved' "$repo_root/scripts/chezmoi-lint.sh"
+  git -C "$repo_root" diff --check && ok 'Git whitespace' || fail 'Git whitespace'
 fi
 
 if [[ "$mode" != config ]]; then
-  printf '\nHost vivo\n'
+  printf '\nLive host\n'
   check_snapshot
-	check 'Base CachyOS' "$repo_root/home/dot_local/bin/executable_hypr-check-cachyos-base"
+	check 'CachyOS base' "$repo_root/home/dot_local/bin/executable_hypr-check-cachyos-base"
 	if command -v noctalia >/dev/null 2>&1; then
 		noctalia_config="${XDG_CONFIG_HOME:-$HOME/.config}/noctalia"
 		if [[ -d "$noctalia_config" ]]; then
-			check 'Noctalia desplegado válido, incluidos overrides de host' noctalia config validate "$noctalia_config"
+			check 'Deployed Noctalia valid, including host overrides' noctalia config validate "$noctalia_config"
 		else
-			fail 'Falta el directorio Noctalia desplegado'
+			fail 'Missing deployed Noctalia directory'
 		fi
 	else
-		fail 'Noctalia no está disponible en el host vivo'
+		fail 'Noctalia is not available on live host'
 	fi
 	system_failed="$(systemctl --failed --no-legend --plain 2>/dev/null || true)"
-	[[ -z "$system_failed" ]] && ok 'Sin unidades del sistema fallidas' || fail 'Hay unidades del sistema fallidas'
+	[[ -z "$system_failed" ]] && ok 'No failed system units' || fail 'System has failed units'
 	user_failed="$(systemctl --user --failed --no-legend --plain 2>/dev/null || true)"
-	[[ -z "$user_failed" ]] && ok 'Sin unidades de usuario fallidas' || fail 'Hay unidades de usuario fallidas'
-	systemctl is-enabled --quiet btrfs-scrub@-.timer && ok 'Scrub Btrfs periódico activo' || warn 'Scrub Btrfs periódico desactivado'
-	systemctl is-enabled --quiet smartd.service && ok 'SMART periódico activo' || warn 'smartd.service desactivado'
-	if grep -q 'Timed out waiting for device /dev/tpm' < <(journalctl -b --no-pager 2>/dev/null); then warn 'El arranque esperó por un TPM inexistente'; else ok 'Sin timeout TPM'; fi
+	[[ -z "$user_failed" ]] && ok 'No failed user units' || fail 'User has failed units'
+	systemctl is-enabled --quiet btrfs-scrub@-.timer && ok 'Periodic Btrfs scrub enabled' || warn 'Periodic Btrfs scrub disabled'
+	systemctl is-enabled --quiet smartd.service && ok 'Periodic SMART enabled' || warn 'smartd.service disabled'
+	if grep -q 'Timed out waiting for device /dev/tpm' < <(journalctl -b --no-pager 2>/dev/null); then warn 'Boot waited for a missing TPM'; else ok 'No TPM timeout'; fi
   if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
-    if grep -q . < <(hyprctl configerrors 2>/dev/null); then fail 'Hyprland tiene errores activos'; else ok 'Hyprland sin errores activos'; fi
-  else info 'Hyprland no está disponible en esta sesión'
+    if grep -q . < <(hyprctl configerrors 2>/dev/null); then fail 'Hyprland has active errors'; else ok 'Hyprland without active errors'; fi
+  else info 'Hyprland is not available in this session'
   fi
   check_backup
   check_kanata_runtime
@@ -500,14 +500,14 @@ if [[ "$mode" != config ]]; then
   check_dualsense
   check_nvidia_cache
   check_ignored_nvidia_parameter
-  if has bundles local-ai; then check_command 'Whisper disponible para local-ai' whisper-cli; else info 'Bundle local-ai no seleccionado'; fi
-  if has bundles productivity-extra; then check_command 'QMD disponible para productivity-extra' qmd; else info 'Bundle productivity-extra no seleccionado'; fi
+  if has bundles local-ai; then check_command 'Whisper available for local-ai' whisper-cli; else info 'Bundle local-ai not selected'; fi
+  if has bundles productivity-extra; then check_command 'QMD available for productivity-extra' qmd; else info 'Bundle productivity-extra not selected'; fi
   if has bundles gaming-core; then
-    check_command 'Steam disponible para gaming-core' steam
-    check_command 'Gamescope disponible para gaming-core' gamescope
-  else info 'Bundle gaming-core no seleccionado'
+    check_command 'Steam available for gaming-core' steam
+    check_command 'Gamescope available for gaming-core' gamescope
+  else info 'Bundle gaming-core not selected'
   fi
 fi
 
-printf '\nResultado: %d fallo(s), %d aviso(s)\n' "$failures" "$warnings"
+printf '\nResult: %d failure(s), %d warning(s)\n' "$failures" "$warnings"
 ((failures == 0))

@@ -30,7 +30,7 @@ resolve_repo() {
 
 DOTFILES_DIR="$(resolve_repo || true)"
 if [[ -z "$DOTFILES_DIR" ]]; then
-	printf 'No se encontró el checkout de dotfiles (esperado en %s o ~/.dotfiles).\n' "$registry" >&2
+	printf 'Dotfiles checkout not found (expected at %s or ~/.dotfiles).\n' "$registry" >&2
 	exit 1
 fi
 
@@ -112,7 +112,7 @@ tui_section() {
 }
 
 tui_pause() {
-	local msg=${1:-Pulsa cualquier tecla para volver al menú...}
+	local msg=${1:-Press any key to return to the menu...}
 	if has_tui; then
 		python3 "$TUI_CLI" pause --message "$msg"
 	fi
@@ -123,12 +123,12 @@ tui_confirm() {
 	if has_tui; then
 		python3 "$TUI_CLI" confirm "$prompt"
 	elif has_gum; then
-		gum confirm --affirmative="Sí" --negative="No" "$prompt"
+		gum confirm --affirmative="Yes" --negative="No" "$prompt"
 	else
 		local answer=""
-		printf '%s [s/N]: ' "$prompt" >&2
+		printf '%s [y/N]: ' "$prompt" >&2
 		read -r answer || return 1
-		[[ "${answer,,}" == s || "${answer,,}" == si || "${answer,,}" == sí || "${answer,,}" == y || "${answer,,}" == yes ]]
+		[[ "${answer,,}" == y || "${answer,,}" == yes ]]
 	fi
 }
 
@@ -160,22 +160,22 @@ page_or_print() {
 
 usage() {
 	cat <<'EOF'
-Uso: dotf [comando]
+Usage: dotf [command]
 
-Sin argumentos en una terminal interactiva abre la TUI guiada.
+Running without arguments in an interactive terminal opens the guided TUI.
 
-Comandos:
-  up, update         Pull seguro + chezmoi apply + IA + salud rápida
-  apply, a           Aplica cambios con Chezmoi
-  diff, status       Muestra cambios pendientes (Chezmoi + IA)
-  check, c           Simulación hermética completa (just check)
-  doctor             Auditoría rápida del sistema vivo
+Commands:
+  up, update         Safe pull + chezmoi apply + AI + quick health check
+  apply, a           Apply changes with Chezmoi
+  diff, status       Show pending changes (Chezmoi + AI)
+  check, c           Full hermetic simulation (just check)
+  doctor             Quick live system health audit
   plugins [subcmd]   status | review | accept | enable | disable (Noctalia)
-  packages           Lista paquetes nativos, AUR y Flatpak del plan
+  packages           List resolved native, AUR, and Flatpak packages
   host <subcmd>      detect | configure | show | refresh | export
   ai <subcmd>        plan | sync | check | rules
-  system             Submenú de extras (/etc, timers Restic, dictado Whisper)
-  edit, e            Abre el checkout canónico en $EDITOR
+  system             System extras submenu (/etc, Restic timers, Whisper dictation)
+  edit, e            Open canonical checkout in $EDITOR
 EOF
 }
 
@@ -188,38 +188,38 @@ ensure_clean_git_for_update() {
 		local action=""
 		if has_tui; then
 			action="$(python3 "$TUI_CLI" choose \
-				--header "Hay cambios locales sin commitear en $DOTFILES_DIR" \
-				--item "g|stash|Guardar en stash y actualizar|guarda cambios y continúa|󰆓|" \
-				--item "v|status|Ver git status y diff|inspeccionar antes de decidir|󰦓|" \
-				--item "c|cancel|Cancelar|no actualizar ahora|󰜺|muted")" || action="cancel"
+				--header "Uncommitted local changes in $DOTFILES_DIR" \
+				--item "s|stash|Stash and update|save changes and continue|󰆓|" \
+				--item "v|status|View git status and diff|inspect before deciding|󰦓|" \
+				--item "c|cancel|Cancel|do not update now|󰜺|muted")" || action="cancel"
 		elif has_gum; then
-			action="$(gum choose --header "Hay cambios locales sin commitear en $DOTFILES_DIR:" \
-				"Guardar en stash y actualizar" "Ver git status/diff" "Cancelar")" || action="Cancelar"
+			action="$(gum choose --header "Uncommitted local changes in $DOTFILES_DIR:" \
+				"Stash and update" "View git status/diff" "Cancel")" || action="Cancel"
 		else
-			printf 'Hay cambios locales en %s.\n  [g/s] Guardar en stash y actualizar\n  [v/d] Ver status\n  [c] Cancelar\nOpción [c]: ' "$DOTFILES_DIR"
+			printf 'Uncommitted local changes in %s.\n  [s] Stash and update\n  [v] View status\n  [c] Cancel\nChoice [c]: ' "$DOTFILES_DIR"
 			read -r action || action='c'
 			case "${action,,}" in
-			g | s) action="stash" ;;
-			v | d) action="status" ;;
+			s) action="stash" ;;
+			v) action="status" ;;
 			*) action="cancel" ;;
 			esac
 		fi
 		case "$action" in
-		stash | "Guardar en stash y actualizar")
+		stash | "Stash and update")
 			git -C "$DOTFILES_DIR" stash push -u -m "dotf-up-$(date +%Y%m%d-%H%M%S)"
 			;;
-		status | "Ver git status/diff")
+		status | "View git status/diff")
 			git -C "$DOTFILES_DIR" status --short --branch
 			git -C "$DOTFILES_DIR" diff --stat
 			return 1
 			;;
 		*)
-			printf 'Actualización cancelada.\n'
+			printf 'Update cancelled.\n'
 			return 1
 			;;
 		esac
 	else
-		printf 'ERROR: %s tiene cambios locales sin commitear.\n' "$DOTFILES_DIR" >&2
+		printf 'ERROR: %s has uncommitted local changes.\n' "$DOTFILES_DIR" >&2
 		return 1
 	fi
 }
@@ -227,7 +227,7 @@ ensure_clean_git_for_update() {
 has_repairable_doctor_findings() {
 	local out=$1
 	[[ "$out" == *"dotf plugins"* ||
-		"$out" == *"Timers Restic no activados pese a existir credencial"* ||
+		"$out" == *"Restic timers not enabled despite existing credential"* ||
 		"$out" == *"dotf host refresh"* ||
 		"$out" == *"appearance-switch prepare"* ||
 		"$out" == *"systemctl --user enable --now kanata.service"* ]]
@@ -240,19 +240,19 @@ offer_doctor_repairs() {
 	local has_plugins=0 has_restic=0 has_hw=0 has_wall=0 has_kanata=0
 	if [[ "$out" == *"dotf plugins"* ]]; then
 		has_plugins=1
-		items+=("Plugins Noctalia")
+		items+=("Noctalia plugins")
 	fi
-	if [[ "$out" == *"Timers Restic no activados pese a existir credencial"* ]]; then
+	if [[ "$out" == *"Restic timers not enabled despite existing credential"* ]]; then
 		has_restic=1
-		items+=("Timers Restic")
+		items+=("Restic timers")
 	fi
 	if [[ "$out" == *"dotf host refresh"* ]]; then
 		has_hw=1
-		items+=("Snapshot de hardware")
+		items+=("Hardware snapshot")
 	fi
 	if [[ "$out" == *"appearance-switch prepare"* ]]; then
 		has_wall=1
-		items+=("Fondos Noctalia")
+		items+=("Noctalia wallpapers")
 	fi
 	if [[ "$out" == *"systemctl --user enable --now kanata.service"* ]]; then
 		has_kanata=1
@@ -268,8 +268,8 @@ offer_doctor_repairs() {
 			summary="$summary, $item"
 		fi
 	done
-	printf 'Acciones sugeridas disponibles: %s\n' "$summary"
-	tui_confirm "¿Abrir asistente guiado para resolver estas incidencias?" || return 1
+	printf 'Suggested actions available: %s\n' "$summary"
+	tui_confirm "Open guided wizard to fix these issues?" || return 1
 
 	local changed=0 changed_marker=""
 	if ((has_plugins)); then
@@ -281,26 +281,26 @@ offer_doctor_repairs() {
 		rm -f -- "$changed_marker"
 	fi
 	if ((has_restic)); then
-		tui_section "Timers Restic"
+		tui_section "Restic timers"
 		just --justfile "$JUSTFILE" check-user-timers || true
 		printf '\n'
-		if tui_confirm "¿Activar timers Restic ahora?"; then
+		if tui_confirm "Enable Restic timers now?"; then
 			if just --justfile "$JUSTFILE" apply-user-timers; then
 				changed=1
 			fi
 		fi
 	fi
 	if ((has_hw)); then
-		tui_section "Snapshot de hardware"
-		if tui_confirm "¿Actualizar snapshot de hardware (dotf host refresh)?"; then
+		tui_section "Hardware snapshot"
+		if tui_confirm "Refresh hardware snapshot (dotf host refresh)?"; then
 			if cmd_host refresh; then
 				changed=1
 			fi
 		fi
 	fi
 	if ((has_wall)); then
-		tui_section "Fondos Noctalia"
-		if command -v appearance-switch >/dev/null 2>&1 && tui_confirm "¿Reparar fondos de Noctalia (appearance-switch prepare)?"; then
+		tui_section "Noctalia wallpapers"
+		if command -v appearance-switch >/dev/null 2>&1 && tui_confirm "Repair Noctalia wallpapers (appearance-switch prepare)?"; then
 			if appearance-switch prepare; then
 				changed=1
 			fi
@@ -308,7 +308,7 @@ offer_doctor_repairs() {
 	fi
 	if ((has_kanata)); then
 		tui_section "Kanata"
-		if tui_confirm "¿Habilitar y arrancar kanata.service ahora?"; then
+		if tui_confirm "Enable and start kanata.service now?"; then
 			if systemctl --user enable --now kanata.service; then
 				changed=1
 			fi
@@ -345,7 +345,7 @@ cmd_doctor() {
 			rc=$?
 			set -e
 			printf '\n'
-			tui_section "Salud tras aplicar cambios"
+			tui_section "Health after applying changes"
 			print_doctor_output "$doctor_out"
 		fi
 	fi
@@ -368,7 +368,7 @@ cmd_plugins() {
 		python3 "$PLUGINS_CLI" "$sub" --repo "$DOTFILES_DIR" "$@"
 		;;
 	*)
-		printf 'Uso: dotf plugins {status|review|accept|enable|disable}\n' >&2
+		printf 'Usage: dotf plugins {status|review|accept|enable|disable}\n' >&2
 		return 2
 		;;
 	esac
@@ -376,23 +376,23 @@ cmd_plugins() {
 
 cmd_up() {
 	command -v chezmoi >/dev/null 2>&1 || {
-		printf 'Falta chezmoi.\n' >&2
+		printf 'Missing chezmoi.\n' >&2
 		return 1
 	}
 	if [[ -d "$DOTFILES_DIR/.git" ]]; then
 		local branch
 		branch="$(git -C "$DOTFILES_DIR" branch --show-current)"
 		if [[ "$branch" != main ]]; then
-			printf 'ERROR: dotf up solo despliega desde main (rama actual: %s).\n' "${branch:-detached}" >&2
+			printf 'ERROR: dotf up only deploys from main (current branch: %s).\n' "${branch:-detached}" >&2
 			return 1
 		fi
 	fi
 	ensure_clean_git_for_update || return 1
-	printf '· Consultando cambios en origin...\n'
+	printf '· Fetching changes from origin...\n'
 	git -C "$DOTFILES_DIR" fetch --prune origin || return 1
-	printf '· Actualizando rama main...\n'
+	printf '· Updating main branch...\n'
 	git -C "$DOTFILES_DIR" pull --ff-only || return 1
-	tui_section "Aplicando dotfiles con Chezmoi"
+	tui_section "Applying dotfiles with Chezmoi"
 	chezmoi apply || return 1
 	printf '\n'
 	local doctor_out=""
@@ -403,7 +403,7 @@ cmd_up() {
 		if offer_doctor_repairs "$doctor_out"; then
 			doctor_out="$("$DOTFILES_DIR/scripts/doctor.sh" --live-only 2>&1 || true)"
 			printf '\n'
-			tui_section "Salud tras aplicar cambios"
+			tui_section "Health after applying changes"
 			print_doctor_output "$doctor_out"
 		fi
 	fi
@@ -440,11 +440,11 @@ run_ai_action() {
 	rules)
 		local rules_file="$config_home/dotfiles/ai-rules.local.md"
 		mkdir -p "$(dirname "$rules_file")"
-		[[ -f "$rules_file" ]] || printf '# Reglas locales de este equipo (fuera de Git)\n' >"$rules_file"
+		[[ -f "$rules_file" ]] || printf '# Machine-local AI rules (outside Git)\n' >"$rules_file"
 		"${EDITOR:-micro}" "$rules_file"
 		;;
 	*)
-		printf 'Uso: dotf ai {plan|sync|check|rules}\n' >&2
+		printf 'Usage: dotf ai {plan|sync|check|rules}\n' >&2
 		return 2
 		;;
 	esac
@@ -457,15 +457,15 @@ cmd_ai() {
 	if [[ -z "$sub" ]] && has_tui; then
 		while true; do
 			printf '\033[2J\033[H'
-			tui_section "IA y agentes" "Clientes activos: $clients"
+			tui_section "AI & agents" "Active clients: $clients"
 			sub="$(python3 "$TUI_CLI" choose \
-				--header "Acciones de IA" \
+				--header "AI actions" \
 				--back \
-				--item "p|plan|Plan de cambios|previsualizar archivos a sincronizar|󰦓|" \
-				--item "s|sync|Sincronizar IA|aplicar ai/ a los clientes activos|󰚰|" \
-				--item "c|check|Comprobar estado|verificar despliegue, skills y tests|󰄬|" \
-				--item "r|rules|Reglas locales|editar ai-rules.local.md fuera de Git|󰏫|" \
-				--item "v|back|Volver|regresar al menú principal|󰁍|muted")" || return 0
+				--item "p|plan|Plan changes|preview files to sync|󰦓|" \
+				--item "s|sync|Sync AI|apply ai/ to active clients|󰚰|" \
+				--item "c|check|Check status|verify deployment, skills, and tests|󰄬|" \
+				--item "r|rules|Local rules|edit ai-rules.local.md outside Git|󰏫|" \
+				--item "b|back|Back|return to main menu|󰁍|muted")" || return 0
 			case "$sub" in
 			back) return 0 ;;
 			plan)
@@ -474,12 +474,12 @@ cmd_ai() {
 				page_or_print "$plan_out"
 				;;
 			sync)
-				tui_section "Sincronizar IA"
+				tui_section "Sync AI"
 				run_ai_action sync "$clients" || true
 				tui_pause
 				;;
 			check)
-				tui_section "Comprobar IA"
+				tui_section "Check AI"
 				run_ai_action check "$clients" || true
 				tui_pause
 				;;
@@ -490,7 +490,7 @@ cmd_ai() {
 		done
 	fi
 	if [[ -z "$sub" ]] && has_gum; then
-		sub="$(gum choose --header "Capa de IA:" "plan" "sync" "check" "rules")" || return 0
+		sub="$(gum choose --header "AI layer:" "plan" "sync" "check" "rules")" || return 0
 	fi
 	run_ai_action "$sub" "$clients"
 }
@@ -501,12 +501,12 @@ pick_system_module() {
 		python3 "$TUI_CLI" choose \
 			--header "$title" \
 			--back \
-			--item "s|sddm|sddm|tema y configuración de pantalla de acceso|󰍹|" \
-			--item "u|udev|udev|reglas de dispositivos|󰌌|" \
-			--item "n|snapper|snapper|snapshots Btrfs y snap-pac|󰋊|" \
-			--item "d|systemd|systemd|unidades del sistema y montaje backup|󰒋|" \
-			--item "y|sysctl|sysctl|parámetros del kernel|󰒓|" \
-			--item "v|back|Volver|cancelar selección|󰁍|muted"
+			--item "s|sddm|sddm|display manager theme and config|󰍹|" \
+			--item "u|udev|udev|device rules|󰌌|" \
+			--item "n|snapper|snapper|Btrfs snapshots and snap-pac|󰋊|" \
+			--item "d|systemd|systemd|system units and backup mount|󰒋|" \
+			--item "y|sysctl|sysctl|kernel parameters|󰒓|" \
+			--item "b|back|Back|cancel selection|󰁍|muted"
 	elif has_gum; then
 		gum choose --header "$title" sddm udev snapper systemd sysctl
 	else
@@ -516,9 +516,9 @@ pick_system_module() {
 
 cmd_system() {
 	if ! has_tui; then
-		printf 'Extras del sistema disponibles via just:\n'
+		printf 'System extras available via just:\n'
 		printf '  just check-system <sddm|udev|snapper|systemd|sysctl>\n'
-		printf '  just apply-system <modulo>\n'
+		printf '  just apply-system <module>\n'
 		printf '  just check-user-timers | just apply-user-timers\n'
 		printf '  just check-maintenance | just apply-maintenance\n'
 		printf '  just dictation-setup\n'
@@ -527,52 +527,52 @@ cmd_system() {
 	local choice mod
 	while true; do
 		printf '\033[2J\033[H'
-		tui_section "Extras del sistema" "Cambios fuera de \$HOME con confirmación explícita"
+		tui_section "System extras" "Changes outside \$HOME with explicit confirmation"
 		choice="$(python3 "$TUI_CLI" choose \
-			--header "Operaciones de sistema" \
+			--header "System operations" \
 			--back \
-			--item "c|check-system|Comprobar /etc|inspeccionar sddm, udev, snapper, systemd o sysctl|󰄬|" \
-			--item "a|apply-system|Aplicar /etc|copiar módulo con respaldo previo|󰒋|warn" \
-			--item "r|restic|Timers Restic|revisar o activar timers de backup|󰁯|" \
-			--item "m|maintenance|Mantenimiento Btrfs/SMART|revisar scrub y salud de discos|󰋊|" \
-			--item "w|whisper|Dictado Whisper|descargar modelo local de dictado|󰍬|" \
-			--item "v|back|Volver|regresar al menú principal|󰁍|muted")" || return 0
+			--item "c|check-system|Check /etc|inspect sddm, udev, snapper, systemd, or sysctl|󰄬|" \
+			--item "a|apply-system|Apply /etc|copy module with prior backup|󰒋|warn" \
+			--item "r|restic|Restic timers|review or enable backup timers|󰁯|" \
+			--item "m|maintenance|Btrfs/SMART maintenance|review scrub and disk health|󰋊|" \
+			--item "w|whisper|Whisper dictation|download local dictation model|󰍬|" \
+			--item "b|back|Back|return to main menu|󰁍|muted")" || return 0
 		case "$choice" in
 		back) return 0 ;;
 		check-system)
-			mod="$(pick_system_module "Módulo /etc a comprobar")" || continue
+			mod="$(pick_system_module "Select /etc module to check")" || continue
 			[[ "$mod" != back ]] || continue
-			tui_section "Comprobar /etc/$mod"
+			tui_section "Check /etc/$mod"
 			just --justfile "$JUSTFILE" check-system "$mod" || true
 			tui_pause
 			;;
 		apply-system)
-			mod="$(pick_system_module "Módulo /etc a aplicar")" || continue
+			mod="$(pick_system_module "Select /etc module to apply")" || continue
 			[[ "$mod" != back ]] || continue
-			tui_section "Aplicar /etc/$mod"
+			tui_section "Apply /etc/$mod"
 			just --justfile "$JUSTFILE" apply-system "$mod" || true
 			tui_pause
 			;;
 		restic)
-			tui_section "Timers Restic"
+			tui_section "Restic timers"
 			just --justfile "$JUSTFILE" check-user-timers || true
 			printf '\n'
-			if tui_confirm "¿Activar timers Restic ahora?"; then
+			if tui_confirm "Enable Restic timers now?"; then
 				just --justfile "$JUSTFILE" apply-user-timers || true
 			fi
 			tui_pause
 			;;
 		maintenance)
-			tui_section "Mantenimiento Btrfs/SMART"
+			tui_section "Btrfs/SMART maintenance"
 			just --justfile "$JUSTFILE" check-maintenance || true
 			printf '\n'
-			if tui_confirm "¿Activar mantenimiento Btrfs/SMART ahora?"; then
+			if tui_confirm "Enable Btrfs/SMART maintenance now?"; then
 				just --justfile "$JUSTFILE" apply-maintenance || true
 			fi
 			tui_pause
 			;;
 		whisper)
-			tui_section "Dictado local Whisper"
+			tui_section "Local Whisper dictation"
 			just --justfile "$JUSTFILE" dictation-setup || true
 			tui_pause
 			;;
@@ -600,11 +600,11 @@ show_pending_diff_tui() {
 	fi
 	if [[ -n "$ai_plan" ]]; then
 		[[ -z "$combined" ]] || combined+=$'\n\n'
-		combined+="$(tui_section "Plan de IA")"$'\n'"$ai_plan"
+		combined+="$(tui_section "AI plan")"$'\n'"$ai_plan"
 	fi
 	if [[ -z "$combined" ]]; then
-		tui_section "Diff y pendientes"
-		printf '✓ Sin cambios pendientes.\n'
+		tui_section "Diff & pending"
+		printf '✓ No pending changes.\n'
 		tui_pause
 		return 0
 	fi
@@ -623,27 +623,27 @@ cmd_tui() {
 		python3 "$TUI_CLI" dashboard --repo "$DOTFILES_DIR" --ai-clients "$clients" || true
 		printf '\n'
 		choice="$(python3 "$TUI_CLI" choose \
-			--header "Acciones principales" \
-			--item "a|up|Actualizar todo|pull + apply + IA + salud|󰚰|" \
-			--item "c|configure|Configurar equipo|bundles, teclado, monitores, Noctalia|󰒓|" \
-			--item "d|diff|Diff y pendientes|cambios de Chezmoi + plan IA|󰦓|" \
-			--item "s|doctor|Salud rápida|auditoría del sistema vivo (doctor)|󰓅|" \
-			--item "p|packages|Paquetes del plan|tabla de nativos, AUR y Flatpak|󰏖|" \
-			--item "n|plugins|Plugins Noctalia|revisar o activar plugins|󰐱|" \
-			--item "i|ai|IA y agentes|plan, sync, check y reglas locales|󰚩|" \
-			--item "x|system|Extras del sistema|/etc, Restic, Btrfs, Whisper|󰒋|" \
-			--item "e|edit|Editor del repo|abrir checkout en ${EDITOR:-micro}|󰏫|" \
-			--item "q|quit|Salir|cerrar dotf|󰗼|muted")" || break
+			--header "Main actions" \
+			--item "u|up|Update all|pull + apply + AI + health|󰚰|" \
+			--item "c|configure|Configure host|bundles, keyboard, displays, Noctalia|󰒓|" \
+			--item "d|diff|Diff & pending|Chezmoi changes + AI plan|󰦓|" \
+			--item "h|doctor|Health check|live system audit (doctor)|󰓅|" \
+			--item "p|packages|Packages|native, AUR, and Flatpak table|󰏖|" \
+			--item "n|plugins|Noctalia plugins|review or toggle plugins|󰐱|" \
+			--item "a|ai|AI & agents|plan, sync, check, and local rules|󰚩|" \
+			--item "s|system|System extras|/etc, Restic, Btrfs, Whisper|󰒋|" \
+			--item "e|edit|Edit repo|open checkout in ${EDITOR:-micro}|󰏫|" \
+			--item "q|quit|Quit|exit dotf|󰗼|muted")" || break
 		case "$choice" in
 		up)
-			tui_section "Actualizar todo"
+			tui_section "Update all"
 			cmd_up || true
 			tui_pause
 			;;
 		configure)
 			if cmd_host configure; then
 				printf '\n'
-				if tui_confirm "¿Aplicar la nueva configuración ahora?"; then
+				if tui_confirm "Apply the new configuration now?"; then
 					chezmoi apply || true
 				fi
 			fi
@@ -662,7 +662,7 @@ cmd_tui() {
 				if offer_doctor_repairs "$doctor_out"; then
 					doctor_out="$("$DOTFILES_DIR/scripts/doctor.sh" --live-only 2>&1 || true)"
 					printf '\n'
-					tui_section "Salud tras aplicar cambios"
+					tui_section "Health after applying changes"
 					printf '%s\n' "$doctor_out" | python3 "$TUI_CLI" format-doctor
 				fi
 				tui_pause
@@ -671,7 +671,7 @@ cmd_tui() {
 			fi
 			;;
 		plugins)
-			tui_section "Plugins Noctalia"
+			tui_section "Noctalia plugins"
 			python3 "$PLUGINS_CLI" status --repo "$DOTFILES_DIR" || true
 			printf '\n'
 			python3 "$PLUGINS_CLI" review --repo "$DOTFILES_DIR" --all || true
@@ -761,7 +761,7 @@ list | l)
 	usage
 	;;
 *)
-	printf 'Comando desconocido: %s\n\n' "$1" >&2
+	printf 'Unknown command: %s\n\n' "$1" >&2
 	usage >&2
 	exit 2
 	;;

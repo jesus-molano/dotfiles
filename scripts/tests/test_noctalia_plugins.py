@@ -240,7 +240,7 @@ class NoctaliaPluginsTest(unittest.TestCase):
                 accepted_state=accepted,
             )
             self.assertEqual(accepted_audit[0]["severity"], "ok")
-            self.assertIn("aceptado localmente", accepted_audit[0]["message"])
+            self.assertIn("accepted locally", accepted_audit[0]["message"])
 
             next_update = NP.audit_plugins(
                 spec,
@@ -383,7 +383,7 @@ class NoctaliaPluginsTest(unittest.TestCase):
                 check=False,
             )
             self.assertNotEqual(res.returncode, 0)
-            self.assertIn("anterior al mínimo", res.stderr)
+            self.assertIn("below minimum", res.stderr)
             self.assertFalse((state_home / "dotfiles" / "noctalia-plugins.json").exists())
 
             # Unwritable state path returns clean exit 1 without traceback.
@@ -403,7 +403,7 @@ class NoctaliaPluginsTest(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(res_unwritable.returncode, 1)
-            self.assertIn("No se pudo guardar la aceptación local", res_unwritable.stderr)
+            self.assertIn("Could not save local acceptance", res_unwritable.stderr)
             self.assertNotIn("Traceback", res_unwritable.stderr)
 
             # Unicode digits in version fail cleanly without traceback in accept.
@@ -421,7 +421,7 @@ class NoctaliaPluginsTest(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(res_unicode.returncode, 1)
-            self.assertIn("versión no válida", res_unicode.stderr)
+            self.assertIn("invalid version", res_unicode.stderr)
             self.assertNotIn("Traceback", res_unicode.stderr)
 
             # Tainted OSC version is stripped from status/audit and rejected by accept.
@@ -455,7 +455,7 @@ class NoctaliaPluginsTest(unittest.TestCase):
                 text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=tainted_env, check=False,
             )
             self.assertEqual(res_tainted_accept.returncode, 1)
-            self.assertIn("caracteres de control no válidos", res_tainted_accept.stderr)
+            self.assertIn("invalid control characters", res_tainted_accept.stderr)
 
     def test_hybrid_audit_local_policy(self) -> None:
         spec = {
@@ -684,13 +684,13 @@ class NoctaliaPluginsTest(unittest.TestCase):
             rc, plain = _run_pty(
                 [sys.executable, str(TOOL), "review", "--all", "--repo", str(ROOT)],
                 [
-                    ("Omitir por ahora", b"o"),
-                    ("Plugins de Noctalia gestionados", b"v"),
+                    ("Skip for now", b"s"),
+                    ("Managed Noctalia plugins", b"b"),
                 ],
                 env=env,
             )
             self.assertEqual(rc, 0, plain)
-            self.assertIn("Plugins de Noctalia gestionados", plain)
+            self.assertIn("Managed Noctalia plugins", plain)
 
     def test_doctor_reports_audit_failure_reason(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -726,7 +726,7 @@ class NoctaliaPluginsTest(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(res.returncode, 0, res.stderr)
-            self.assertIn("No se pudo consultar plugins Noctalia activos (Traceback detail: boom)", res.stdout)
+            self.assertIn("Could not query active Noctalia plugins (Traceback detail: boom)", res.stdout)
 
     def test_pty_dotf_doctor_guided_repair_accepts_plugin_without_touching_repo(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -790,7 +790,7 @@ class NoctaliaPluginsTest(unittest.TestCase):
                 "    info) printf '· %s\\n' \"$msg\" ;;\n"
                 "  esac\n"
                 "done <<<\"$out\"\n"
-                "printf '! Timers Restic no activados pese a existir credencial (dotf system o just apply-user-timers)\\n'\n",
+                "printf '! Restic timers not enabled despite existing credential (dotf system or just apply-user-timers)\\n'\n",
                 encoding="utf-8",
             )
             (scripts_dir / "doctor.sh").chmod(0o755)
@@ -810,9 +810,9 @@ class NoctaliaPluginsTest(unittest.TestCase):
             rc, plain = _run_pty(
                 [str(ROOT / "home" / "dot_local" / "bin" / "executable_dotf"), "doctor"],
                 [
-                    ("¿Abrir asistente guiado para resolver estas incidencias?", b"s"),
-                    ("Aceptar versión 1.8.0", b"a"),
-                    ("¿Activar timers Restic ahora?", b"n"),
+                    ("Open guided wizard to fix these issues?", b"y"),
+                    ("Accept version 1.8.0", b"a"),
+                    ("Enable Restic timers now?", b"n"),
                 ],
                 env=env,
             )
@@ -823,7 +823,7 @@ class NoctaliaPluginsTest(unittest.TestCase):
             self.assertEqual(data["accepted"]["jamesfeeder/special-workspaces"]["version"], "1.8.0")
             self.assertEqual(stat.S_IMODE(accepted_file.stat().st_mode), 0o600)
             self.assertEqual(len(doctor_log.read_text(encoding="utf-8").splitlines()), 2)
-            self.assertIn("aceptado localmente", plain)
+            self.assertIn("accepted locally", plain)
 
             # Non-interactive invocation never prompts and exits cleanly.
             status_res = subprocess.run(

@@ -42,12 +42,12 @@ PCI_GPU_VENDORS = {
 DETECTION_COMMAND_ENV: dict[str, str] | None = None
 
 BUNDLE_DETAILS: dict[str, tuple[str, str, str]] = {
-    "gaming-core": ("g", "Steam, Gamescope, MangoHud y ajustes gaming", "󰊗"),
-    "gaming-launchers": ("l", "Heroic, Lutris, Faugus y ProtonPlus", "󰯉"),
-    "gaming-tools": ("t", "benchmarker y backups de partidas (Ludusavi)", "󰓅"),
-    "backup": ("b", "backups cifrados con Restic y rclone", "󰁯"),
-    "local-ai": ("a", "dictado local offline con Whisper (Vulkan)", "󰍬"),
-    "productivity-extra": ("p", "CodexBar, qmd y práctica de mecanografía", "󰏖"),
+    "gaming-core": ("g", "Steam, Gamescope, MangoHud, and gaming tweaks", "󰊗"),
+    "gaming-launchers": ("l", "Heroic, Lutris, Faugus, and ProtonPlus", "󰯉"),
+    "gaming-tools": ("t", "benchmarking and save backups (Ludusavi)", "󰓅"),
+    "backup": ("b", "encrypted backups with Restic and rclone", "󰁯"),
+    "local-ai": ("a", "offline local dictation with Whisper (Vulkan)", "󰍬"),
+    "productivity-extra": ("p", "CodexBar, qmd, and typing practice", "󰏖"),
 }
 
 
@@ -268,14 +268,14 @@ def load_toml(path: Path) -> dict[str, Any]:
     except FileNotFoundError:
         return {}
     if not isinstance(data, dict):
-        raise ValueError(f"Configuración inválida: {path}")
+        raise ValueError(f"Invalid configuration: {path}")
     return data
 
 
 def load_contract(repo: Path) -> dict[str, Any]:
     contract = load_toml(repo / "dotfiles.toml")
     if contract.get("schema") != SCHEMA:
-        raise ValueError("dotfiles.toml tiene un esquema no compatible")
+        raise ValueError("dotfiles.toml has an incompatible schema")
     return contract
 
 
@@ -283,7 +283,7 @@ def string_list(value: Any, label: str) -> list[str]:
     if value is None:
         return []
     if not isinstance(value, list) or not all(isinstance(item, str) and SAFE_NAME.fullmatch(item) for item in value):
-        raise ValueError(f"{label} debe ser una lista de identificadores seguros")
+        raise ValueError(f"{label} must be a list of safe identifiers")
     return list(dict.fromkeys(value))
 
 
@@ -291,11 +291,11 @@ def managed_path_list(value: Any, label: str) -> list[str]:
     if value is None:
         return []
     if not isinstance(value, list):
-        raise ValueError(f"{label} debe ser una lista de rutas relativas")
+        raise ValueError(f"{label} must be a list of relative paths")
     paths: list[str] = []
     for item in value:
         if not isinstance(item, str) or not item or item.startswith("/") or ".." in Path(item).parts or "\x00" in item:
-            raise ValueError(f"{label} contiene una ruta no válida: {item!r}")
+            raise ValueError(f"{label} contains an invalid path: {item!r}")
         paths.append(item)
     return list(dict.fromkeys(paths))
 
@@ -319,25 +319,25 @@ def excluded_managed_paths(
 def compatibility_requirements(contract: dict[str, Any]) -> dict[str, dict[str, str]]:
     compatibility = contract.get("compatibility", {})
     if not isinstance(compatibility, dict):
-        raise ValueError("compatibility debe ser una tabla")
+        raise ValueError("compatibility must be a table")
     reject_unknown(compatibility, {"packages", "noctalia_plugins"}, "compatibility")
     packages = compatibility.get("packages", {})
     if not isinstance(packages, dict):
-        raise ValueError("compatibility.packages debe ser una tabla")
+        raise ValueError("compatibility.packages must be a table")
     normalized: dict[str, dict[str, str]] = {}
     for package, requirement in packages.items():
         if not isinstance(package, str) or not SAFE_NAME.fullmatch(package):
-            raise ValueError("compatibility.packages contiene un paquete no seguro")
+            raise ValueError("compatibility.packages contains an unsafe package name")
         if not isinstance(requirement, dict):
-            raise ValueError(f"compatibility.packages.{package} debe ser una tabla")
+            raise ValueError(f"compatibility.packages.{package} must be a table")
         reject_unknown(requirement, {"minimum", "stable_minimum", "source"}, f"compatibility.packages.{package}")
         minimum, stable_minimum, source = requirement.get("minimum"), requirement.get("stable_minimum"), requirement.get("source")
         if not isinstance(minimum, str) or not SAFE_VERSION.fullmatch(minimum):
-            raise ValueError(f"Mínimo inválido para {package}")
+            raise ValueError(f"Invalid minimum for {package}")
         if stable_minimum is not None and (not isinstance(stable_minimum, str) or not SAFE_VERSION.fullmatch(stable_minimum)):
-            raise ValueError(f"Mínimo estable inválido para {package}")
+            raise ValueError(f"Invalid stable_minimum for {package}")
         if source not in ("native", "aur"):
-            raise ValueError(f"Origen inválido para {package}")
+            raise ValueError(f"Invalid source for {package}")
         normalized[package] = {"minimum": minimum, "source": source}
         if stable_minimum is not None:
             normalized[package]["stable_minimum"] = stable_minimum
@@ -347,11 +347,11 @@ def compatibility_requirements(contract: dict[str, Any]) -> dict[str, dict[str, 
 def noctalia_plugin_requirements(contract: dict[str, Any]) -> dict[str, dict[str, Any]]:
     compatibility = contract.get("compatibility", {})
     if not isinstance(compatibility, dict):
-        raise ValueError("compatibility debe ser una tabla")
+        raise ValueError("compatibility must be a table")
     reject_unknown(compatibility, {"packages", "noctalia_plugins"}, "compatibility")
     plugins = compatibility.get("noctalia_plugins", {})
     if not isinstance(plugins, dict):
-        raise ValueError("compatibility.noctalia_plugins debe ser una tabla")
+        raise ValueError("compatibility.noctalia_plugins must be a table")
     allowed_keys = {
         "label",
         "source",
@@ -366,72 +366,72 @@ def noctalia_plugin_requirements(contract: dict[str, Any]) -> dict[str, dict[str
     normalized: dict[str, dict[str, Any]] = {}
     for plugin_id, requirement in plugins.items():
         if not isinstance(plugin_id, str) or not SAFE_PLUGIN_ID.fullmatch(plugin_id):
-            raise ValueError("compatibility.noctalia_plugins contiene un ID no seguro")
+            raise ValueError("compatibility.noctalia_plugins contains an unsafe ID")
         if not isinstance(requirement, dict):
-            raise ValueError(f"compatibility.noctalia_plugins.{plugin_id} debe ser una tabla")
+            raise ValueError(f"compatibility.noctalia_plugins.{plugin_id} must be a table")
         reject_unknown(requirement, allowed_keys, f"compatibility.noctalia_plugins.{plugin_id}")
 
         label = requirement.get("label")
         source = requirement.get("source")
         policy = requirement.get("policy")
         if not isinstance(label, str) or not label.strip() or "\x00" in label:
-            raise ValueError(f"Etiqueta inválida para plugin {plugin_id}")
+            raise ValueError(f"Invalid label for plugin {plugin_id}")
         if source not in ("official", "community", "local"):
-            raise ValueError(f"Origen inválido para plugin {plugin_id}")
+            raise ValueError(f"Invalid source for plugin {plugin_id}")
         if policy not in ("minimum", "review", "local"):
-            raise ValueError(f"Política inválida para plugin {plugin_id}")
+            raise ValueError(f"Invalid policy for plugin {plugin_id}")
 
         entry: dict[str, Any] = {"label": label.strip(), "source": source, "policy": policy}
 
         if policy == "minimum":
             if source not in ("official", "community"):
-                raise ValueError(f"Plugin {plugin_id} con política minimum debe ser official o community")
+                raise ValueError(f"Plugin {plugin_id} with policy minimum must be official or community")
             for forbidden in ("version", "reviewed", "local_dir"):
                 if forbidden in requirement:
-                    raise ValueError(f"Plugin {plugin_id} (minimum) no admite la clave {forbidden}")
+                    raise ValueError(f"Plugin {plugin_id} (minimum) does not allow key {forbidden}")
             minimum = requirement.get("minimum")
             if not isinstance(minimum, str) or not SAFE_VERSION.fullmatch(minimum):
-                raise ValueError(f"Mínimo inválido para plugin {plugin_id}")
+                raise ValueError(f"Invalid minimum for plugin {plugin_id}")
             entry["minimum"] = minimum
         elif policy == "review":
             if source not in ("official", "community"):
-                raise ValueError(f"Plugin {plugin_id} con política review debe ser official o community")
+                raise ValueError(f"Plugin {plugin_id} with policy review must be official or community")
             for forbidden in ("version", "local_dir"):
                 if forbidden in requirement:
-                    raise ValueError(f"Plugin {plugin_id} (review) no admite la clave {forbidden}")
+                    raise ValueError(f"Plugin {plugin_id} (review) does not allow key {forbidden}")
             minimum = requirement.get("minimum")
             reviewed = requirement.get("reviewed")
             if not isinstance(minimum, str) or not SAFE_VERSION.fullmatch(minimum):
-                raise ValueError(f"Mínimo inválido para plugin {plugin_id}")
+                raise ValueError(f"Invalid minimum for plugin {plugin_id}")
             if not isinstance(reviewed, str) or not SAFE_VERSION.fullmatch(reviewed):
-                raise ValueError(f"Versión revisada inválida para plugin {plugin_id}")
+                raise ValueError(f"Invalid reviewed version for plugin {plugin_id}")
             entry["minimum"] = minimum
             entry["reviewed"] = reviewed
         else:
             if source != "local":
-                raise ValueError(f"Plugin {plugin_id} con política local debe tener source = 'local'")
+                raise ValueError(f"Plugin {plugin_id} with policy local must have source = 'local'")
             for forbidden in ("minimum", "reviewed"):
                 if forbidden in requirement:
-                    raise ValueError(f"Plugin {plugin_id} (local) no admite la clave {forbidden}")
+                    raise ValueError(f"Plugin {plugin_id} (local) does not allow key {forbidden}")
             version = requirement.get("version")
             local_dir = requirement.get("local_dir")
             if not isinstance(version, str) or not SAFE_VERSION.fullmatch(version):
-                raise ValueError(f"Versión inválida para plugin {plugin_id}")
+                raise ValueError(f"Invalid version for plugin {plugin_id}")
             if not isinstance(local_dir, str) or not SAFE_PATH_SEGMENT.fullmatch(local_dir):
-                raise ValueError(f"local_dir inválido para plugin {plugin_id}")
+                raise ValueError(f"Invalid local_dir for plugin {plugin_id}")
             entry["version"] = version
             entry["local_dir"] = local_dir
 
         if "repo_subdir" in requirement:
             repo_subdir = requirement["repo_subdir"]
             if not isinstance(repo_subdir, str) or not SAFE_PATH_SEGMENT.fullmatch(repo_subdir):
-                raise ValueError(f"repo_subdir inválido para plugin {plugin_id}")
+                raise ValueError(f"Invalid repo_subdir for plugin {plugin_id}")
             entry["repo_subdir"] = repo_subdir
 
         if "optional_deploy" in requirement:
             optional_deploy = requirement["optional_deploy"]
             if not isinstance(optional_deploy, bool):
-                raise ValueError(f"optional_deploy debe ser booleano para plugin {plugin_id}")
+                raise ValueError(f"optional_deploy must be boolean for plugin {plugin_id}")
             entry["optional_deploy"] = optional_deploy
 
         normalized[plugin_id] = entry
@@ -441,7 +441,7 @@ def noctalia_plugin_requirements(contract: dict[str, Any]) -> dict[str, dict[str
 def reject_unknown(mapping: dict[str, Any], allowed: set[str], label: str) -> None:
     unknown = sorted(set(mapping) - allowed)
     if unknown:
-        raise ValueError(f"Claves desconocidas en {label}: {', '.join(unknown)}")
+        raise ValueError(f"Unknown keys in {label}: {', '.join(unknown)}")
 
 
 def toml_value(value: Any, label: str) -> str:
@@ -451,18 +451,18 @@ def toml_value(value: Any, label: str) -> str:
         return str(value)
     if isinstance(value, float):
         if not value == value or value in (float("inf"), float("-inf")):
-            raise ValueError(f"{label} no es un número finito")
+            raise ValueError(f"{label} is not a finite number")
         # repr() conserva el valor binario con la representación decimal mínima
         # que hace round-trip. `g` usa seis cifras por defecto y desplazaba
         # coordenadas o escalas precisas al reescribir host.toml.
         return repr(value)
     if isinstance(value, str):
         if "\x00" in value:
-            raise ValueError(f"{label} contiene NUL")
+            raise ValueError(f"{label} contains NUL")
         return json.dumps(value, ensure_ascii=False)
     if isinstance(value, list) and all(isinstance(item, str) and "\x00" not in item for item in value):
         return json.dumps(value, ensure_ascii=False)
-    raise ValueError(f"Tipo TOML no admitido en {label}")
+    raise ValueError(f"Unsupported TOML type in {label}")
 
 
 def serialize_host(host: dict[str, Any]) -> str:
@@ -471,16 +471,16 @@ def serialize_host(host: dict[str, Any]) -> str:
 
     ai = host.get("ai", {})
     if not isinstance(ai, dict):
-        raise ValueError("ai debe ser una tabla")
+        raise ValueError("ai must be a table")
     reject_unknown(ai, {"provider", "clients"}, "ai")
     if ai.get("provider", "claude") not in {"antigravity", "claude", "codex", "t3code"}:
-        raise ValueError("ai.provider debe ser antigravity, claude, codex o t3code")
+        raise ValueError("ai.provider must be antigravity, claude, codex or t3code")
     if "clients" in ai:
         clients = ai["clients"]
         if (not isinstance(clients, list) or not clients
                 or any(not isinstance(item, str) or item not in {"claude", "antigravity", "codex"} for item in clients)
                 or len(set(clients)) != len(clients)):
-            raise ValueError("ai.clients debe ser una lista no vacía sin duplicados de claude, antigravity, codex")
+            raise ValueError("ai.clients must be a non-empty list without duplicates of claude, antigravity, codex")
     if ai:
         lines.extend(["", "[ai]"])
         if "provider" in ai:
@@ -490,15 +490,15 @@ def serialize_host(host: dict[str, Any]) -> str:
 
     hardware = host.get("hardware", {})
     if not isinstance(hardware, dict):
-        raise ValueError("hardware debe ser una tabla")
+        raise ValueError("hardware must be a table")
     reject_unknown(hardware, {"displays"}, "hardware")
     lines.extend(["", "[hardware]"])
     displays = hardware.get("displays", [])
     if not isinstance(displays, list):
-        raise ValueError("hardware.displays debe ser una lista")
+        raise ValueError("hardware.displays must be a list")
     for index, display in enumerate(displays):
         if not isinstance(display, dict):
-            raise ValueError("Pantalla inválida")
+            raise ValueError("Invalid display")
         keys = {"name", "role", "mode", "position", "scale", "vrr"}
         reject_unknown(display, keys, f"hardware.displays[{index}]")
         lines.extend(["", "[[hardware.displays]]"])
@@ -508,7 +508,7 @@ def serialize_host(host: dict[str, Any]) -> str:
 
     input_config = host.get("input", {})
     if not isinstance(input_config, dict):
-        raise ValueError("input debe ser una tabla")
+        raise ValueError("input must be a table")
     reject_unknown(input_config, {"keyboard_layouts", "toggle_layouts", "local_dictation", "touchpad", "gestures", "devices"}, "input")
     lines.extend(["", "[input]"])
     for key in ("keyboard_layouts", "toggle_layouts", "local_dictation"):
@@ -522,7 +522,7 @@ def serialize_host(host: dict[str, Any]) -> str:
         if values is None:
             continue
         if not isinstance(values, dict):
-            raise ValueError(f"input.{section} debe ser una tabla")
+            raise ValueError(f"input.{section} must be a table")
         reject_unknown(values, set(ordered_keys), f"input.{section}")
         lines.extend(["", f"[input.{section}]"])
         for key in ordered_keys:
@@ -530,10 +530,10 @@ def serialize_host(host: dict[str, Any]) -> str:
                 lines.append(f"{key} = {toml_value(values[key], f'input.{section}.{key}')}")
     devices = input_config.get("devices", [])
     if not isinstance(devices, list):
-        raise ValueError("input.devices debe ser una lista")
+        raise ValueError("input.devices must be a list")
     for index, device in enumerate(devices):
         if not isinstance(device, dict):
-            raise ValueError("Dispositivo de entrada inválido")
+            raise ValueError("Invalid input device")
         reject_unknown(device, {"name", "accel_profile"}, f"input.devices[{index}]")
         lines.extend(["", "[[input.devices]]"])
         for key in ("name", "accel_profile"):
@@ -543,7 +543,7 @@ def serialize_host(host: dict[str, Any]) -> str:
     workspaces = host.get("workspaces")
     if workspaces is not None:
         if not isinstance(workspaces, dict):
-            raise ValueError("workspaces debe ser una tabla")
+            raise ValueError("workspaces must be a table")
         reject_unknown(workspaces, {"left", "right", "split_after", "music", "chat", "scrolling", "icons"}, "workspaces")
         lines.extend(["", "[workspaces]"])
         for key in ("left", "right", "split_after", "music", "chat", "scrolling"):
@@ -552,11 +552,11 @@ def serialize_host(host: dict[str, Any]) -> str:
         icons = workspaces.get("icons")
         if icons is not None:
             if not isinstance(icons, dict):
-                raise ValueError("workspaces.icons debe ser una tabla")
+                raise ValueError("workspaces.icons must be a table")
             lines.extend(["", "[workspaces.icons]"])
             for key, value in sorted(icons.items(), key=lambda item: int(item[0]) if str(item[0]).isdigit() else 1000):
                 if not isinstance(key, str) or not key.isdigit():
-                    raise ValueError("Clave de icono de workspace inválida")
+                    raise ValueError("Invalid workspace icon key")
                 lines.append(f"{toml_value(key, 'workspaces.icons')} = {toml_value(value, 'workspaces.icons')}")
 
     for section, ordered_keys in (
@@ -567,7 +567,7 @@ def serialize_host(host: dict[str, Any]) -> str:
         if values is None:
             continue
         if not isinstance(values, dict):
-            raise ValueError(f"{section} debe ser una tabla")
+            raise ValueError(f"{section} must be a table")
         reject_unknown(values, set(ordered_keys), section)
         lines.extend(["", f"[{section}]"])
         for key in ordered_keys:
@@ -605,7 +605,7 @@ def without_retired_rgb(host: dict[str, Any]) -> dict[str, Any]:
 def normalize_noctalia_preferences(noctalia: Any) -> dict[str, dict[str, Any]]:
     """Validate local Noctalia preferences and fill portable safe defaults."""
     if not isinstance(noctalia, dict):
-        raise ValueError("noctalia debe ser una tabla")
+        raise ValueError("noctalia must be a table")
     reject_unknown(noctalia, {"location", "screen_recorder"}, "noctalia")
     defaults: dict[str, dict[str, Any]] = {
         "location": {
@@ -625,31 +625,31 @@ def normalize_noctalia_preferences(noctalia: Any) -> dict[str, dict[str, Any]]:
     ):
         values = noctalia.get(section, {})
         if not isinstance(values, dict):
-            raise ValueError(f"noctalia.{section} debe ser una tabla")
+            raise ValueError(f"noctalia.{section} must be a table")
         reject_unknown(values, allowed, f"noctalia.{section}")
         normalized[section].update(values)
     location = normalized["location"]
     for key in ("auto_locate", "custom_schedule"):
         if not isinstance(location[key], bool):
-            raise ValueError(f"noctalia.location.{key} debe ser booleano")
+            raise ValueError(f"noctalia.location.{key} must be boolean")
     for key, minimum, maximum in (("latitude", -90, 90), ("longitude", -180, 180)):
         value = location[key]
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not value == value or value in (float("inf"), float("-inf")) or not minimum <= value <= maximum:
-            raise ValueError(f"noctalia.location.{key} debe estar entre {minimum} y {maximum}")
+            raise ValueError(f"noctalia.location.{key} must be between {minimum} and {maximum}")
     for key in ("sunrise", "sunset"):
         value = location[key]
         if not isinstance(value, str) or not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", value):
-            raise ValueError(f"noctalia.location.{key} debe tener formato HH:MM")
+            raise ValueError(f"noctalia.location.{key} must use HH:MM format")
     recorder = normalized["screen_recorder"]
     resolution = recorder["resolution"]
     if not isinstance(resolution, str) or not re.fullmatch(r"[1-9][0-9]{2,4}x[1-9][0-9]{2,4}", resolution):
-        raise ValueError("noctalia.screen_recorder.resolution debe tener formato ANCHOxALTO")
+        raise ValueError("noctalia.screen_recorder.resolution must use WIDTHxHEIGHT format")
     width, height = (int(value) for value in resolution.split("x"))
     if not 320 <= width <= 16384 or not 240 <= height <= 16384:
-        raise ValueError("noctalia.screen_recorder.resolution está fuera de rango")
+        raise ValueError("noctalia.screen_recorder.resolution is out of range")
     frame_rate = recorder["frame_rate"]
     if isinstance(frame_rate, bool) or not isinstance(frame_rate, int) or not 1 <= frame_rate <= 240:
-        raise ValueError("noctalia.screen_recorder.frame_rate debe estar entre 1 y 240")
+        raise ValueError("noctalia.screen_recorder.frame_rate must be between 1 and 240")
     return normalized
 
 
@@ -660,21 +660,21 @@ def read_capabilities(path: Path | None = None) -> dict[str, Any]:
     except FileNotFoundError:
         return {}
     if not isinstance(raw, dict) or raw.get("schema") != SCHEMA:
-        raise ValueError("capabilities.json tiene un esquema no compatible")
+        raise ValueError("capabilities.json has an incompatible schema")
     return raw
 
 
 def resolve(repo: Path, host: dict[str, Any], capabilities: dict[str, Any], safe_defaults: bool) -> dict[str, Any]:
     contract = load_contract(repo)
     if host and host.get("schema", SCHEMA) != SCHEMA:
-        raise ValueError("host.toml tiene un esquema no compatible")
+        raise ValueError("host.toml has an incompatible schema")
     host = without_retired_rgb(host)
     if host:
         serialize_host(host)
     bundles = string_list(host.get("bundles") if host else [], "bundles")
     hardware = host.get("hardware", {}) if host else {}
     if not isinstance(hardware, dict):
-        raise ValueError("hardware debe ser una tabla")
+        raise ValueError("hardware must be a table")
     capability_names: list[str] = []
     known_bundles = contract.get("bundles", {})
     known_capabilities = contract.get("capabilities", {})
@@ -687,7 +687,7 @@ def resolve(repo: Path, host: dict[str, Any], capabilities: dict[str, Any], safe
             capability_names.append(name)
     unknown = sorted(set(bundles) - set(known_bundles))
     if unknown:
-        raise ValueError("Identificadores desconocidos: " + ", ".join(unknown))
+        raise ValueError("Unknown identifiers: " + ", ".join(unknown))
 
     modules = list(contract["base"]["modules"])
     selected_scopes = {"base"}
@@ -698,13 +698,13 @@ def resolve(repo: Path, host: dict[str, Any], capabilities: dict[str, Any], safe
         required = string_list(bundle.get("requires"), f"bundles.{name}.requires")
         unavailable = [item for item in required if not capabilities.get(item, False)]
         if unavailable:
-            raise ValueError(f"El bundle {name} requiere: {', '.join(unavailable)}")
+            raise ValueError(f"Bundle {name} requires: {', '.join(unavailable)}")
         modules.extend(bundle.get("modules", []))
         selected_scopes.add("bundle:" + name)
     modules = list(dict.fromkeys(modules))
     for module in modules:
         if not SAFE_NAME.fullmatch(module):
-            raise ValueError(f"Nombre de módulo inválido: {module}")
+            raise ValueError(f"Invalid module name: {module}")
     stale = not bool(capabilities)
     plan = {
         "schema": SCHEMA,
@@ -740,7 +740,7 @@ def resolve(repo: Path, host: dict[str, Any], capabilities: dict[str, Any], safe
 
 def lua_string(value: str) -> str:
     if not isinstance(value, str) or "\x00" in value:
-        raise ValueError("Cadena Lua inválida")
+        raise ValueError("Invalid Lua string")
     return json.dumps(value, ensure_ascii=False)
 
 
@@ -748,28 +748,28 @@ def generated_hypr(plan: dict[str, Any]) -> dict[str, str]:
     hardware = plan.get("hardware", {})
     displays = hardware.get("displays", [])
     if not isinstance(displays, list):
-        raise ValueError("hardware.displays debe ser una lista")
+        raise ValueError("hardware.displays must be a list")
     facts = plan.get("hardware_facts", {})
     if not isinstance(facts, dict):
         facts = {}
     monitor_lines = ["-- Generated by dotfiles_host.py. Do not edit."]
     for display in displays:
         if not isinstance(display, dict):
-            raise ValueError("Pantalla inválida")
+            raise ValueError("Invalid display")
         name = str(display.get("name", ""))
         if not SAFE_NAME.fullmatch(name):
-            raise ValueError("Nombre de pantalla inválido")
+            raise ValueError("Invalid display name")
         mode = str(display.get("mode", "preferred"))
         scale = display.get("scale", 1)
         if mode != "preferred" and not re.fullmatch(r"[0-9]{2,5}x[0-9]{2,5}@[0-9]+(?:\.[0-9]+)?", mode):
-            raise ValueError("Modo de pantalla inválido")
+            raise ValueError("Invalid display mode")
         if isinstance(scale, bool) or not isinstance(scale, (int, float)) or not 0.5 <= scale <= 4:
-            raise ValueError("Escala de pantalla inválida")
+            raise ValueError("Invalid display scale")
         position = str(display.get("position", "auto"))
         if position != "auto" and not re.fullmatch(r"-?[0-9]{1,5}x-?[0-9]{1,5}", position):
-            raise ValueError("Posición de pantalla inválida")
+            raise ValueError("Invalid display position")
         if "vrr" in display and not isinstance(display["vrr"], bool):
-            raise ValueError("VRR de pantalla inválido")
+            raise ValueError("Invalid display VRR")
         vrr = "true" if display.get("vrr") is True else "false"
         monitor_lines.append(
             "hl.monitor({ output = " + lua_string(name) + ", mode = " + lua_string(mode) +
@@ -794,10 +794,10 @@ def generated_hypr(plan: dict[str, Any]) -> dict[str, str]:
         monitor_lines.append("hl.on('hyprland.start', function() hl.exec_cmd('ensure-configured-audio') end)")
     user_input = plan.get("input", {})
     if not isinstance(user_input, dict):
-        raise ValueError("input debe ser una tabla")
+        raise ValueError("input must be a table")
     keyboard = user_input.get("keyboard_layouts", ["us"])
     if not isinstance(keyboard, list) or not keyboard or not all(isinstance(x, str) and re.fullmatch(r"[a-z]{2}(?:,[a-z]{2})*", x) for x in keyboard):
-        raise ValueError("keyboard_layouts inválido")
+        raise ValueError("Invalid keyboard_layouts")
     layout = ",".join(keyboard)
     input_lines = [
         "-- Generated by dotfiles_host.py. Do not edit.",
@@ -805,77 +805,77 @@ def generated_hypr(plan: dict[str, Any]) -> dict[str, str]:
     ]
     touchpad = user_input.get("touchpad", {})
     if not isinstance(touchpad, dict):
-        raise ValueError("input.touchpad debe ser una tabla")
+        raise ValueError("input.touchpad must be a table")
     allowed = {"tap_to_click": "tap_to_click", "natural_scroll": "natural_scroll", "disable_while_typing": "disable_while_typing"}
     rendered = []
     for key, lua_key in allowed.items():
         if key in touchpad:
             if not isinstance(touchpad[key], bool):
-                raise ValueError(f"input.touchpad.{key} debe ser booleano")
+                raise ValueError(f"input.touchpad.{key} must be boolean")
             rendered.append(f"{lua_key} = {str(touchpad[key]).lower()}")
     if rendered:
         input_lines.append("hl.config({ input = { touchpad = { " + ", ".join(rendered) + " } } })")
     gestures = user_input.get("gestures", {})
     if gestures is not None and not isinstance(gestures, dict):
-        raise ValueError("input.gestures debe ser una tabla")
+        raise ValueError("input.gestures must be a table")
     if isinstance(gestures, dict) and "workspace_swipe" in gestures and not isinstance(gestures["workspace_swipe"], bool):
-        raise ValueError("input.gestures.workspace_swipe debe ser booleano")
+        raise ValueError("input.gestures.workspace_swipe must be boolean")
     if isinstance(gestures, dict) and gestures.get("workspace_swipe") is True:
         fingers = gestures.get("fingers", 4)
         if not isinstance(fingers, int) or not 3 <= fingers <= 5:
-            raise ValueError("input.gestures.fingers debe estar entre 3 y 5")
+            raise ValueError("input.gestures.fingers must be between 3 and 5")
         input_lines.append('hl.gesture({ fingers = ' + str(fingers) + ', direction = "horizontal", action = "workspace" })')
     devices = user_input.get("devices", [])
     if not isinstance(devices, list):
-        raise ValueError("input.devices debe ser una lista")
+        raise ValueError("input.devices must be a list")
     for device in devices:
         if not isinstance(device, dict) or not isinstance(device.get("name"), str):
-            raise ValueError("Dispositivo de entrada inválido")
+            raise ValueError("Invalid input device")
         name, accel = device["name"], device.get("accel_profile")
         if not name or len(name) > 160 or any(character in name for character in "\r\n\x00") or not isinstance(accel, str) or accel not in ("flat", "adaptive"):
-            raise ValueError("Dispositivo de entrada inválido")
+            raise ValueError("Invalid input device")
         input_lines.append("hl.device({ name = " + lua_string(name) + ", accel_profile = " + lua_string(accel) + " })")
     workspaces = plan.get("workspaces", {})
     if not isinstance(workspaces, dict):
-        raise ValueError("workspaces debe ser una tabla")
+        raise ValueError("workspaces must be a table")
     split_after = workspaces.get("split_after")
     left, right = workspaces.get("left"), workspaces.get("right")
     workspace_policy_present = any(key in workspaces for key in ("left", "right", "split_after"))
     if all(isinstance(item, str) and SAFE_NAME.fullmatch(item) for item in (left, right)) and isinstance(split_after, int) and not isinstance(split_after, bool) and 1 <= split_after <= 8:
         policy = "{ left = " + lua_string(left) + ", right = " + lua_string(right) + ", split_after = " + str(split_after) + " }"
     elif workspace_policy_present:
-        raise ValueError("workspaces requiere left, right y split_after válidos")
+        raise ValueError("workspaces requires valid left, right, and split_after")
     else:
         policy = "nil"
     user_lines = ["-- Generated by dotfiles_host.py. Do not edit.", "WORKSPACE_MONITOR_POLICY = " + policy,
                   "hl.config({ input = { kb_layout = " + lua_string(layout) + " } })"]
     icons = workspaces.get("icons", {})
     if not isinstance(icons, dict) or not all(isinstance(key, str) and key.isdigit() and 1 <= int(key) <= 99 and isinstance(value, str) and "\x00" not in value for key, value in icons.items()):
-        raise ValueError("workspaces.icons inválido")
+        raise ValueError("Invalid workspaces.icons")
     if icons:
         rendered_icons = ", ".join("[" + key + "] = " + lua_string(value) for key, value in sorted(icons.items(), key=lambda item: int(item[0])))
         user_lines.append("WORKSPACE_ICON_OVERRIDES = { " + rendered_icons + " }")
     for source, lua_name in (("music", "MUSIC_WORKSPACE"), ("chat", "CHAT_WORKSPACE"), ("scrolling", "SCROLLING_WORKSPACE")):
         value = workspaces.get(source)
         if source in workspaces and (not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= 99):
-            raise ValueError(f"workspaces.{source} inválido")
+            raise ValueError(f"Invalid workspaces.{source}")
         if isinstance(value, int):
             user_lines.append(lua_name + " = " + str(value))
     for boolean_key in ("toggle_layouts", "local_dictation"):
         if boolean_key in user_input and not isinstance(user_input[boolean_key], bool):
-            raise ValueError(f"input.{boolean_key} debe ser booleano")
+            raise ValueError(f"input.{boolean_key} must be boolean")
     if user_input.get("toggle_layouts") is True and len(keyboard) > 1:
         user_lines.append('HYPR_BIND("SUPER + Space", hl.dsp.exec_cmd("hyprctl switchxkblayout all next"), { description = "Toggle English and Spanish keyboard" })')
     if "local-ai" in plan.get("bundles", []) and user_input.get("local_dictation") is True:
         user_lines.append('HYPR_BIND("CONTROL + ALT + SUPER + SHIFT + R", hl.dsp.exec_cmd("local-dictation toggle --paste"), { description = "Toggle local dictation" })')
     audio = plan.get("audio", {})
     if not isinstance(audio, dict):
-        raise ValueError("audio debe ser una tabla")
+        raise ValueError("audio must be a table")
     for boolean_key in ("cycle", "ensure_on_start", "auto_route"):
         if boolean_key in audio and not isinstance(audio[boolean_key], bool):
-            raise ValueError(f"audio.{boolean_key} debe ser booleano")
+            raise ValueError(f"audio.{boolean_key} must be boolean")
     if audio.get("auto_route") is True and not audio.get("preferred_sink_prefix"):
-        raise ValueError("audio.auto_route requiere audio.preferred_sink_prefix")
+        raise ValueError("audio.auto_route requires audio.preferred_sink_prefix")
     bind_lines = ["-- Generated by dotfiles_host.py. Do not edit."]
     if isinstance(facts, dict) and facts.get("backlights"):
         bind_lines.extend([
@@ -893,7 +893,7 @@ def generated_hypr(plan: dict[str, Any]) -> dict[str, str]:
 def rendered_audio(plan: dict[str, Any]) -> str | None:
     audio = plan.get("audio", {})
     if not isinstance(audio, dict):
-        raise ValueError("audio debe ser una tabla")
+        raise ValueError("audio must be a table")
     if not audio:
         return None
     allowed = {
@@ -908,7 +908,7 @@ def rendered_audio(plan: dict[str, Any]) -> str | None:
         if value is None:
             continue
         if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]+", value):
-            raise ValueError(f"audio.{source} inválido")
+            raise ValueError(f"Invalid audio.{source}")
         lines.append(destination + "=" + value)
     return "\n".join(lines) + "\n"
 
@@ -918,7 +918,7 @@ def rendered_qmd(plan: dict[str, Any]) -> str | None:
         return None
     template = Path(plan["repo"]) / "templates" / "qmd" / "index.yml.in"
     if not template.is_file():
-        raise ValueError("Falta la plantilla QMD")
+        raise ValueError("Missing QMD template")
     return template.read_text(encoding="utf-8").replace(
         "__DOTFILES_REPO__/docs", json.dumps(str(Path(plan["repo"]) / "docs"), ensure_ascii=False)
     )
@@ -927,14 +927,14 @@ def rendered_qmd(plan: dict[str, Any]) -> str | None:
 def rendered_backup_repository(plan: dict[str, Any]) -> str | None:
     backup = plan.get("backup", {})
     if not isinstance(backup, dict):
-        raise ValueError("backup debe ser una tabla")
+        raise ValueError("backup must be a table")
     if "backup" not in plan.get("bundles", []):
         return None
     if not isinstance(backup.get("repository"), str):
-        raise ValueError("El bundle backup requiere backup.repository en host.toml")
+        raise ValueError("The backup bundle requires backup.repository in host.toml")
     repository = backup["repository"].strip()
     if not repository or len(repository) > 2048 or any(character in repository for character in "\x00\n\r"):
-        raise ValueError("backup.repository debe ser un destino Restic no vacío y de una sola línea")
+        raise ValueError("backup.repository must be a non-empty single-line Restic destination")
     return repository + "\n"
 
 
@@ -944,7 +944,7 @@ def rendered_noctalia_overrides(plan: dict[str, Any]) -> str | None:
     noctalia = normalize_noctalia_preferences(plan.get("noctalia", {}))
     template = Path(plan["repo"]) / "templates" / "noctalia" / "host-overrides.toml"
     if not template.is_file():
-        raise ValueError("Falta la plantilla de overrides de Noctalia")
+        raise ValueError("Missing Noctalia overrides template")
     rendered = template.read_text(encoding="utf-8")
     replacements = {
         "auto_locate": toml_value(noctalia["location"]["auto_locate"], "noctalia.location.auto_locate"),
@@ -959,7 +959,7 @@ def rendered_noctalia_overrides(plan: dict[str, Any]) -> str | None:
     for key, value in replacements.items():
         rendered, replacements_count = re.subn(rf"(?m)^{re.escape(key)}\s*=\s*.*$", f"{key} = {value}", rendered)
         if replacements_count != 1:
-            raise ValueError(f"La plantilla de Noctalia no contiene una única clave {key}")
+            raise ValueError(f"Noctalia template does not contain a unique key {key}")
     return rendered
 
 
@@ -998,7 +998,7 @@ def repository(value: str | None) -> Path:
     else:
         repo = Path(__file__).resolve().parent.parent
     if not (repo / "dotfiles.toml").is_file():
-        raise ValueError(f"No es un checkout de dotfiles: {repo}")
+        raise ValueError(f"Not a dotfiles checkout: {repo}")
     return repo
 
 
@@ -1029,29 +1029,29 @@ def prompt_confirm(message: str, default: bool = False) -> bool:
     if tui_available():
         result = _TUI.confirm(message, default=default)
         if result is None:
-            raise ValueError("Configuración cancelada por el usuario.")
+            raise ValueError("Configuration cancelled by user.")
         return result
     if gum_available():
         cmd = [
             "gum",
             "confirm",
             "--default=" + ("true" if default else "false"),
-            "--affirmative=Sí",
+            "--affirmative=Yes",
             "--negative=No",
             message,
         ]
         res = subprocess.run(cmd, env=_gum_env(), check=False)
         return res.returncode == 0
-    suffix = "S/n" if default else "s/N"
+    suffix = "Y/n" if default else "y/N"
     while True:
         answer = input(f"{message} [{suffix}]: ").strip().lower()
         if answer == "":
             return default
-        if answer in ("s", "si", "sí", "y", "yes"):
+        if answer in ("y", "yes"):
             return True
         if answer in ("n", "no"):
             return False
-        print("Respuesta inválida. Usa s o n.", file=sys.stderr)
+        print("Invalid response. Use y or n.", file=sys.stderr)
 
 
 def prompt_input(label: str, default: str = "") -> str:
@@ -1059,7 +1059,7 @@ def prompt_input(label: str, default: str = "") -> str:
         cmd = ["gum", "input", "--prompt", f"{label}: ", f"--value={default}"]
         res = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, env=_gum_env(), check=False)
         if res.returncode != 0:
-            raise ValueError("Configuración cancelada por el usuario.")
+            raise ValueError("Configuration cancelled by user.")
         return res.stdout.rstrip("\n")
     suffix = f" [{default}]" if default else ""
     answer = input(f"{label}{suffix}: ").strip()
@@ -1077,28 +1077,28 @@ def prompt_bundles(available: list[str], current: list[str]) -> list[str]:
         chosen = _TUI.multiselect(
             items,
             selected=current,
-            header="Bundles opcionales (letra/Espacio para marcar, Enter para confirmar)",
+            header="Optional bundles (key/Space to toggle, Enter to confirm)",
         )
         if chosen is None:
-            raise ValueError("Configuración cancelada por el usuario.")
+            raise ValueError("Configuration cancelled by user.")
         return string_list(chosen, "bundles")
     if gum_available():
-        cmd = ["gum", "choose", "--no-limit", "--header", "Bundles opcionales (Espacio para marcar, Enter para confirmar):"]
+        cmd = ["gum", "choose", "--no-limit", "--header", "Optional bundles (Space to toggle, Enter to confirm):"]
         for item in current:
             if item in available:
                 cmd.extend(["--selected", item])
         cmd.extend(available)
         res = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, env=_gum_env(), check=False)
         if res.returncode != 0:
-            raise ValueError("Configuración cancelada por el usuario.")
+            raise ValueError("Configuration cancelled by user.")
         chosen = [line.strip() for line in res.stdout.splitlines() if line.strip()]
         return string_list(chosen, "bundles")
     known = ", ".join(available)
     current_label = ",".join(current) or "base"
     while True:
         answer = input(
-            f"Bundles disponibles: {known}\n"
-            f"Bundles separados por comas; usa base/none para ninguno [{current_label}]: "
+            f"Available bundles: {known}\n"
+            f"Comma-separated bundles; use base/none for none [{current_label}]: "
         ).strip()
         if not answer:
             return list(current)
@@ -1108,7 +1108,7 @@ def prompt_bundles(available: list[str], current: list[str]) -> list[str]:
             chosen = string_list([item.strip() for item in answer.split(",") if item.strip()], "bundles")
             unknown = sorted(set(chosen) - set(available))
             if unknown:
-                print(f"Bundles desconocidos: {', '.join(unknown)}", file=sys.stderr)
+                print(f"Unknown bundles: {', '.join(unknown)}", file=sys.stderr)
                 continue
             return chosen
         except ValueError as error:
@@ -1149,7 +1149,7 @@ def install_staged_configs(plan: dict[str, Any]) -> None:
     for key, (source, target) in staged_targets().items():
         if selected.get(key) and source.is_file():
             if target.is_dir() and not target.is_symlink():
-                raise ValueError(f"El destino generado es un directorio: {target}")
+                raise ValueError(f"Generated target is a directory: {target}")
             contents = source.read_text(encoding="utf-8")
             write_private(target, contents, chmod_parent=False)
             current[key] = hashlib.sha256(contents.encode("utf-8")).hexdigest()
@@ -1180,58 +1180,58 @@ def cmd_configure(args: argparse.Namespace) -> int:
     path = host_path(args.host_config)
     existing = load_toml(path)
     if existing and existing.get("schema", SCHEMA) != SCHEMA:
-        raise ValueError("host.toml tiene un esquema no compatible")
+        raise ValueError("host.toml has an incompatible schema")
     host: dict[str, Any] = without_retired_rgb(existing) if existing else {"schema": SCHEMA, "bundles": [], "hardware": {}, "input": {"keyboard_layouts": ["us"]}}
     if not isinstance(host, dict):
-        raise ValueError("host.toml inválido")
+        raise ValueError("Invalid host.toml")
     host["schema"] = SCHEMA
     host["bundles"] = string_list(args.bundle if args.bundle is not None else host.get("bundles"), "bundles")
     detected = detect()
     write_private(capabilities_path(), json.dumps(detected, indent=2, sort_keys=True) + "\n")
     if args.interactive and not sys.stdin.isatty():
-        raise ValueError("--interactive requiere una terminal")
+        raise ValueError("--interactive requires a terminal")
     interactive = sys.stdin.isatty()
     show_tui = interactive and tui_available()
     if show_tui:
         print(
             _TUI.render_section(
-                "Configuración del equipo",
-                "Preferencias privadas fuera de Git (host.toml)",
+                "Host configuration",
+                "Private preferences outside Git (host.toml)",
             ),
             file=sys.stderr,
         )
     if interactive:
         if show_tui:
-            print(_TUI.render_step(1, 4, "Bundles opcionales"), file=sys.stderr)
+            print(_TUI.render_step(1, 4, "Optional bundles"), file=sys.stderr)
         available_bundles = list(load_contract(repo).get("bundles", {}).keys())
         host["bundles"] = prompt_bundles(available_bundles, host["bundles"])
 
         if show_tui:
-            print(_TUI.render_step(2, 4, "Teclado y entrada"), file=sys.stderr)
+            print(_TUI.render_step(2, 4, "Keyboard & input"), file=sys.stderr)
         input_config = host.setdefault("input", {})
         if not isinstance(input_config, dict):
-            raise ValueError("input debe ser una tabla")
+            raise ValueError("input must be a table")
         current_layouts = input_config.get("keyboard_layouts", ["us"])
         while True:
-            layout_answer = prompt_input("Layouts de teclado, en orden", ",".join(current_layouts))
+            layout_answer = prompt_input("Keyboard layouts, in order", ",".join(current_layouts))
             keyboard_layouts = [item.strip() for item in layout_answer.split(",") if item.strip()]
             if keyboard_layouts and all(re.fullmatch(r"[a-z]{2}", item) for item in keyboard_layouts):
                 input_config["keyboard_layouts"] = keyboard_layouts
                 break
-            print("Layouts inválidos. Usa códigos de 2 letras separados por comas (ej. es,us).", file=sys.stderr)
+            print("Invalid layouts. Use 2-letter codes separated by commas (e.g. es,us).", file=sys.stderr)
 
         if show_tui:
-            print(_TUI.render_step(3, 4, "Noctalia", "Ubicación, horario nocturno y grabador"), file=sys.stderr)
+            print(_TUI.render_step(3, 4, "Noctalia", "Location, night schedule, and screen recorder"), file=sys.stderr)
         noctalia_defaults = normalize_noctalia_preferences(host.get("noctalia", {}))
         location = noctalia_defaults["location"]
         recorder = noctalia_defaults["screen_recorder"]
-        location["auto_locate"] = prompt_confirm("¿Localización automática de Noctalia?", default=location["auto_locate"])
+        location["auto_locate"] = prompt_confirm("Enable automatic Noctalia location?", default=location["auto_locate"])
         if location["auto_locate"]:
             location["latitude"], location["longitude"] = 0.0, 0.0
         else:
-            for key, label, minimum, maximum in (("latitude", "Latitud", -90, 90), ("longitude", "Longitud", -180, 180)):
+            for key, label, minimum, maximum in (("latitude", "Latitude", -90, 90), ("longitude", "Longitude", -180, 180)):
                 while True:
-                    answer = prompt_input(f"{label} local", str(location[key]))
+                    answer = prompt_input(f"Local {label.lower()}", str(location[key]))
                     try:
                         value = float(answer)
                         if minimum <= value <= maximum:
@@ -1239,24 +1239,24 @@ def cmd_configure(args: argparse.Namespace) -> int:
                             break
                     except ValueError:
                         pass
-                    print(f"{label} inválida (rango {minimum}..{maximum}).", file=sys.stderr)
-        location["custom_schedule"] = prompt_confirm("¿Horario nocturno personalizado?", default=location["custom_schedule"])
+                    print(f"Invalid {label.lower()} (range {minimum}..{maximum}).", file=sys.stderr)
+        location["custom_schedule"] = prompt_confirm("Use custom night schedule?", default=location["custom_schedule"])
         if location["custom_schedule"]:
-            for key, label in (("sunrise", "Amanecer (HH:MM)"), ("sunset", "Anochecer (HH:MM)")):
+            for key, label in (("sunrise", "Sunrise (HH:MM)"), ("sunset", "Sunset (HH:MM)")):
                 while True:
                     answer = prompt_input(label, str(location[key]))
                     if re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", answer):
                         location[key] = answer
                         break
-                    print("Formato inválido. Usa HH:MM (ej. 07:30).", file=sys.stderr)
+                    print("Invalid format. Use HH:MM (e.g. 07:30).", file=sys.stderr)
         while True:
-            resolution_answer = prompt_input("Resolución de grabación", str(recorder["resolution"]))
+            resolution_answer = prompt_input("Recording resolution", str(recorder["resolution"]))
             if re.fullmatch(r"[1-9][0-9]{2,4}x[1-9][0-9]{2,4}", resolution_answer):
                 recorder["resolution"] = resolution_answer
                 break
-            print("Formato inválido. Usa ANCHOxALTO (ej. 1920x1080).", file=sys.stderr)
+            print("Invalid format. Use WIDTHxHEIGHT (e.g. 1920x1080).", file=sys.stderr)
         while True:
-            frame_rate_answer = prompt_input("FPS de grabación", str(recorder["frame_rate"]))
+            frame_rate_answer = prompt_input("Recording FPS", str(recorder["frame_rate"]))
             try:
                 fps = int(frame_rate_answer)
                 if 1 <= fps <= 240:
@@ -1264,13 +1264,13 @@ def cmd_configure(args: argparse.Namespace) -> int:
                     break
             except ValueError:
                 pass
-            print("FPS inválidos (1..240).", file=sys.stderr)
+            print("Invalid FPS (1..240).", file=sys.stderr)
         host["noctalia"] = {"location": location, "screen_recorder": recorder}
         normalize_noctalia_preferences(host["noctalia"])
     touchpad = any(item.get("class") == "touchpad" for item in detected.get("inputs", []) if isinstance(item, dict))
     input_config = host.setdefault("input", {})
     if not isinstance(input_config, dict):
-        raise ValueError("input debe ser una tabla")
+        raise ValueError("input must be a table")
     input_config.setdefault("keyboard_layouts", ["us"])
     configured_layouts = input_config["keyboard_layouts"]
     if isinstance(configured_layouts, list) and len(configured_layouts) > 1:
@@ -1280,44 +1280,44 @@ def cmd_configure(args: argparse.Namespace) -> int:
     if "backup" in host["bundles"]:
         backup_config = host.setdefault("backup", {})
         if not isinstance(backup_config, dict):
-            raise ValueError("backup debe ser una tabla")
+            raise ValueError("backup must be a table")
         if not isinstance(backup_config.get("repository"), str) or not backup_config["repository"].strip():
             if not interactive:
-                raise ValueError("El bundle backup requiere backup.repository")
+                raise ValueError("The backup bundle requires backup.repository")
             while True:
-                repository_answer = prompt_input("Repositorio Restic de este equipo")
+                repository_answer = prompt_input("Restic repository for this host")
                 if repository_answer.strip():
                     backup_config["repository"] = repository_answer.strip()
                     break
-                print("El bundle backup requiere un repositorio Restic.", file=sys.stderr)
+                print("The backup bundle requires a Restic repository.", file=sys.stderr)
     if interactive and touchpad and "natural_scroll" not in input_config.get("touchpad", {}):
         input_config.setdefault("touchpad", {})["natural_scroll"] = prompt_confirm(
-            "¿Activar scroll natural en el touchpad?", default=False
+            "Enable natural scrolling on touchpad?", default=False
         )
     if touchpad:
         touchpad_config = input_config.setdefault("touchpad", {})
         if not isinstance(touchpad_config, dict):
-            raise ValueError("input.touchpad debe ser una tabla")
+            raise ValueError("input.touchpad must be a table")
         for key, value in (("tap_to_click", True), ("natural_scroll", False), ("disable_while_typing", True)):
             touchpad_config.setdefault(key, value)
         gestures = input_config.setdefault("gestures", {})
         if not isinstance(gestures, dict):
-            raise ValueError("input.gestures debe ser una tabla")
+            raise ValueError("input.gestures must be a table")
         gestures.setdefault("workspace_swipe", True)
         gestures.setdefault("fingers", 4)
     hardware = host.setdefault("hardware", {})
     if not isinstance(hardware, dict):
-        raise ValueError("hardware debe ser una tabla")
+        raise ValueError("hardware must be a table")
     displays = hardware.setdefault("displays", [])
     if not isinstance(displays, list):
-        raise ValueError("hardware.displays debe ser una lista")
+        raise ValueError("hardware.displays must be a list")
     known_displays = {item.get("name") for item in displays if isinstance(item, dict)}
     if show_tui:
-        print(_TUI.render_step(4, 4, "Pantallas y hardware"), file=sys.stderr)
+        print(_TUI.render_step(4, 4, "Displays & hardware"), file=sys.stderr)
     if interactive and not detected.get("monitors"):
         print(
-            "Aviso: Hyprland no ha devuelto pantallas. Se conservarán las reglas existentes "
-            "y se usará el fallback automático si no hay ninguna.",
+            "Warning: Hyprland returned no displays. Existing rules will be kept "
+            "and automatic fallback will be used if none exist.",
             file=sys.stderr,
         )
     for monitor in detected.get("monitors", []):
@@ -1325,13 +1325,13 @@ def cmd_configure(args: argparse.Namespace) -> int:
             position, scale, vrr = "auto", 1.0, False
             if interactive:
                 while True:
-                    position_answer = prompt_input(f"Posición de {monitor['name']}", "auto")
+                    position_answer = prompt_input(f"Position for {monitor['name']}", "auto")
                     if position_answer == "auto" or re.fullmatch(r"-?[0-9]{1,5}x-?[0-9]{1,5}", position_answer):
                         position = position_answer
                         break
-                    print("Posición inválida. Usa auto o XxY (ej. 0x0).", file=sys.stderr)
+                    print("Invalid position. Use auto or XxY (e.g. 0x0).", file=sys.stderr)
                 while True:
-                    scale_answer = prompt_input(f"Escala de {monitor['name']}", "1")
+                    scale_answer = prompt_input(f"Scale for {monitor['name']}", "1")
                     try:
                         parsed_scale = float(scale_answer)
                         if 0.5 <= parsed_scale <= 4:
@@ -1339,8 +1339,8 @@ def cmd_configure(args: argparse.Namespace) -> int:
                             break
                     except ValueError:
                         pass
-                    print("Escala inválida (0.5..4).", file=sys.stderr)
-                vrr = prompt_confirm(f"¿Activar VRR en {monitor['name']}?", default=False)
+                    print("Invalid scale (0.5..4).", file=sys.stderr)
+                vrr = prompt_confirm(f"Enable VRR on {monitor['name']}?", default=False)
             displays.append({"name": monitor["name"], "mode": "preferred", "position": position, "scale": scale, "vrr": vrr})
     plan = resolve(repo, host, detected, safe_defaults=True)
     generated_hypr(plan)
@@ -1351,27 +1351,27 @@ def cmd_configure(args: argparse.Namespace) -> int:
         loc = noctalia.get("location", {}) if isinstance(noctalia, dict) else {}
         rec = noctalia.get("screen_recorder", {}) if isinstance(noctalia, dict) else {}
         if loc.get("auto_locate"):
-            loc_summary = "automática"
+            loc_summary = "automatic"
         elif "latitude" in loc and "longitude" in loc:
             loc_summary = f"{loc['latitude']}, {loc['longitude']}"
         else:
-            loc_summary = "valores por defecto"
+            loc_summary = "defaults"
         if loc.get("custom_schedule"):
             loc_summary += f" ({loc.get('sunrise', '')}–{loc.get('sunset', '')})"
         rec_summary = (
             f"{rec.get('resolution', '?')} @ {rec.get('frame_rate', '?')} fps"
             if isinstance(rec, dict) and rec
-            else "por defecto"
+            else "default"
         )
         summary_rows = [
             ("Bundles", ", ".join(host["bundles"]) if host["bundles"] else "base"),
-            ("Teclado", ",".join(input_config.get("keyboard_layouts", ["us"]))),
+            ("Keyboard", ",".join(input_config.get("keyboard_layouts", ["us"]))),
             ("Noctalia", loc_summary),
-            ("Grabador", rec_summary),
-            ("Pantallas", str(len(displays))),
-            ("Archivo", str(path)),
+            ("Recorder", rec_summary),
+            ("Displays", str(len(displays))),
+            ("File", str(path)),
         ]
-        print(_TUI.render_summary_card("Configuración guardada", summary_rows), file=sys.stderr)
+        print(_TUI.render_summary_card("Configuration saved", summary_rows), file=sys.stderr)
     print(path)
     return 0
 
@@ -1380,7 +1380,7 @@ def cmd_resolve(args: argparse.Namespace) -> int:
     repo = repository(args.repo)
     configured_host = host_path(args.host_config)
     if not configured_host.is_file() and not args.safe_defaults:
-        raise ValueError("Falta host.toml; ejecuta configure o usa --safe-defaults")
+        raise ValueError("Missing host.toml; run configure or use --safe-defaults")
     host = load_toml(configured_host)
     caps = read_capabilities(Path(args.capabilities) if args.capabilities else None)
     plan = resolve(repo, host, caps, args.safe_defaults)
@@ -1409,12 +1409,12 @@ def cmd_refresh(args: argparse.Namespace) -> int:
         }
         if meaningful_changes:
             print(
-                "Cambios de hardware detectados (host.toml no se modifica):\n"
+                "Hardware changes detected (host.toml is not modified):\n"
                 + json.dumps(meaningful_changes, indent=2, ensure_ascii=False),
                 file=sys.stderr,
             )
             if not args.yes and sys.stdin.isatty():
-                if not prompt_confirm("¿Actualizar el snapshot de hardware con estos cambios?", default=True):
+                if not prompt_confirm("Update the hardware snapshot with these changes?", default=True):
                     return 1
     write_private(capabilities_path(), json.dumps(detected, indent=2, sort_keys=True) + "\n")
     args.capabilities = str(capabilities_path())
@@ -1425,7 +1425,7 @@ def cmd_chezmoi_data(args: argparse.Namespace) -> int:
     repo = repository(args.repo)
     mode = args.mode or os.environ.get("DOTFILES_MODE") or detect_desktop_mode()
     if mode not in ("desktop", "ai-only"):
-        raise ValueError(f"Modo inválido: {mode}")
+        raise ValueError(f"Invalid mode: {mode}")
     host_config_arg = args.host_config or os.environ.get("DOTFILES_HOST_CONFIG") or None
     caps_arg = args.capabilities or os.environ.get("DOTFILES_CAPABILITIES_JSON") or None
     safe_defaults = bool(args.safe_defaults or os.environ.get("DOTFILES_SAFE_DEFAULTS") == "1")
@@ -1436,7 +1436,7 @@ def cmd_chezmoi_data(args: argparse.Namespace) -> int:
         and not safe_defaults
         and sys.stdin.isatty()
     ):
-        print("Primera instalación: se abrirá el asistente de configuración del equipo.", file=sys.stderr)
+        print("First install: opening host configuration wizard.", file=sys.stderr)
         configure_args = argparse.Namespace(
             repo=str(repo),
             host_config=host_config_arg,
@@ -1450,7 +1450,7 @@ def cmd_chezmoi_data(args: argparse.Namespace) -> int:
         caps = detect()
     host = load_toml(configured_host)
     if not host and mode == "desktop" and not safe_defaults:
-        raise ValueError("Falta host.toml; ejecuta dotf host configure o usa --safe-defaults")
+        raise ValueError("Missing host.toml; run dotf host configure or use --safe-defaults")
     plan = resolve(repo, host, caps, safe_defaults=True) if mode == "desktop" else {
         "bundles": [],
         "capabilities": [],
@@ -1461,7 +1461,7 @@ def cmd_chezmoi_data(args: argparse.Namespace) -> int:
     if isinstance(raw_clients, list) and raw_clients:
         if (any(not isinstance(item, str) or item not in {"claude", "antigravity", "codex"} for item in raw_clients)
                 or len(set(raw_clients)) != len(raw_clients)):
-            raise ValueError("ai.clients debe ser una lista no vacía sin duplicados de claude, antigravity, codex")
+            raise ValueError("ai.clients must be a non-empty list without duplicates of claude, antigravity, codex")
         ai_clients = ",".join(raw_clients)
     else:
         ai_clients = "claude,antigravity"
@@ -1480,37 +1480,37 @@ def cmd_export(args: argparse.Namespace) -> int:
     host = load_toml(host_path(args.host_config))
     # Las elecciones son exportables; nunca incluimos datos detectados de hardware.
     if not SAFE_NAME.fullmatch(args.name):
-        raise ValueError("Nombre de exportación inválido")
-    lines = ["# Export saneado: sin pantallas, dispositivos ni audio", "schema = 1", "bundles = " + json.dumps(string_list(host.get("bundles"), "bundles"))]
+        raise ValueError("Invalid export name")
+    lines = ["# Sanitized export: without displays, devices, or audio", "schema = 1", "bundles = " + json.dumps(string_list(host.get("bundles"), "bundles"))]
     input_config = host.get("input", {})
     if not isinstance(input_config, dict):
-        raise ValueError("input debe ser una tabla")
+        raise ValueError("input must be a table")
     layouts = input_config.get("keyboard_layouts", [])
     if layouts:
         if not isinstance(layouts, list) or not all(isinstance(item, str) and re.fullmatch(r"[a-z]{2}", item) for item in layouts):
-            raise ValueError("input.keyboard_layouts inválido")
+            raise ValueError("Invalid input.keyboard_layouts")
         lines.extend(["", "[input]", "keyboard_layouts = " + json.dumps(layouts)])
         for key in ("toggle_layouts", "local_dictation"):
             if key in input_config:
                 if not isinstance(input_config[key], bool):
-                    raise ValueError(f"input.{key} debe ser booleano")
+                    raise ValueError(f"input.{key} must be boolean")
                 lines.append(f"{key} = {str(input_config[key]).lower()}")
     for section, allowed in (("touchpad", ("tap_to_click", "natural_scroll", "disable_while_typing")), ("gestures", ("workspace_swipe",))):
         values = input_config.get(section)
         if values is None:
             continue
         if not isinstance(values, dict):
-            raise ValueError(f"input.{section} debe ser una tabla")
+            raise ValueError(f"input.{section} must be a table")
         exported = []
         for key in allowed:
             if key in values:
                 if not isinstance(values[key], bool):
-                    raise ValueError(f"input.{section}.{key} debe ser booleano")
+                    raise ValueError(f"input.{section}.{key} must be boolean")
                 exported.append(f"{key} = {str(values[key]).lower()}")
         if section == "gestures" and values.get("workspace_swipe") is True:
             fingers = values.get("fingers", 4)
             if not isinstance(fingers, int) or isinstance(fingers, bool) or not 3 <= fingers <= 5:
-                raise ValueError("input.gestures.fingers inválido")
+                raise ValueError("Invalid input.gestures.fingers")
             exported.append(f"fingers = {fingers}")
         if exported:
             lines.extend(["", f"[input.{section}]", *exported])

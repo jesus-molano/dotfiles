@@ -113,10 +113,10 @@ fi
             {"noctalia": {"minimum": "5.0.0_beta.9", "stable_minimum": "5.0.0", "source": "native"}},
         )
         invalid = {"packages": {"noctalia": {"minimum": "5.0.0_beta.9", "stable_minimum": "bad version/", "source": "native"}}}
-        with self.assertRaisesRegex(ValueError, "Mínimo estable inválido"):
+        with self.assertRaisesRegex(ValueError, "Invalid stable_minimum"):
             HOST_MODULE.compatibility_requirements({"compatibility": invalid})
         unknown = {"packages": {"noctalia": {"minimum": "5.0.0_beta.9", "stable_minimum": "5.0.0", "future": "x", "source": "native"}}}
-        with self.assertRaisesRegex(ValueError, "Claves desconocidas"):
+        with self.assertRaisesRegex(ValueError, "Unknown keys"):
             HOST_MODULE.compatibility_requirements({"compatibility": unknown})
 
     def test_noctalia_plugin_requirements_validation(self) -> None:
@@ -149,23 +149,23 @@ fi
         parsed = HOST_MODULE.noctalia_plugin_requirements({"compatibility": valid})
         self.assertEqual(set(parsed), {"jamesfeeder/special-workspaces", "noctalia/notes", "noctalia/timer"})
 
-        with self.assertRaisesRegex(ValueError, "Claves desconocidas"):
+        with self.assertRaisesRegex(ValueError, "Unknown keys"):
             HOST_MODULE.noctalia_plugin_requirements(
                 {"compatibility": {"noctalia_plugins": {"a/b": {"label": "X", "source": "official", "policy": "minimum", "minimum": "1.0.0", "extra": 1}}}}
             )
-        with self.assertRaisesRegex(ValueError, "Política inválida"):
+        with self.assertRaisesRegex(ValueError, "Invalid policy"):
             HOST_MODULE.noctalia_plugin_requirements(
                 {"compatibility": {"noctalia_plugins": {"a/b": {"label": "X", "source": "official", "policy": "pin", "minimum": "1.0.0"}}}}
             )
-        with self.assertRaisesRegex(ValueError, "local_dir inválido"):
+        with self.assertRaisesRegex(ValueError, "Invalid local_dir"):
             HOST_MODULE.noctalia_plugin_requirements(
                 {"compatibility": {"noctalia_plugins": {"a/b": {"label": "X", "source": "local", "policy": "local", "version": "1.0.0"}}}}
             )
-        with self.assertRaisesRegex(ValueError, "Versión revisada inválida"):
+        with self.assertRaisesRegex(ValueError, "Invalid reviewed version"):
             HOST_MODULE.noctalia_plugin_requirements(
                 {"compatibility": {"noctalia_plugins": {"a/b": {"label": "X", "source": "community", "policy": "review", "minimum": "1.0.0"}}}}
             )
-        with self.assertRaisesRegex(ValueError, "repo_subdir inválido"):
+        with self.assertRaisesRegex(ValueError, "Invalid repo_subdir"):
             HOST_MODULE.noctalia_plugin_requirements(
                 {"compatibility": {"noctalia_plugins": {"a/b": {"label": "X", "source": "official", "policy": "minimum", "minimum": "1.0.0", "repo_subdir": "../bad"}}}}
             )
@@ -688,7 +688,7 @@ frame_rate = 75
             configured = tomllib.loads(host.read_text(encoding="utf-8"))
             self.assertEqual(configured["bundles"], [])
             self.assertFalse(configured["noctalia"]["location"]["auto_locate"])
-            self.assertIn("Hyprland no ha devuelto pantallas", stderr.getvalue())
+            self.assertIn("Hyprland returned no displays", stderr.getvalue())
 
     def test_interactive_configure_records_noctalia_preferences_outside_git(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -697,7 +697,7 @@ frame_rate = 75
             host.write_text('schema = 1\nbundles = []\n\n[input]\nkeyboard_layouts = ["us"]\n', encoding="utf-8")
             args = argparse.Namespace(repo=str(ROOT), host_config=str(host), bundle=None, interactive=False)
             detected = {"schema": 1, "gpu_vendors": [], "inputs": [], "monitors": []}
-            answers = ["", "", "n", "12.345678912345", "-45.678912345678", "s", "06:10", "21:50", "2560x1440", "120"]
+            answers = ["", "", "n", "12.345678912345", "-45.678912345678", "y", "06:10", "21:50", "2560x1440", "120"]
             with mock.patch.object(HOST_MODULE, "detect", return_value=detected), \
                     mock.patch.object(HOST_MODULE.sys.stdin, "isatty", return_value=True), \
                     mock.patch("builtins.input", side_effect=answers), \
@@ -729,7 +729,7 @@ frame_rate = 75
         self.assertIn('[ai]\nprovider = "antigravity"', text)
         t3_text = HOST_MODULE.serialize_host({"schema": 1, "bundles": [], "ai": {"provider": "t3code", "clients": ["claude", "antigravity"]}})
         self.assertIn('[ai]\nprovider = "t3code"\nclients = ["claude", "antigravity"]', t3_text)
-        with self.assertRaisesRegex(ValueError, "antigravity, claude, codex o t3code"):
+        with self.assertRaisesRegex(ValueError, "antigravity, claude, codex or t3code"):
             HOST_MODULE.serialize_host({"schema": 1, "bundles": [], "ai": {"provider": "invalid"}})
         with self.assertRaisesRegex(ValueError, "ai.clients"):
             HOST_MODULE.serialize_host({"schema": 1, "bundles": [], "ai": {"clients": []}})
