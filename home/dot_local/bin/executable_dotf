@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Unified CLI and interactive TUI (with gum) for Chezmoi-managed dotfiles.
+# Unified CLI and interactive TUI (with gum + single-key mnemonics) for Chezmoi-managed dotfiles.
 set -euo pipefail
 
 config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
@@ -35,10 +35,115 @@ if [[ -z "$DOTFILES_DIR" ]]; then
 fi
 
 HOST_CLI="$DOTFILES_DIR/scripts/dotfiles_host.py"
+TUI_CLI="$DOTFILES_DIR/scripts/dotf_tui.py"
 JUSTFILE="$DOTFILES_DIR/justfile"
 
+# Capture TTY status once at startup so command substitutions $(...) do not disable TUI helpers.
+IS_TTY=0
+if [[ -t 0 && -t 1 && -t 2 ]]; then
+	IS_TTY=1
+fi
+HAS_GUM=0
+if ((IS_TTY)) && command -v gum >/dev/null 2>&1; then
+	HAS_GUM=1
+fi
+HAS_TUI=0
+if ((IS_TTY)) && [[ -f "$TUI_CLI" ]] && command -v python3 >/dev/null 2>&1; then
+	HAS_TUI=1
+fi
+
 has_gum() {
-	command -v gum >/dev/null 2>&1 && [[ -t 0 && -t 1 ]]
+	((HAS_GUM))
+}
+
+has_tui() {
+	((HAS_TUI))
+}
+
+can_color_stdout() {
+	[[ -t 1 && -f "$TUI_CLI" ]] && command -v python3 >/dev/null 2>&1
+}
+
+init_gum_theme() {
+	[[ -z "${NO_COLOR:-}" && "${TERM:-}" != dumb ]] || return 0
+	# Use ANSI 0-15 slots so gum adapts dynamically to the active Noctalia/Ghostty palette.
+	export GUM_CHOOSE_CURSOR_FOREGROUND="6"
+	export GUM_CHOOSE_HEADER_FOREGROUND="4"
+	export GUM_CHOOSE_SELECTED_FOREGROUND="6"
+	export GUM_CONFIRM_PROMPT_FOREGROUND="4"
+	export GUM_CONFIRM_SELECTED_FOREGROUND="0"
+	export GUM_CONFIRM_SELECTED_BACKGROUND="6"
+	export GUM_CONFIRM_UNSELECTED_FOREGROUND="7"
+	export GUM_CONFIRM_UNSELECTED_BACKGROUND="8"
+	export GUM_INPUT_PROMPT_FOREGROUND="6"
+	export GUM_INPUT_CURSOR_FOREGROUND="3"
+	export GUM_INPUT_HEADER_FOREGROUND="4"
+	export GUM_INPUT_PLACEHOLDER_FOREGROUND="8"
+	export GUM_SPIN_SPINNER_FOREGROUND="6"
+	export GUM_SPIN_TITLE_FOREGROUND="7"
+	export GUM_PAGER_LINE_NUMBER_FOREGROUND="8"
+	export GUM_PAGER_MATCH_FOREGROUND="3"
+	export GUM_PAGER_MATCH_HIGH_FOREGROUND="0"
+	export GUM_PAGER_MATCH_HIGH_BACKGROUND="3"
+	export GUM_PAGER_HELP_FOREGROUND="8"
+	export GUM_TABLE_BORDER_FOREGROUND="4"
+	export GUM_TABLE_HEADER_FOREGROUND="6"
+	export GUM_TABLE_SELECTED_FOREGROUND="3"
+}
+
+if ((IS_TTY)); then
+	init_gum_theme
+fi
+
+tui_section() {
+	local title=$1
+	local subtitle=${2:-}
+	if has_tui; then
+		if [[ -n "$subtitle" ]]; then
+			python3 "$TUI_CLI" section "$title" --subtitle "$subtitle"
+		else
+			python3 "$TUI_CLI" section "$title"
+		fi
+	else
+		printf '\n== %s ==\n' "$title"
+		[[ -z "$subtitle" ]] || printf '%s\n' "$subtitle"
+	fi
+}
+
+tui_pause() {
+	local msg=${1:-Pulsa cualquier tecla para volver al menú...}
+	if has_tui; then
+		python3 "$TUI_CLI" pause --message "$msg"
+	fi
+}
+
+tui_confirm() {
+	local prompt=$1
+	if has_tui; then
+		python3 "$TUI_CLI" confirm "$prompt"
+	elif has_gum; then
+		gum confirm --affirmative="Sí" --negative="No" "$prompt"
+	else
+		local answer=""
+		printf '%s [s/N]: ' "$prompt" >&2
+		read -r answer || return 1
+		[[ "${answer,,}" == s || "${answer,,}" == si || "${answer,,}" == sí || "${answer,,}" == y || "${answer,,}" == yes ]]
+	fi
+}
+
+# Prints content directly when short or pipes into gum pager when longer than 22 lines.
+page_or_print() {
+	local content=$1
+	local line_count=0
+	if [[ -n "$content" ]]; then
+		line_count="$(printf '%s\n' "$content" | wc -l)"
+	fi
+	if has_gum && ((line_count > 22)); then
+		printf '%s\n' "$content" | gum pager --soft-wrap || true
+		return 0
+	fi
+	printf '%s\n' "$content"
+	tui_pause
 }
 
 usage() {
@@ -66,25 +171,31 @@ ensure_clean_git_for_update() {
 	if [[ -z "$(git -C "$DOTFILES_DIR" status --porcelain)" ]]; then
 		return 0
 	fi
-	if [[ -t 0 && -t 1 ]]; then
+	if ((IS_TTY)); then
 		local action=""
-		if has_gum; then
+		if has_tui; then
+			action="$(python3 "$TUI_CLI" choose \
+				--header "Hay cambios locales sin commitear en $DOTFILES_DIR" \
+				--item "g|stash|Guardar en stash y actualizar|guarda cambios y continúa|󰆓|" \
+				--item "v|status|Ver git status y diff|inspeccionar antes de decidir|󰦓|" \
+				--item "c|cancel|Cancelar|no actualizar ahora|󰜺|muted")" || action="cancel"
+		elif has_gum; then
 			action="$(gum choose --header "Hay cambios locales sin commitear en $DOTFILES_DIR:" \
 				"Guardar en stash y actualizar" "Ver git status/diff" "Cancelar")" || action="Cancelar"
 		else
-			printf 'Hay cambios locales en %s.\n  [s] Guardar en stash y actualizar\n  [d] Ver status\n  [c] Cancelar\nOpción [c]: ' "$DOTFILES_DIR"
+			printf 'Hay cambios locales en %s.\n  [g/s] Guardar en stash y actualizar\n  [v/d] Ver status\n  [c] Cancelar\nOpción [c]: ' "$DOTFILES_DIR"
 			read -r action || action='c'
 			case "${action,,}" in
-			s) action="Guardar en stash y actualizar" ;;
-			d) action="Ver git status/diff" ;;
-			*) action="Cancelar" ;;
+			g | s) action="stash" ;;
+			v | d) action="status" ;;
+			*) action="cancel" ;;
 			esac
 		fi
 		case "$action" in
-		"Guardar en stash y actualizar")
+		stash | "Guardar en stash y actualizar")
 			git -C "$DOTFILES_DIR" stash push -u -m "dotf-up-$(date +%Y%m%d-%H%M%S)"
 			;;
-		"Ver git status/diff")
+		status | "Ver git status/diff")
 			git -C "$DOTFILES_DIR" status --short --branch
 			git -C "$DOTFILES_DIR" diff --stat
 			return 1
@@ -101,21 +212,33 @@ ensure_clean_git_for_update() {
 }
 
 cmd_up() {
-	command -v chezmoi >/dev/null 2>&1 || { printf 'Falta chezmoi.\n' >&2; exit 1; }
+	command -v chezmoi >/dev/null 2>&1 || {
+		printf 'Falta chezmoi.\n' >&2
+		return 1
+	}
 	if [[ -d "$DOTFILES_DIR/.git" ]]; then
 		local branch
 		branch="$(git -C "$DOTFILES_DIR" branch --show-current)"
 		if [[ "$branch" != main ]]; then
 			printf 'ERROR: dotf up solo despliega desde main (rama actual: %s).\n' "${branch:-detached}" >&2
-			exit 1
+			return 1
 		fi
 	fi
-	ensure_clean_git_for_update || exit 1
-	git -C "$DOTFILES_DIR" fetch --prune origin
-	git -C "$DOTFILES_DIR" pull --ff-only
-	chezmoi apply
+	ensure_clean_git_for_update || return 1
+	printf '· Consultando cambios en origin...\n'
+	git -C "$DOTFILES_DIR" fetch --prune origin || return 1
+	printf '· Actualizando rama main...\n'
+	git -C "$DOTFILES_DIR" pull --ff-only || return 1
+	tui_section "Aplicando dotfiles con Chezmoi"
+	chezmoi apply || return 1
 	printf '\n'
-	"$DOTFILES_DIR/scripts/doctor.sh" --live-only || true
+	if has_tui; then
+		local doctor_out=""
+		doctor_out="$("$DOTFILES_DIR/scripts/doctor.sh" --live-only 2>&1 || true)"
+		printf '%s\n' "$doctor_out" | python3 "$TUI_CLI" format-doctor
+	else
+		"$DOTFILES_DIR/scripts/doctor.sh" --live-only || true
+	fi
 }
 
 resolve_ai_clients() {
@@ -129,15 +252,13 @@ resolve_ai_clients() {
 	printf '%s\n' claude,antigravity
 }
 
-cmd_ai() {
-	local sub=${1:-}
-	local clients
-	clients="$(resolve_ai_clients)"
-	if [[ -z "$sub" ]] && has_gum; then
-		sub="$(gum choose --header "Capa de IA:" "plan" "sync" "check" "rules")" || return 0
-	fi
+run_ai_action() {
+	local sub=$1
+	local clients=$2
 	case "$sub" in
-	plan) python3 "$DOTFILES_DIR/scripts/sync-ai.py" plan --clients "$clients" ;;
+	plan)
+		python3 "$DOTFILES_DIR/scripts/sync-ai.py" plan --clients "$clients"
+		;;
 	sync | apply)
 		if [[ -t 0 && -t 1 ]]; then
 			python3 "$DOTFILES_DIR/scripts/sync-ai.py" apply --clients "$clients" --interactive
@@ -145,7 +266,9 @@ cmd_ai() {
 			python3 "$DOTFILES_DIR/scripts/sync-ai.py" apply --clients "$clients" --non-interactive
 		fi
 		;;
-	check) just --justfile "$JUSTFILE" ai-check ;;
+	check)
+		just --justfile "$JUSTFILE" ai-check
+		;;
 	rules)
 		local rules_file="$config_home/dotfiles/ai-rules.local.md"
 		mkdir -p "$(dirname "$rules_file")"
@@ -154,13 +277,77 @@ cmd_ai() {
 		;;
 	*)
 		printf 'Uso: dotf ai {plan|sync|check|rules}\n' >&2
-		exit 2
+		return 2
 		;;
 	esac
 }
 
+cmd_ai() {
+	local sub=${1:-}
+	local clients
+	clients="$(resolve_ai_clients)"
+	if [[ -z "$sub" ]] && has_tui; then
+		while true; do
+			printf '\033[2J\033[H'
+			tui_section "IA y agentes" "Clientes activos: $clients"
+			sub="$(python3 "$TUI_CLI" choose \
+				--header "Acciones de IA" \
+				--back \
+				--item "p|plan|Plan de cambios|previsualizar archivos a sincronizar|󰦓|" \
+				--item "s|sync|Sincronizar IA|aplicar ai/ a los clientes activos|󰚰|" \
+				--item "c|check|Comprobar estado|verificar despliegue, skills y tests|󰄬|" \
+				--item "r|rules|Reglas locales|editar ai-rules.local.md fuera de Git|󰏫|" \
+				--item "v|back|Volver|regresar al menú principal|󰁍|muted")" || return 0
+			case "$sub" in
+			back) return 0 ;;
+			plan)
+				local plan_out=""
+				plan_out="$(run_ai_action plan "$clients" 2>&1 || true)"
+				page_or_print "$plan_out"
+				;;
+			sync)
+				tui_section "Sincronizar IA"
+				run_ai_action sync "$clients" || true
+				tui_pause
+				;;
+			check)
+				tui_section "Comprobar IA"
+				run_ai_action check "$clients" || true
+				tui_pause
+				;;
+			rules)
+				run_ai_action rules "$clients" || true
+				;;
+			esac
+		done
+	fi
+	if [[ -z "$sub" ]] && has_gum; then
+		sub="$(gum choose --header "Capa de IA:" "plan" "sync" "check" "rules")" || return 0
+	fi
+	run_ai_action "$sub" "$clients"
+}
+
+pick_system_module() {
+	local title=$1
+	if has_tui; then
+		python3 "$TUI_CLI" choose \
+			--header "$title" \
+			--back \
+			--item "s|sddm|sddm|tema y configuración de pantalla de acceso|󰍹|" \
+			--item "u|udev|udev|reglas de dispositivos|󰌌|" \
+			--item "n|snapper|snapper|snapshots Btrfs y snap-pac|󰋊|" \
+			--item "d|systemd|systemd|unidades del sistema y montaje backup|󰒋|" \
+			--item "y|sysctl|sysctl|parámetros del kernel|󰒓|" \
+			--item "v|back|Volver|cancelar selección|󰁍|muted"
+	elif has_gum; then
+		gum choose --header "$title" sddm udev snapper systemd sysctl
+	else
+		return 1
+	fi
+}
+
 cmd_system() {
-	if ! has_gum; then
+	if ! has_tui; then
 		printf 'Extras del sistema disponibles via just:\n'
 		printf '  just check-system <sddm|udev|snapper|systemd|sysctl>\n'
 		printf '  just apply-system <modulo>\n'
@@ -169,86 +356,158 @@ cmd_system() {
 		printf '  just dictation-setup\n'
 		return 0
 	fi
-	local choice
-	choice="$(gum choose --header "Extras del sistema (con confirmación explícita):" \
-		"check-system (sddm/udev/snapper/systemd/sysctl)" \
-		"apply-system (sddm/udev/snapper/systemd/sysctl)" \
-		"timers Restic (check / apply)" \
-		"mantenimiento Btrfs/SMART (check / apply)" \
-		"dictado local Whisper (setup)" \
-		"volver")" || return 0
-	case "$choice" in
-	"check-system"*)
-		local mod
-		mod="$(gum choose sddm udev snapper systemd sysctl)" || return 0
-		just --justfile "$JUSTFILE" check-system "$mod"
-		;;
-	"apply-system"*)
-		local mod
-		mod="$(gum choose sddm udev snapper systemd sysctl)" || return 0
-		just --justfile "$JUSTFILE" apply-system "$mod"
-		;;
-	"timers Restic"*)
-		just --justfile "$JUSTFILE" check-user-timers
-		if gum confirm "¿Activar timers Restic ahora?"; then
-			just --justfile "$JUSTFILE" apply-user-timers
-		fi
-		;;
-	"mantenimiento Btrfs/SMART"*)
-		just --justfile "$JUSTFILE" check-maintenance
-		if gum confirm "¿Activar mantenimiento Btrfs/SMART ahora?"; then
-			just --justfile "$JUSTFILE" apply-maintenance
-		fi
-		;;
-	"dictado local Whisper"*)
-		just --justfile "$JUSTFILE" dictation-setup
-		;;
-	esac
+	local choice mod
+	while true; do
+		printf '\033[2J\033[H'
+		tui_section "Extras del sistema" "Cambios fuera de \$HOME con confirmación explícita"
+		choice="$(python3 "$TUI_CLI" choose \
+			--header "Operaciones de sistema" \
+			--back \
+			--item "c|check-system|Comprobar /etc|inspeccionar sddm, udev, snapper, systemd o sysctl|󰄬|" \
+			--item "a|apply-system|Aplicar /etc|copiar módulo con respaldo previo|󰒋|warn" \
+			--item "r|restic|Timers Restic|revisar o activar timers de backup|󰁯|" \
+			--item "m|maintenance|Mantenimiento Btrfs/SMART|revisar scrub y salud de discos|󰋊|" \
+			--item "w|whisper|Dictado Whisper|descargar modelo local de dictado|󰍬|" \
+			--item "v|back|Volver|regresar al menú principal|󰁍|muted")" || return 0
+		case "$choice" in
+		back) return 0 ;;
+		check-system)
+			mod="$(pick_system_module "Módulo /etc a comprobar")" || continue
+			[[ "$mod" != back ]] || continue
+			tui_section "Comprobar /etc/$mod"
+			just --justfile "$JUSTFILE" check-system "$mod" || true
+			tui_pause
+			;;
+		apply-system)
+			mod="$(pick_system_module "Módulo /etc a aplicar")" || continue
+			[[ "$mod" != back ]] || continue
+			tui_section "Aplicar /etc/$mod"
+			just --justfile "$JUSTFILE" apply-system "$mod" || true
+			tui_pause
+			;;
+		restic)
+			tui_section "Timers Restic"
+			just --justfile "$JUSTFILE" check-user-timers || true
+			printf '\n'
+			if tui_confirm "¿Activar timers Restic ahora?"; then
+				just --justfile "$JUSTFILE" apply-user-timers || true
+			fi
+			tui_pause
+			;;
+		maintenance)
+			tui_section "Mantenimiento Btrfs/SMART"
+			just --justfile "$JUSTFILE" check-maintenance || true
+			printf '\n'
+			if tui_confirm "¿Activar mantenimiento Btrfs/SMART ahora?"; then
+				just --justfile "$JUSTFILE" apply-maintenance || true
+			fi
+			tui_pause
+			;;
+		whisper)
+			tui_section "Dictado local Whisper"
+			just --justfile "$JUSTFILE" dictation-setup || true
+			tui_pause
+			;;
+		esac
+	done
 }
 
 cmd_host() {
 	local sub=${1:-}
-	python3 "$HOST_CLI" --repo "$DOTFILES_DIR" "$@"
+	python3 "$HOST_CLI" --repo "$DOTFILES_DIR" "$@" || return $?
 	if [[ "$sub" == configure || "$sub" == refresh ]] && command -v chezmoi >/dev/null 2>&1; then
-		chezmoi init --source "$DOTFILES_DIR"
+		chezmoi init --source "$DOTFILES_DIR" || return $?
 	fi
 }
 
+show_pending_diff_tui() {
+	local clients=$1
+	local cz_diff="" ai_plan="" combined=""
+	cz_diff="$(chezmoi diff 2>&1 || true)"
+	ai_plan="$(python3 "$DOTFILES_DIR/scripts/sync-ai.py" plan --clients "$clients" 2>&1 || true)"
+	if [[ -n "$cz_diff" ]]; then
+		local colored_diff
+		colored_diff="$(printf '%s\n' "$cz_diff" | python3 "$TUI_CLI" format-diff)"
+		combined="$(tui_section "Chezmoi diff")"$'\n'"$colored_diff"
+	fi
+	if [[ -n "$ai_plan" ]]; then
+		[[ -z "$combined" ]] || combined+=$'\n\n'
+		combined+="$(tui_section "Plan de IA")"$'\n'"$ai_plan"
+	fi
+	if [[ -z "$combined" ]]; then
+		tui_section "Diff y pendientes"
+		printf '✓ Sin cambios pendientes.\n'
+		tui_pause
+		return 0
+	fi
+	page_or_print "$combined"
+}
+
 cmd_tui() {
-	if ! has_gum; then
+	if ! has_tui; then
 		usage
 		return 0
 	fi
-	local choice
-	choice="$(gum choose --header "Dotfiles ($DOTFILES_DIR)" \
-		"Actualizar todo (pull + paquetes + dotfiles + IA)" \
-		"Configurar este equipo (bundles, teclado, monitores, Noctalia)" \
-		"Ver cambios pendientes (diff + IA)" \
-		"Estado y salud rápida (doctor)" \
-		"Gestionar IA (sync, reglas locales)" \
-		"Extras del sistema (/etc, Restic, Whisper)" \
-		"Abrir checkout en editor" \
-		"Salir")" || return 0
-	case "$choice" in
-	"Actualizar todo"*) cmd_up ;;
-	"Configurar este equipo"*)
-		cmd_host configure
-		if gum confirm "¿Aplicar la nueva configuración ahora?"; then
-			chezmoi apply
-		fi
-		;;
-	"Ver cambios pendientes"*)
-		chezmoi diff || true
-		python3 "$DOTFILES_DIR/scripts/sync-ai.py" plan --clients "$(resolve_ai_clients)" || true
-		;;
-	"Estado y salud rápida"*) "$DOTFILES_DIR/scripts/doctor.sh" --live-only ;;
-	"Gestionar IA"*) cmd_ai ;;
-	"Extras del sistema"*) cmd_system ;;
-	"Abrir checkout en editor"*)
-		cd "$DOTFILES_DIR"
-		exec "${EDITOR:-micro}" .
-		;;
-	esac
+	local choice clients
+	clients="$(resolve_ai_clients)"
+	while true; do
+		printf '\033[2J\033[H'
+		python3 "$TUI_CLI" dashboard --repo "$DOTFILES_DIR" --ai-clients "$clients" || true
+		printf '\n'
+		choice="$(python3 "$TUI_CLI" choose \
+			--header "Acciones principales" \
+			--item "a|up|Actualizar todo|pull + apply + IA + salud|󰚰|" \
+			--item "c|configure|Configurar equipo|bundles, teclado, monitores, Noctalia|󰒓|" \
+			--item "d|diff|Diff y pendientes|cambios de Chezmoi + plan IA|󰦓|" \
+			--item "s|doctor|Salud rápida|auditoría del sistema vivo (doctor)|󰓅|" \
+			--item "p|packages|Paquetes del plan|tabla de nativos, AUR y Flatpak|󰏖|" \
+			--item "i|ai|IA y agentes|plan, sync, check y reglas locales|󰚩|" \
+			--item "x|system|Extras del sistema|/etc, Restic, Btrfs, Whisper|󰒋|" \
+			--item "e|edit|Editor del repo|abrir checkout en ${EDITOR:-micro}|󰏫|" \
+			--item "q|quit|Salir|cerrar dotf|󰗼|muted")" || break
+		case "$choice" in
+		up)
+			tui_section "Actualizar todo"
+			cmd_up || true
+			tui_pause
+			;;
+		configure)
+			if cmd_host configure; then
+				printf '\n'
+				if tui_confirm "¿Aplicar la nueva configuración ahora?"; then
+					chezmoi apply || true
+				fi
+			fi
+			tui_pause
+			;;
+		diff)
+			show_pending_diff_tui "$clients"
+			;;
+		doctor)
+			local doctor_out=""
+			doctor_out="$("$DOTFILES_DIR/scripts/doctor.sh" --live-only 2>&1 || true)"
+			doctor_out="$(printf '%s\n' "$doctor_out" | python3 "$TUI_CLI" format-doctor)"
+			page_or_print "$doctor_out"
+			;;
+		packages)
+			local pkg_table=""
+			pkg_table="$(python3 "$TUI_CLI" packages-table --repo "$DOTFILES_DIR" 2>&1 || true)"
+			page_or_print "$pkg_table"
+			;;
+		ai)
+			cmd_ai
+			;;
+		system)
+			cmd_system
+			;;
+		edit)
+			(cd "$DOTFILES_DIR" && "${EDITOR:-micro}" .) || true
+			;;
+		quit)
+			break
+			;;
+		esac
+	done
 }
 
 if (($# == 0)); then
@@ -259,7 +518,7 @@ fi
 case "$1" in
 up | update)
 	shift
-	cmd_up "$@"
+	cmd_up "$@" || exit $?
 	;;
 apply | a)
 	shift
@@ -267,7 +526,11 @@ apply | a)
 	;;
 diff | status)
 	shift
-	chezmoi diff "$@" || true
+	if can_color_stdout; then
+		chezmoi diff "$@" 2>&1 | python3 "$TUI_CLI" format-diff || true
+	else
+		chezmoi diff "$@" || true
+	fi
 	python3 "$DOTFILES_DIR/scripts/sync-ai.py" plan --clients "$(resolve_ai_clients)" || true
 	;;
 check | c)
@@ -276,7 +539,11 @@ check | c)
 	;;
 doctor)
 	shift
-	"$DOTFILES_DIR/scripts/doctor.sh" --live-only "$@"
+	if can_color_stdout; then
+		"$DOTFILES_DIR/scripts/doctor.sh" --live-only "$@" 2>&1 | python3 "$TUI_CLI" format-doctor
+	else
+		"$DOTFILES_DIR/scripts/doctor.sh" --live-only "$@"
+	fi
 	;;
 packages)
 	shift

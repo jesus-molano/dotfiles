@@ -50,4 +50,39 @@ usage_output=$(
 )
 grep -Fq 'up, update' <<<"$usage_output"
 
-printf '%s\n' 'PASS: dotf usa el registro XDG, Chezmoi y comandos sin perfiles'
+# Shared TUI helper syntax, non-interactive views, and unique menu keys.
+tui_bin="$repo_root/scripts/dotf_tui.py"
+python3 -m py_compile "$tui_bin"
+
+diff_out=$(printf 'diff --git a/x b/x\n@@ -1 +1 @@\n-old\n+new\n' | env NO_COLOR=1 python3 "$tui_bin" format-diff)
+grep -Fq '+new' <<<"$diff_out"
+
+doc_out=$(printf '✓ ok\n! aviso\n' | env NO_COLOR=1 python3 "$tui_bin" format-doctor)
+grep -Fq '✓ ok' <<<"$doc_out"
+
+pkg_out=$(env XDG_CONFIG_HOME="$test_root/config" NO_COLOR=1 python3 "$tui_bin" packages-table --repo "$repo_root")
+grep -Fq 'gum' <<<"$pkg_out"
+
+dash_out=$(env XDG_CONFIG_HOME="$test_root/config" NO_COLOR=1 python3 "$tui_bin" dashboard --repo "$repo_root" --ai-clients claude,antigravity)
+grep -Fq 'dotf' <<<"$dash_out"
+
+python3 - "$dotf_bin" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+text = Path(sys.argv[1]).read_text(encoding="utf-8")
+blocks = re.findall(r'\$TUI_CLI"\s+choose\b(.*?)(?:\)"\s*\|\||\n\telif)', text, flags=re.S)
+assert len(blocks) == 5, f"Expected 5 choose menus in executable_dotf, got {len(blocks)}"
+for block in blocks:
+    items = re.findall(r'--item\s+"([^"]+)"', block)
+    assert items, f"Menu block has no --item entries: {block!r}"
+    keys = []
+    for spec in items:
+        key = spec.split("|", 1)[0].strip().lower()
+        assert len(key) == 1, f"Invalid hotkey {key!r} in {spec!r}"
+        keys.append(key)
+    assert len(keys) == len(set(keys)), f"Duplicate hotkeys in menu block: {keys}"
+PY
+
+printf '%s\n' 'PASS: dotf usa el registro XDG, Chezmoi, TUI compartida y comandos sin perfiles'
