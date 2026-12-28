@@ -35,17 +35,19 @@ Design goals, in order:
 | Settings | `scripts/sync-ai.py` | managed keys in `~/.claude/settings.json` | managed keys in `~/.gemini/antigravity-cli/settings.json` | managed keys in `~/.codex/config.toml` |
 | MCP | `scripts/sync-ai.py` | `~/.claude.json` (`engram`; `openaiDeveloperDocs` only when `codex` is active) | `~/.gemini/config/mcp_config.json` (`engram`) | `config.toml` (`engram`, `openaiDeveloperDocs`) |
 
-Linux links skills to the checkout; Windows copies them. Rules, roles and hooks
-are regular files. Generated files carry a header: edit the source, never the copy.
+Linux links Claude and Antigravity skills to the checkout, while Codex writes
+managed skill directories (carrying generated `agents/openai.yaml`); Windows
+copies all skills. Rules, roles and hooks are regular files. Generated files
+carry a header: edit the source, never the copy.
 
 ## Guardrails (balanced for `full-access`)
 
 | Layer | Coverage | What it enforces |
 |---|---|---|
-| GitHub Branch Protection | Server-side *(all clients & `pull_request_create`)* | Recommended on `main` (currently unset on `jesus-molano/dotfiles`). |
-| Global Git `pre-push` (`home/dot_config/git/hooks/executable_pre-push` + forwarding wrappers) | Claude, Antigravity (including T3 Code), Codex & manual CLI | Blocks direct push to `main`/`master`/`development`, tags, remote deletes, and multi-ref pushes; allows `--force-with-lease` on feature branches. Forwards repository-local `.git/hooks/*` for `pre-push`, `pre-commit`, `prepare-commit-msg`, `commit-msg`, `post-commit`, `post-checkout`, `post-merge`, `pre-rebase`, `post-rewrite`, `pre-merge-commit`, `applypatch-msg`, `pre-applypatch`, `post-applypatch`, `pre-receive`, `update` and `post-receive` (other custom local hooks need their own wrapper or a repo-local `core.hooksPath`, which overrides the global setting). |
-| `ai/hooks/ai-guard.py` (`PreToolUse`, ~1,180 lines) | Claude Code, Codex, Antigravity App/CLI/IDE | Parses shell commands and tool paths directly (no raw-text fail-closed scan, no `workflow-grants` machinery). Blocks direct push to integration branches, `--force`/`-f`/`--mirror`/`--delete`/`--tags`/`--all`/`--prune`/`--follow-tags`/`--no-verify`, `+ref`/`:ref`, wildcards, tags, multi-ref, `gh repo delete`, `gh repo edit --visibility public`, `gh pr merge --admin`, destructive `gh api` repo/ref calls, `mcp__t3-code__pull_request_merge`, `stow` globs, recursive `rm` of `/`, `..`, `$HOME`, `~/.dotfiles`, or top-level HOME dirs, `find <root> -delete`, `op read/inject/item/document`, direct reads of `.env*` (except `.example`/`.template`/`.sample`/`.dist`/`.schema`/`.test`) and credential stores (including T3 `antigravity-oauth-token`). Allows commit messages, `grep`/`sed` regexes, `--env-file`, `--exclude`, `delegate_task` diffs, `engram` notes, and T3 `request_secret` (`secrets/files/<32hex>`) fed as stdin or `$(cat <file>)` to a consuming command (never displayed via `cat`/`Read`/`Grep`). |
-| `permissions.deny` / `permissions.ask` | Claude Code | Denies `.env*` (with `!` template negations), credential stores (including `~/.t3/userdata/providers/**/antigravity-oauth-token`), `~/.t3/userdata/secrets/*.bin`, `~/.t3/userdata/clerk/**`, `~/.t3/service.env`, and `mcp__t3-code__pull_request_merge`. Sets `ask: ["Workflow"]` instead of the retired `workflow-grants` hook system. |
+| GitHub Ruleset | Server-side *(all clients & `pull_request_create`)* | Active on `main` (`id: 25757404`): enforces `deletion`, `non_fast_forward`, `pull_request` (currently `0` required approving reviews), and required status checks (`reproducible`, `Native Windows AI copies (standalone + Chezmoi)`). Because approving reviews are `0`, local merge blocks remain essential against accidental agent merges. |
+| Global Git `pre-push` (`home/dot_config/git/hooks/executable_pre-push` + forwarding wrappers) | Linux *(Chezmoi)* & Windows *(`sync-ai.py`, preserving any custom `core.hooksPath`)* | Blocks direct push to `main`/`master`/`development`, tags, remote deletes, and multi-ref pushes; allows `--force-with-lease` on feature branches. Forwards repository-local `.git/hooks/*` for `pre-push`, `pre-commit`, `prepare-commit-msg`, `commit-msg`, `post-commit`, `post-checkout`, `post-merge`, `pre-rebase`, `post-rewrite`, `pre-merge-commit`, `applypatch-msg`, `pre-applypatch`, `post-applypatch`, `pre-receive`, `update` and `post-receive` (other custom local hooks need their own wrapper or a repo-local `core.hooksPath`, which overrides the global setting). |
+| `ai/hooks/ai-guard.py` (`PreToolUse`) | Claude Code, Codex, Antigravity App/CLI/IDE | **Anti-accident guardrail, not an OS sandbox**: indirect reads (such as `python3 -c`, `node -e`, or shell variable expansion) are outside its threat model; real secret isolation relies on `with-secrets` and server-side GitHub Rulesets. Parses shell commands and tool paths directly (fail-closed when syntax cannot be parsed). Tracks `git switch`/`checkout` branch targets within chained commands (`git checkout -- <file>` does not suppress checking `main`), blocks direct push to integration branches, `--force`/`-f`/`--mirror`/`--delete`/`--tags`/`--all`/`--prune`/`--follow-tags`/`--no-verify`, `+ref`/`:ref`, wildcards, tags, multi-ref, `-c core.hooksPath`/`git config core.hooksPath` overrides, `gh repo delete`, `gh repo edit --visibility public`, all `gh pr merge` calls, PR merge/auto-merge and destructive `gh api` repo/ref calls (REST and GraphQL), `mcp__t3-code__pull_request_merge`, `stow` globs, recursive `rm` of `/`, `..`, `$HOME`, `~/.dotfiles`, `.git`, or top-level HOME dirs, `find <root> -delete`, `mkfs*`/`mke2fs`/`wipefs`, `dd of=/dev/...` (excluding pseudo-devices), `op read/inject/item/document`, direct reads of `.env*` (except `.example`/`.template`/`.sample`/`.dist`/`.schema`/`.test`) and credential stores (including T3 `antigravity-oauth-token`). Allows commit messages, `grep`/`sed` regexes, `--env-file`, `--exclude`, `delegate_task` diffs, `engram` notes, and T3 `request_secret` (`secrets/files/<32hex>`) fed as stdin or `$(cat <file>)` to a consuming command (never displayed via `cat`/`Read`/`Grep`). |
+| `permissions.deny` / `permissions.ask` | Claude Code, Antigravity CLI & Codex | Claude denies `.env*` (with `!` template negations), credential stores (including `~/.t3/userdata/providers/**/antigravity-oauth-token`), `~/.t3/userdata/secrets/*.bin`, `~/.t3/userdata/clerk/**`, `~/.t3/service.env`, and `mcp__t3-code__pull_request_merge`, and sets `ask` for `Workflow`, `Bash(git reset --hard)`, `Bash(git reset --hard *)`, and `Bash(git clean *)`. Antigravity CLI denies `$HOME` credential stores (including `.t3/userdata/providers`) plus exact workspace-relative `.env`, `.env.local`, `.env.production`, and `.env.development` (filename globs are unsupported in Antigravity path rules). Codex intentionally keeps `sandbox_mode = "danger-full-access"` (aligned with `home/dot_codex/config.template.toml` and `approval_policy = "never"`, so worktree `.git` writes and network remain functional when Codex is enabled). |
 | `ai/hooks/project-gate.py` (`~340` lines) | Claude Code & Antigravity App/CLI/IDE | Purely deterministic: runs local `ai.format` (`PostToolUse`, never blocks) and local `ai.check` (`Stop` and `PreToolUse` on `git commit`) only when configured via `git config --local` and the tree fingerprint changed. No transcript parser and no verification reminders. |
 
 Previously managed Claude `sandbox.*` keys and `workflow-grants` entries are
@@ -105,9 +107,20 @@ in `scripts/ai_sources.py`:
   `playwright-cli`, `research-primary-sources`, `review-web-pr`,
   `spec-and-standards-review`, `systematic-debugging`,
   `verification-before-completion`.
-- **Named (3):** `test-driven-development`, `verify`, `verify-web-change`.
-- **User-only `/name` (4):** `codebase-design`, `domain-modeling`, `full-stop`,
-  `ui-craft`.
+- **Named (3):** `test-driven-development`, `verify` *(kept because Claude Code v2.1.286+ automatically invokes a skill named `verify` before commits; `name-only` on Claude, excluded on Antigravity)*, `verify-web-change`.
+- **User-only `/name` (4):** `codebase-design`, `domain-modeling`, `full-stop`, `ui-craft`.
+
+Codex `agents/openai.yaml` metadata is generated dynamically at sync time from
+`scripts/ai_sources.py` (`codex_openai_yaml()`) rather than checked in per skill.
+
+## Maintenance & pruning policy
+
+- **Failure-driven changes only (Hashimoto rule):** add new rules, scripts, or
+  guard checks only in response to a concrete observed failure, noting the
+  source/reason.
+- **Expansion freeze (30–60 days):** avoid growing `ai/` or `scripts/` with
+  speculative abstractions; after 60 days, review unused skills (starting with
+  `codebase-design` and `domain-modeling`) for pruning.
 
 ## Deploy, evaluate and recover
 
@@ -160,6 +173,7 @@ trigger depends on repository inspection): `babysit-pr`, `browser-check`,
   [hooks](https://antigravity.google/docs/hooks)
 - T3 Code: [schema](https://t3.codes/schema/t3.json)
 - Playwright CLI: <https://github.com/microsoft/playwright-cli> (vendored `0.1.22` in `ai/skills/playwright-cli/SOURCE.json`)
-- Community: [Trail of Bits guardrails](https://github.com/trailofbits/claude-code-config),
+- Community: [t3dotgg/tstack](https://github.com/t3dotgg/tstack) (MIT; provenance noted in `SOURCE.md` for `council`, `full-stop`, `file-pr`, `babysit-pr`, and `catch-up`),
+  [Trail of Bits guardrails](https://github.com/trailofbits/claude-code-config),
   [Anthropic containment](https://www.anthropic.com/engineering/how-we-contain-claude),
   [Mitchell Hashimoto](https://mitchellh.com/writing/my-ai-adoption-journey)

@@ -87,7 +87,9 @@ class GuardTest(unittest.TestCase):
             "git stash push -m wip",
             "gh api -X DELETE repos/o/r/issues/comments/42",
             "gh pr view 12",
-            "gh pr merge 12 --squash",
+            "git config --get core.hooksPath",
+            "dd if=/dev/zero of=/dev/null bs=1M count=1",
+            "rm -rf .gitignore",
             "timeout 10 grep -rn \"\\.env\" src",
             "timeout 10 find . -name .env",
             "sudo find / -name .env",
@@ -138,6 +140,15 @@ class GuardTest(unittest.TestCase):
             "git push origin :old",
             "FOO=1 git push origin +feat/x",
             "git push origin a b",
+            "git -c core.hooksPath=/dev/null push origin feat/x",
+            "git -ccore.hooksPath=/dev/null push origin feat/x",
+            "git config --global core.hooksPath /dev/null",
+            "git config --unset core.hooksPath",
+            "git config --file f core.hooksPath x",
+            "git config --type path core.hooksPath x",
+            "git config --remove-section core",
+            "git config remove-section core",
+            "echo 'unterminated",
             "git -c alias.p='push --force' p origin feat/x",
             "git config alias.pf 'push --force'",
             "git config remote.origin.mirror true",
@@ -158,16 +169,31 @@ class GuardTest(unittest.TestCase):
                 "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false",
             ]
             subprocess.run(["git", "init", "-q", "-b", "main", repo], check=True)
-            subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+            (Path(repo) / "README.md").write_text("init\n", encoding="utf-8")
+            subprocess.run([*git, "add", "README.md"], check=True)
+            subprocess.run([*git, "commit", "-q", "-m", "add readme"], check=True)
             subprocess.run([*git, "tag", "stable"], check=True)
             self.assertBlocked("git push", "main/master/development", cwd=repo)
             self.assertBlocked("git push origin HEAD", "main/master/development", cwd=repo)
             self.assertBlocked("git push origin stable", "tag", cwd=repo)
-            # Switching branch earlier in the same command defers implicit HEAD check to pre-push.
+            # Track switched branch targets in the same command rather than skipping the check.
             self.assertAllowed("git switch -c feat/x && git push -u origin HEAD", cwd=repo)
             self.assertBlocked("git switch -c feat/x && git push origin main", "main/master/development", cwd=repo)
+            self.assertBlocked("git checkout main && git push", "main/master/development", cwd=repo)
+            self.assertBlocked("git switch main && git push -u origin HEAD", "main/master/development", cwd=repo)
+            self.assertBlocked("git checkout - && git push", "ambiguous branch switch", cwd=repo)
+            self.assertBlocked("git checkout -- README.md && git push", "main/master/development", cwd=repo)
+            self.assertBlocked("git checkout README.md && git push", "main/master/development", cwd=repo)
+            self.assertBlocked("git checkout main README.md && git push", "main/master/development", cwd=repo)
+            self.assertBlocked("git checkout HEAD && git push", "main/master/development", cwd=repo)
+            (Path(repo) / "README.md").unlink()
+            self.assertBlocked("git checkout README.md && git push", "main/master/development", cwd=repo)
+            (Path(repo) / "README.md").write_text("init\n", encoding="utf-8")
             subprocess.run([*git, "checkout", "-q", "-b", "feat/ok"], check=True)
             self.assertAllowed("git push", cwd=repo)
+            self.assertAllowed("git checkout main -- README.md && git push", cwd=repo)
+            self.assertBlocked("git checkout -t origin/main && git push", "main/master/development", cwd=repo)
+            self.assertBlocked("git switch -t origin/main && git push", "main/master/development", cwd=repo)
             self.assertAllowed("git push --force-with-lease origin feat/ok", cwd=repo)
 
     def test_destructive_filesystem_and_github_commands_are_blocked(self):
@@ -175,10 +201,13 @@ class GuardTest(unittest.TestCase):
         for target in (
             "~", "$HOME", "/", "/*", "..", "../..", "~/.dotfiles",
             "~/Documents", "~/Documents/*", "~/Desktop", "~/.config", "~/.config/*", "~/.dotfiles/*",
-            "~/.ssh", str(Path.home()),
+            "~/.ssh", str(Path.home()), ".git", ".git/*", "sub/.git",
         ):
             self.assertBlocked(f"rm -rf {target}", "recursive deletion")
         self.assertBlocked("sudo rm -r --no-preserve-root /", "recursive deletion")
+        self.assertBlocked("mkfs.ext4 /dev/sdb1", "formatting disks")
+        self.assertBlocked("wipefs -a /dev/sdb", "formatting disks")
+        self.assertBlocked("dd if=/dev/zero of=/dev/sda bs=4M", "block devices")
         self.assertBlocked("find ~ -name '*.tmp' -delete", "find -delete")
         self.assertBlocked("find -L ~ -delete", "find -delete")
         self.assertBlocked("find .. -delete", "find -delete")
@@ -189,9 +218,17 @@ class GuardTest(unittest.TestCase):
             "gh repo delete o/r --yes",
             "gh repo edit o/r --visibility public",
             "gh repo edit o/r --visibility=public",
+            "gh pr merge 12",
+            "gh pr merge 12 --squash",
+            "gh -R o/r pr merge 5 --squash",
             "gh pr merge 12 --admin",
             "gh -R a/b pr merge 3 --admin",
             "gh -Ra/b pr merge 1 --admin",
+            "gh api -X PUT repos/o/r/pulls/12/merge",
+            "gh api -X PUT repos/a/b/pulls/$N/merge",
+            "gh api -X PUT https://api.github.com/repos/a/b/pulls/12/merge",
+            "gh api graphql -f query='mutation { mergePullRequest(input:{pullRequestId:\"x\"}) { clientMutationId } }'",
+            "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input:{pullRequestId:\"x\"}) { clientMutationId } }'",
             "gh api -X DELETE repos/o/r",
             "gh api -X=DELETE repos/o/r/",
             "gh api repos/o/r/git/refs -f ref=refs/tags/v1 -f sha=abc",
@@ -408,6 +445,7 @@ class PowerShellGuardTest(unittest.TestCase):
             result = powershell("git switch -c feat/x && git push -u origin HEAD", cwd=repo)
             self.assertEqual((result.returncode, result.stderr), (0, ""))
             self.assertEqual(powershell("git switch -c feat/x && git push origin main", cwd=repo).returncode, 2)
+            self.assertEqual(powershell("git checkout main; git push", cwd=repo).returncode, 2)
 
 
 class StatusLineTest(unittest.TestCase):

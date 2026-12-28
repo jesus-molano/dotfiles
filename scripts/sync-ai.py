@@ -21,8 +21,7 @@ from pathlib import Path
 import tomllib
 from ai_sources import (
     ANTIGRAVITY_EXCLUDED_SKILLS, NAMED_SKILLS, USER_SKILLS, ROOT, LINUX_SKILLS,
-    RETIRED, RETIRED_ROLES, RETIRED_SKILLS,
-    hook_scripts, instructions, roles,
+    codex_openai_yaml, hook_scripts, instructions, roles,
 )
 
 MISSING = {"$absent": True}
@@ -67,19 +66,25 @@ ANTIGRAVITY_DENY_READ_REL = (
     ".ssh", ".gnupg", ".aws", ".git-credentials", ".config/gh/hosts.yml",
     ".claude.json", ".claude/.credentials.json", ".codex/auth.json",
     ".config/antigravity/byok-secrets.json", ".gemini/antigravity/byok-secrets.json",
-    ".t3/userdata/secrets", ".t3/userdata/clerk", ".t3/service.env",
+    ".t3/userdata/secrets", ".t3/userdata/clerk", ".t3/userdata/providers", ".t3/service.env",
 )
+# Antigravity denies exact workspace-relative paths (filename globs like *.env are unsupported).
+ANTIGRAVITY_DENY_READ_WORKSPACE = (".env", ".env.local", ".env.production", ".env.development")
 ANTIGRAVITY_DENY_WRITE_REL = ()
+CLAUDE_ASK = (
+    "Workflow",
+    "Bash(git reset --hard)",
+    "Bash(git reset --hard *)",
+    "Bash(git clean *)",
+)
 def optional_notifier(program: str, otherwise: str = "") -> str:
-    """Hook command for machines with only the AI layer, where Stow never installed the notifier:
+    """Hook command for machines with only the AI layer, where the notifier is not installed:
     there it runs `otherwise`, or nothing."""
     fallback = f"else {otherwise}; " if otherwise else ""
     return f"if command -v {program} >/dev/null; then {program}; {fallback}fi"
 
 
 NOTIFY = {"hooks": [{"type": "command", "command": optional_notifier("claude-notify"), "timeout": 5}]}
-# The entry of earlier syncs: owned by ledgers with the old `notify` flag, and adopted without a ledger.
-LEGACY_NOTIFY = {"hooks": [{"type": "command", "command": "claude-notify", "timeout": 5}]}
 # Antigravity reads a decision from every Stop hook, as antigravity-notify prints.
 ANTIGRAVITY_NOTIFY = optional_notifier("antigravity-notify", """echo '{"decision":"stop"}'""")
 CLAUDE_KEYS = {
@@ -252,14 +257,15 @@ def restore(path: Path, value: dict) -> None:
         atomic_file(path, base64.b64decode(value["data"]), value.get("mode", 0o600))
         return
     if kind == "dir" and value.get("entries") == {}:
-        if path.is_symlink() or path.is_file():
+        if path.is_symlink():
+            path.unlink()
+        elif path.is_file():
             raise ValueError(f"Folders are updated file by file, never replaced: {path}")
         path.mkdir(parents=True, exist_ok=True)
         return
-    if kind == "dir" or (path.is_dir() and not path.is_symlink()):
-        if kind != "absent":
-            raise ValueError(f"Folders are updated file by file, never replaced: {path}")
     if kind == "link":
+        if path.is_dir() and not path.is_symlink():
+            remove_empty_dirs(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_name(".ai-link-" + uuid.uuid4().hex)
         try:
@@ -269,6 +275,9 @@ def restore(path: Path, value: dict) -> None:
             if temporary.is_symlink():
                 temporary.unlink()
         return
+    if kind == "dir" or (path.is_dir() and not path.is_symlink()):
+        if kind != "absent":
+            raise ValueError(f"Folders are updated file by file, never replaced: {path}")
     if path.is_symlink() or path.is_file():
         path.unlink()
     elif path.is_dir():
@@ -335,23 +344,14 @@ class Sync:
         # Same place on every platform: %USERPROFILE%\.local\state is not virtualized
         # by MSIX, unlike AppData\Local (Claude Desktop and Codex are MSIX apps).
         self.state_dir = self.home / ".local/state/dotfiles/ai"
-        self.legacy_state_dirs = ([self.home / "AppData/Local/dotfiles/ai",
-                                   *sorted(self.home.glob("AppData/Local/Packages/*/LocalCache/Local/dotfiles/ai"))]
-                                  if platform == "windows" else [])
         self.state_path = self.state_dir / "managed.json"
         safe_path(self.state_path, self.home)
         self.state_source = self.state_path
-        if not self.state_path.exists():
-            # Carry the ledger over from the old Windows location; the next apply
-            # writes it to the new one and leaves the old file untouched.
-            self.state_source = next((d / "managed.json" for d in self.legacy_state_dirs
-                                      if (d / "managed.json").is_file()), self.state_path)
         self.state = read_json(self.state_source)
         self.next_state = copy.deepcopy(self.state)
         self.operations = []
         self.asset_expected = {}
         self.baselines = {}
-        self.migration = read_json(self.root / "ai/migration.json")
 
     def _safe_text_diff(self, path: Path, current: dict, desired: dict) -> str:
         """Return a bounded unified diff only for regular non-secret text files."""
@@ -427,6 +427,7 @@ class Sync:
         current = self.observe(path)
         key = str(path.relative_to(self.home))
         previous = self.state.get(key)
+        replaced = False
         if previous and not equivalent(current, previous["value"]) and not equivalent(current, desired):
             if self.interactive:
                 action = self._resolve_asset_conflict(path, current, desired, "Conflict: managed file modified", False)
@@ -434,6 +435,8 @@ class Sync:
                     self.skipped.append(str(path))
                     self.next_state[key] = previous
                     return
+                if action == "replace":
+                    replaced = True
             else:
                 raise ValueError(f"Conflict: managed file modified: {path}")
         empty_container = current == {"kind": "dir", "entries": {}} and desired["kind"] == "dir"
@@ -445,6 +448,8 @@ class Sync:
                 action = self._resolve_asset_conflict(path, current, desired, "Conflict: foreign target", is_recognized)
                 if action == "adopt":
                     self.adopted.append(str(path))
+                elif action == "replace":
+                    replaced = True
                 elif action == "skip":
                     self.skipped.append(str(path))
                     return
@@ -453,9 +458,18 @@ class Sync:
         self.next_state[key] = {"value": desired}
         self.asset_expected[str(path)] = desired
         if not equivalent(current, desired):
-            self.asset_operations(path, current, desired)
+            allow_link_to_dir = bool(
+                (previous or legacy or replaced or str(path) in self.adopted)
+                and current["kind"] == "link"
+                and desired["kind"] == "dir"
+            )
+            self.asset_operations(path, current, desired, allow_link_to_dir=allow_link_to_dir)
 
-    def asset_operations(self, path: Path, current: dict, desired: dict):
+    def asset_operations(self, path: Path, current: dict, desired: dict, *, allow_link_to_dir: bool = False):
+        if current["kind"] == "link" and desired["kind"] == "dir" and allow_link_to_dir:
+            self.operations.append({"path": str(path), "before": current, "after": {"kind": "dir", "entries": {}}})
+            self.asset_operations(path, {"kind": "absent"}, desired)
+            return
         if current["kind"] == "dir" or desired["kind"] == "dir":
             if current["kind"] not in {"dir", "absent"} or desired["kind"] not in {"dir", "absent"}:
                 raise ValueError(f"Folder type change needs review: {path}")
@@ -560,8 +574,6 @@ class Sync:
         """
         previous = self.state.get(str(path.relative_to(self.home)), {})
         owned = [(tuple(route), entry) for route, entry in previous.get("entries", [])]
-        if previous.get("notify") or self.adopt and not previous:
-            owned.append((("hooks", "Stop"), LEGACY_NOTIFY))
         skipped_entries = []
         for route, entry in owned:
             current = get(original, route)
@@ -608,17 +620,24 @@ class Sync:
             return Path(os.path.abspath(os.path.join(path.parent, value["target"]))).is_relative_to(self.root)
         if value["kind"] == "dir":
             files = []
-            def walk(node):
-                for child in node.get("entries", {}).values():
+            def walk(node, prefix=""):
+                for name, child in node.get("entries", {}).items():
+                    rel = f"{prefix}/{name}" if prefix else name
                     if child["kind"] == "dir":
-                        walk(child)
+                        walk(child, rel)
                     elif child["kind"] == "file":
-                        files.append(base64.b64decode(child["data"]))
+                        files.append((rel, base64.b64decode(child["data"])))
                     else:
-                        files.append(None)
+                        files.append((rel, None))
             walk(value)
             blobs = self.history_blobs()
-            return bool(files) and all(data is not None and known_blob(data, blobs) for data in files)
+            return bool(files) and all(
+                data is not None and (
+                    (rel == "agents/openai.yaml" and data.startswith(b"# Generated by scripts/sync-ai.py from ai/skills."))
+                    or known_blob(data, blobs)
+                )
+                for rel, data in files
+            )
         if value["kind"] != "file":
             return False
         data = base64.b64decode(value["data"])
@@ -628,52 +647,58 @@ class Sync:
             return (self.root / "ai/roles" / f"{path.stem}.json").is_file()
         return known_blob(data, self.history_blobs())
 
-    def known_legacy_file(self, path, source):
-        if path.is_symlink():
-            return path.resolve() == source.resolve()
-        if path.is_file():
-            return hashlib.sha256(path.read_bytes()).hexdigest() == self.migration.get(str(source.relative_to(self.root)))
-        return False
+    def _skill_description(self, source: Path) -> str:
+        text = (source / "SKILL.md").read_text(encoding="utf-8")
+        match = re.match(r"\A---\r?\n(.*?)\r?\n---\r?\n", text, re.DOTALL)
+        if not match:
+            raise ValueError(f"Missing frontmatter in {source / 'SKILL.md'}")
+        for line in match.group(1).splitlines():
+            if line.startswith("description:"):
+                raw = line.split(":", 1)[1].strip()
+                if raw.startswith('"'):
+                    return str(json.loads(raw)).strip()
+                if raw.startswith("'") and raw.endswith("'"):
+                    return raw[1:-1].replace("''", "'").strip()
+                return raw
+        raise ValueError(f"Missing description in {source / 'SKILL.md'}")
+
+    def _retire_unlisted_assets(self, folder_rel: str, active_rels: set[str], *, direct_child_only: bool = False) -> None:
+        prefix = folder_rel + "/"
+        for rel, entry in list(self.state.items()):
+            norm_rel = rel.replace("\\", "/")
+            if not norm_rel.startswith(prefix) or norm_rel in active_rels:
+                continue
+            rest = norm_rel[len(prefix):]
+            if direct_child_only and "/" in rest:
+                continue
+            if entry.get("value", {}).get("kind", "absent") != "absent":
+                self.asset(self.home / norm_rel, {"kind": "absent"})
 
     def skills(self, client):
         folders = {"codex": ".agents/skills", "claude": ".claude/skills", "antigravity": ".gemini/config/skills"}
-        folder = self.home / folders[client]
+        folder_rel = folders[client]
+        folder = self.home / folder_rel
+        active_rels: set[str] = set()
         for source in sorted((self.root / "ai/skills").iterdir()):
             if not source.is_dir() or (self.platform == "windows" and source.name in LINUX_SKILLS):
                 continue
             if client == "antigravity" and source.name in ANTIGRAVITY_EXCLUDED_SKILLS:
                 continue
-            # Generated bytecode is not a skill asset. Backups and observed
-            # destinations still use complete snapshots for safe rollback.
-            value = snapshot(source, skip_python_cache=True)
             if any(p.is_symlink() for p in source.rglob("*")):
                 raise ValueError(f"Skill source contains links: {source}")
             target = folder / source.name
-            desired = value if self.platform == "windows" else {"kind": "link", "target": str(source)}
-            legacy = target.is_symlink() and target.resolve() == self.root / "codex/.agents/skills" / source.name
-            self.asset(target, desired, legacy)
-        for name in RETIRED:
-            target = folder / name
-            if target.is_symlink() and target.resolve() in {
-                self.root / "codex/.agents/skills" / name,
-                self.home / "dev/project-atlas/skills" / name,
-            }:
-                self.asset(target, {"kind": "absent"}, legacy=True)
-            elif target.exists() or target.is_symlink():
-                raise ValueError(f"Review the foreign Atlas skill before retiring it: {target}")
-        for name in sorted(RETIRED_SKILLS):
-            target = folder / name
-            rel = str(target.relative_to(self.home))
-            linked_here = target.is_symlink() and target.resolve() == (self.root / "ai/skills" / name).resolve()
-            if rel in self.state or linked_here:
-                self.asset(target, {"kind": "absent"}, legacy=linked_here)
-        if client == "antigravity":
-            for name in sorted(ANTIGRAVITY_EXCLUDED_SKILLS):
-                target = folder / name
-                rel = str(target.relative_to(self.home))
-                linked_here = target.is_symlink() and target.resolve() == (self.root / "ai/skills" / name).resolve()
-                if rel in self.state or linked_here:
-                    self.asset(target, {"kind": "absent"}, legacy=linked_here)
+            if client == "codex":
+                # Generate agents/openai.yaml at sync time so skills keep a single routing source.
+                value = snapshot(source, skip_python_cache=True)
+                yaml_text = codex_openai_yaml(source.name, self._skill_description(source))
+                agents_dir = value["entries"].setdefault("agents", {"kind": "dir", "entries": {}})
+                agents_dir["entries"]["openai.yaml"] = file_value(yaml_text)
+                desired = value
+            else:
+                desired = snapshot(source, skip_python_cache=True) if self.platform == "windows" else {"kind": "link", "target": str(source)}
+            active_rels.add(f"{folder_rel}/{source.name}")
+            self.asset(target, desired)
+        self._retire_unlisted_assets(folder_rel, active_rels, direct_child_only=True)
 
     def local_rules(self) -> str | None:
         # Read relative to self.home (never XDG_CONFIG_HOME or AppData\Local) so tests
@@ -692,12 +717,12 @@ class Sync:
         base = self.home / ".claude"
         local_rules = self.local_rules()
         self.asset(base / "CLAUDE.md", file_value(instructions("claude", self.platform, self.root, local_rules)))
+        active_roles: set[str] = set()
         for name, text in roles("claude", self.platform, self.root).items():
-            self.asset(base / "agents" / name, file_value(text))
-        for name in sorted(RETIRED_ROLES):
-            target = base / "agents" / f"{name}.md"
-            if str(target.relative_to(self.home)) in self.state:
-                self.asset(target, {"kind": "absent"})
+            target = base / "agents" / name
+            active_roles.add(f".claude/agents/{name}")
+            self.asset(target, file_value(text))
+        self._retire_unlisted_assets(".claude/agents", active_roles, direct_child_only=True)
         for name, text in hook_scripts(self.root).items():
             self.asset(base / "hooks" / name, file_value(text))
         path = base / "settings.json"
@@ -714,24 +739,15 @@ class Sync:
         settings_rel = str(path.relative_to(self.home))
         settings_state = self.state.get(settings_rel, {})
         settings_keys = settings_state.get("keys", [])
-        # Retire previously managed sandbox.* keys cleanly without disturbing user-owned sandbox config.
         for item in settings_keys:
             route = tuple(item.get("path", []))
-            if route[:1] == ("sandbox",) and get(original, route) == item.get("value"):
-                node = desired
-                for part in route[:-1]:
-                    node = node.get(part) if isinstance(node, dict) else None
-                if isinstance(node, dict):
-                    node.pop(route[-1], None)
+            if len(route) == 2 and route[0] == "skillOverrides" and route not in keys:
+                desired.get("skillOverrides", {}).pop(route[1], None)
                 keys[route] = MISSING
-        for name in sorted(RETIRED_SKILLS):
-            if any(item.get("path") == ["skillOverrides", name] for item in settings_keys):
-                desired.get("skillOverrides", {}).pop(name, None)
-                keys[("skillOverrides", name)] = MISSING
         guard_hook = {"type": "command", "command": hook_command(self.home, self.platform, "ai-guard.py"), "timeout": 10}
         guard = {"matcher": GUARD_MATCHER, "hooks": [guard_hook]}
         wanted = [(("permissions", "deny"), rule) for rule in DENY]
-        wanted.append((("permissions", "ask"), "Workflow"))
+        wanted += [(("permissions", "ask"), rule) for rule in CLAUDE_ASK]
         wanted.append((("hooks", "PreToolUse"), guard))
         wanted += [(("autoMode", "soft_deny"), rule) for rule in AUTO_SOFT_DENY]
         # Per-project gate: runs ai.format / ai.check only where configured in local Git config.
@@ -745,18 +761,6 @@ class Sync:
         if self.platform == "linux":
             wanted.append((("hooks", "Stop"), NOTIFY))
         entries = self.managed_entries(path, original, desired, wanted)
-        # Drop empty sandbox containers left behind after removing previously managed sandbox keys/entries.
-        for sandbox_route in (("sandbox", "filesystem"), ("sandbox",)):
-            if any(tuple(item.get("path", []))[:1] == ("sandbox",) for item in settings_keys):
-                node = get(desired, sandbox_route)
-                if isinstance(node, dict):
-                    for child_key in list(node):
-                        if node[child_key] == [] or node[child_key] == {}:
-                            node.pop(child_key, None)
-                    if not node:
-                        parent = get(desired, sandbox_route[:-1]) if len(sandbox_route) > 1 else desired
-                        if isinstance(parent, dict):
-                            parent.pop(sandbox_route[-1], None)
         self.merged(path, original, desired, keys, json_text(desired))
         self.next_state[settings_rel]["entries"] = entries
         path = self.home / ".claude.json"
@@ -800,21 +804,6 @@ class Sync:
             for field, value in expected.items():
                 keys[route + (field,)] = value
                 put(desired, route + (field,), value)
-        # Retire only the named integrations, leaving all other connections untouched.
-        desired.get("mcpServers", {}).pop("component-atlas", None)
-        keys[("mcpServers", "component-atlas")] = MISSING
-        old_linear = get(original, ("mcpServers", "linear"))
-        linear_owned = any(
-            item.get("path", [])[:2] == ["mcpServers", "linear"]
-            for item in self.state.get(".claude.json", {}).get("keys", [])
-        )
-        if old_linear == {"type": "http", "url": "https://mcp.linear.app/mcp/readonly"}:
-            desired.get("mcpServers", {}).pop("linear", None)
-            keys[("mcpServers", "linear")] = MISSING
-        elif linear_owned:
-            if old_linear != MISSING:
-                raise ValueError(f"Conflict: managed key modified: {path} (mcpServers.linear)")
-            keys[("mcpServers", "linear")] = MISSING
         self.merged(path, original, desired, keys, json_text(desired))
         self.skills("claude")
 
@@ -823,32 +812,19 @@ class Sync:
         # always written as regular files with local_rules merged in directly.
         base = self.home / ".codex"
         local_rules = self.local_rules()
-        legacy_agents_md = self.root / "codex/.codex/AGENTS.md"
         agents_target = base / "AGENTS.md"
-        agents_legacy = self.known_legacy_file(agents_target, legacy_agents_md) or (
-            agents_target.is_symlink() and agents_target.resolve() == legacy_agents_md.resolve()
-        )
         desired = file_value(instructions("codex", self.platform, self.root, local_rules))
-        self.asset(agents_target, desired, agents_legacy)
+        self.asset(agents_target, desired)
         override = base / "AGENTS.override.md"
         override_rel = str(override.relative_to(self.home))
         if override_rel in self.state and self.state[override_rel].get("value", {}).get("kind", "absent") != "absent":
             self.asset(override, {"kind": "absent"})
-        role_files = roles("codex", self.platform, self.root)
-        for name, text in role_files.items():
-            legacy_role = self.root / "codex/.codex/agents" / name
+        active_roles: set[str] = set()
+        for name, text in roles("codex", self.platform, self.root).items():
             target_role = base / "agents" / name
-            role_legacy = self.known_legacy_file(target_role, legacy_role) or (
-                target_role.is_symlink() and target_role.resolve() == legacy_role.resolve()
-            )
-            self.asset(target_role, file_value(text), role_legacy)
-        for name in sorted(RETIRED_ROLES):
-            target = base / "agents" / f"{name}.toml"
-            rel = str(target.relative_to(self.home))
-            source = self.root / "codex/.codex/agents" / f"{name}.toml"
-            legacy = target.is_symlink() and target.resolve() == source.resolve()
-            if rel in self.state or legacy:
-                self.asset(target, {"kind": "absent"}, legacy)
+            active_roles.add(f".codex/agents/{name}")
+            self.asset(target_role, file_value(text))
+        self._retire_unlisted_assets(".codex/agents", active_roles, direct_child_only=True)
         # Same guard as Claude: Codex hooks.json uses the same schema and stdin
         # contract. Codex runs a new user hook only after it is trusted in /hooks.
         guard_script = hook_scripts(self.root)["ai-guard.py"]
@@ -867,12 +843,10 @@ class Sync:
         # Reuse the existing line-preserving merger, with platform-specific notification.
         if self.platform == "windows":
             mod["DESIRED_TOP"].pop("notify", None)
-            # render's desired_state is Linux-specific; use the same set_key contract.
         lines = raw.splitlines(keepends=True)
         if lines and not lines[-1].endswith("\n"):
             lines[-1] += "\n"
         keys = {}
-        mod["drop_retired_models"](lines)
         for key, value in mod["DEFAULT_TOP"].items():
             if key not in original:
                 mod["set_key"](lines, None, key, value)
@@ -886,42 +860,7 @@ class Sync:
             for key, value in fields.items():
                 mod["set_key"](lines, section, key, value)
                 keys[(section, key)] = True
-        # Only a normal named TOML table is removed. Complex forms fail closed below.
         raw = "".join(lines)
-        raw = re.sub(r'^\[mcp_servers\.(?:component-atlas|"component-atlas")(?:\.[^\]]+)?\][^\n]*\n.*?(?=^\[|\Z)', '', raw, flags=re.M | re.S)
-        current = tomllib.loads(raw)
-        if not isinstance(current.get("mcp_servers", {}), dict):
-            raise ValueError("mcp_servers must be a table; configuration kept")
-        if "component-atlas" in current.get("mcp_servers", {}):
-            raise ValueError("Complex Atlas MCP format: needs an explicit migration")
-        retired_codex_mcps = []
-        codex_state_keys = self.state.get(str(path.relative_to(self.home)), {}).get("keys", [])
-        for retired_name, retired_url in (
-            ("linear", "https://mcp.linear.app/mcp/readonly"),
-            ("linear-write", "https://mcp.linear.app/mcp"),
-        ):
-            old = current.get("mcp_servers", {}).get(retired_name)
-            owned = any(item.get("path", [])[:2] == ["mcp_servers", retired_name] for item in codex_state_keys)
-            allowed_fields = {"url"} if retired_name == "linear" else {"url", "enabled"}
-            matches_retired = (
-                isinstance(old, dict)
-                and old.get("url") == retired_url
-                and set(old) <= allowed_fields
-                and (retired_name != "linear-write" or old.get("enabled") is False)
-            )
-            if matches_retired:
-                raw = re.sub(
-                    rf'^\[mcp_servers\.(?:{re.escape(retired_name)}|"{re.escape(retired_name)}"|\'{re.escape(retired_name)}\')(?:\.[^\]]+)?\][^\n]*\n.*?(?=^\[|\Z)',
-                    '', raw, flags=re.M | re.S,
-                )
-                if retired_name in tomllib.loads(raw).get("mcp_servers", {}):
-                    raise ValueError(f"Complex {retired_name} MCP format: needs an explicit migration")
-                retired_codex_mcps.append(retired_name)
-            elif owned:
-                if old is not None:
-                    raise ValueError(f"Conflict: managed key modified: {path} (mcp_servers.{retired_name})")
-                retired_codex_mcps.append(retired_name)
-        lines = raw.splitlines(keepends=True)
         current = tomllib.loads(raw)
         if not isinstance(current.get("mcp_servers", {}), dict):
             raise ValueError("mcp_servers must be a table; configuration kept")
@@ -944,9 +883,6 @@ class Sync:
             keys[("mcp_servers", name, "command")] = True
             keys[("mcp_servers", name, "args")] = True
         raw = "".join(lines)
-        keys[("mcp_servers", "component-atlas")] = MISSING
-        for retired_name in retired_codex_mcps:
-            keys[("mcp_servers", retired_name)] = MISSING
         self.merged(path, original, tomllib.loads(raw), keys, raw)
         self.skills("codex")
 
@@ -957,15 +893,6 @@ class Sync:
         gemini = self.home / ".gemini"
         base = gemini / "config"
         self.asset(gemini / "AGENTS.md", file_value(instructions("antigravity", self.platform, self.root, self.local_rules())))
-        legacy_agents = base / "AGENTS.md"
-        legacy_rel = str(legacy_agents.relative_to(self.home))
-        legacy_managed = legacy_rel in self.state and self.state[legacy_rel].get("value", {}).get("kind", "absent") != "absent"
-        if legacy_managed:
-            self.asset(legacy_agents, {"kind": "absent"})
-        else:
-            legacy_current = self.observe(legacy_agents)
-            if legacy_current["kind"] in {"file", "link"} and self.recognized(legacy_agents, legacy_current):
-                self.asset(legacy_agents, {"kind": "absent"}, legacy=True)
         hooks = hook_scripts(self.root)
         for name in ("ai-guard.py", "project-gate.py"):
             self.asset(base / "hooks" / name, file_value(hooks[name]))
@@ -1029,27 +956,6 @@ class Sync:
             for field, value in spec.items():
                 mcp_keys[route + (field,)] = value
                 put(desired, route + (field,), value)
-        old_linear = get(original, ("mcpServers", "linear"))
-        linear_owned = any(
-            item.get("path", [])[:2] == ["mcpServers", "linear"]
-            for item in self.state.get(".gemini/config/mcp_config.json", {}).get("keys", [])
-        ) or any(
-            item.get("path", [])[:2] == ["mcpServers", "linear"]
-            for item in self.state.get(str(mcp_path.relative_to(self.home)), {}).get("keys", [])
-        )
-        matches_retired_linear = (
-            isinstance(old_linear, dict)
-            and set(old_linear) <= {"url", "serverUrl"}
-            and any(old_linear.get(field) == "https://mcp.linear.app/mcp/readonly" for field in ("url", "serverUrl"))
-            and all(old_linear.get(field) == "https://mcp.linear.app/mcp/readonly" for field in ("url", "serverUrl") if field in old_linear)
-        )
-        if matches_retired_linear:
-            desired.get("mcpServers", {}).pop("linear", None)
-            mcp_keys[("mcpServers", "linear")] = MISSING
-        elif linear_owned:
-            if old_linear != MISSING:
-                raise ValueError(f"Conflict: managed key modified: {mcp_path} (mcpServers.linear)")
-            mcp_keys[("mcpServers", "linear")] = MISSING
         self.merged(mcp_path, original, desired, mcp_keys, json_text(desired))
         cli_path = self.home / ".gemini/antigravity-cli/settings.json"
         _, original = self.read_config(cli_path)
@@ -1071,6 +977,7 @@ class Sync:
         if self.platform == "windows":
             deny_read_rel.extend(["AppData/Roaming/GitHub CLI/hosts.yml", "AppData/Roaming/antigravity/byok-secrets.json"])
         deny_rules = [f"read_file({norm_antigravity_path(self.home / rel)})" for rel in deny_read_rel]
+        deny_rules += [f"read_file({rel})" for rel in ANTIGRAVITY_DENY_READ_WORKSPACE]
         deny_rules += [f"write_file({norm_antigravity_path(self.home / rel)})" for rel in ANTIGRAVITY_DENY_WRITE_REL]
         wanted = [(("permissions", "deny"), rule) for rule in deny_rules]
         entries = self.managed_entries(cli_path, original, desired, wanted)
@@ -1078,9 +985,81 @@ class Sync:
         self.next_state[str(cli_path.relative_to(self.home))]["entries"] = entries
         self.skills("antigravity")
 
+    def git_hooks(self):
+        """Deploy the global Git hooks and wire core.hooksPath on Windows without overriding custom paths."""
+        hooks_src = self.root / "home/dot_config/git/hooks"
+        if not hooks_src.is_dir():
+            return
+        for src in sorted(hooks_src.glob("executable_*")):
+            if not src.is_file():
+                continue
+            name = src.name.removeprefix("executable_")
+            content = src.read_text(encoding="utf-8").replace("\r\n", "\n")
+            self.asset(
+                self.home / ".config/git/hooks" / name,
+                {"kind": "file", "data": encode(content.encode("utf-8")), "mode": 0o755},
+            )
+        gitconfig = self.home / ".gitconfig"
+        current = self.observe(gitconfig)
+        if current["kind"] not in {"file", "absent"}:
+            raise ValueError(f"Linked configuration not supported: {gitconfig}")
+        desired_value = "~/.config/git/hooks"
+        git_env = {
+            k: v for k, v in os.environ.items()
+            if k not in {"XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"}
+        }
+        git_env["HOME"] = str(self.home)
+        git_env["USERPROFILE"] = str(self.home)
+        git_env["GIT_CONFIG_NOSYSTEM"] = "1"
+        res = subprocess.run(
+            ["git", "config", "--global", "--includes", "--get", "core.hooksPath"],
+            capture_output=True, text=True, check=False, env=git_env,
+        )
+        effective_raw = res.stdout.strip() if res.returncode == 0 else ""
+        if not effective_raw:
+            xdg_cfg = self.home / ".config/git/config"
+            if xdg_cfg.is_file():
+                res = subprocess.run(
+                    ["git", "config", "--file", str(xdg_cfg), "--includes", "--get", "core.hooksPath"],
+                    capture_output=True, text=True, check=False, env=git_env,
+                )
+                effective_raw = res.stdout.strip() if res.returncode == 0 else ""
+        if effective_raw:
+            effective = effective_raw.replace("\\", "/")
+            expected_paths = {desired_value, (self.home / ".config/git/hooks").as_posix()}
+            if effective not in expected_paths:
+                self.skipped.append(f"{gitconfig} (core.hooksPath)")
+            return
+        raw = base64.b64decode(current["data"]).decode("utf-8-sig") if current["kind"] == "file" else ""
+        lines = raw.splitlines(keepends=True)
+        if lines and not lines[-1].endswith("\n"):
+            lines[-1] += "\n"
+        core_start = None
+        core_end = len(lines)
+        for index, line in enumerate(lines):
+            if re.match(r"^\s*\[", line):
+                if core_start is not None:
+                    core_end = index
+                    break
+                if re.match(r"^\s*\[core\](?:\s|$)", line, re.I):
+                    core_start = index
+        if core_start is not None:
+            lines.insert(core_end, f"\thooksPath = {desired_value}\n")
+        else:
+            if lines and lines[-1].strip():
+                lines.append("\n")
+            lines.extend(["[core]\n", f"\thooksPath = {desired_value}\n"])
+        updated = "".join(lines)
+        after = file_value(updated)
+        if current["kind"] == "file":
+            after["mode"] = current["mode"]
+        self.operations.append({"path": str(gitconfig), "before": current, "after": after})
+
     def plan(self):
         for client in sorted(self.clients):
             getattr(self, client)()
+        if self.platform == "windows":
+            self.git_hooks()
         # The manifest is part of the same transaction, including its first creation.
         current = self.observe(self.state_path)
         desired = file_value(json_text(self.next_state))
@@ -1136,7 +1115,7 @@ class Sync:
         return backup
 
     def rollback(self, backup: Path):
-        expected = {self.state_dir / "backups", *(d / "backups" for d in self.legacy_state_dirs)}
+        expected = {self.state_dir / "backups"}
         backup = backup.absolute()
         if backup.parent not in expected or backup.is_symlink():
             raise ValueError("The backup must belong to the selected HOME")
@@ -1150,16 +1129,31 @@ class Sync:
         }:
             raise ValueError("Backup not applicable or already restored")
         operations = journal["operations"]
+        op_paths = {Path(op["path"]) for op in operations}
+        reverted_link_dirs: set[Path] = set()
+        for item in operations:
+            if item["before"]["kind"] == "link" and item["after"] == {"kind": "dir", "entries": {}}:
+                link_path = Path(item["path"])
+                safe_path(link_path, self.home)
+                if equivalent(snapshot(link_path), item["before"]):
+                    reverted_link_dirs.add(link_path)
         for item in operations:
             path = Path(item["path"])
+            if item["before"] == {"kind": "absent"} and any(parent in reverted_link_dirs for parent in path.parents):
+                continue
             safe_path(path, self.home)
             current = snapshot(path)
+            if item["after"] == {"kind": "dir", "entries": {}} and current["kind"] == "dir":
+                if all(p in op_paths for p in path.rglob("*") if p.is_file() or p.is_symlink()):
+                    continue
             if not equivalent(current, item["after"]) and not equivalent(current, item["before"]):
                 raise ValueError(f"Rollback blocked by a later change: {path}")
         journal["status"] = "rolling-back"
         atomic_file(journal_path, json_text(journal).encode())
         for item in reversed(operations):
             path = Path(item["path"])
+            if item["before"] == {"kind": "absent"} and any(parent in reverted_link_dirs for parent in path.parents):
+                continue
             current = snapshot(path)
             if equivalent(current, item["before"]):
                 continue

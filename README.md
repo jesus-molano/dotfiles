@@ -12,7 +12,7 @@ No hay perfiles rígidos de portátil o sobremesa. El hardware describe posibili
 
 | Necesidad | Documento |
 |---|---|
-| Instalar, actualizar y migrar desde Stow | este README |
+| Instalar y actualizar | este README |
 | Composición, capacidades y bundles | [COMPOSITION.md](COMPOSITION.md) |
 | Recuperación y backups | [docs/RECOVERY.md](docs/RECOVERY.md) |
 | Secretos y Restic | [docs/BACKUP-AND-SECRETS.md](docs/BACKUP-AND-SECRETS.md) |
@@ -67,17 +67,6 @@ dotf system   # Submenú para /etc, timers Restic y Whisper (con confirmación e
 ```
 
 En cualquier conflicto al aplicar archivos de IA (`sync-ai.py --interactive`), el instalador pregunta si adoptar, usar la versión del repo (con backup privado), ver el diff o conservar tu versión local en vez de abortar.
-
-## Migración única desde GNU Stow (equipos existentes)
-
-Tras mergear esta rama en `main` y hacer `git pull --ff-only`:
-
-```bash
-./scripts/migrate-from-stow.sh --check   # previsualiza los symlinks que se sustituirán
-./scripts/migrate-from-stow.sh --apply   # respalda la lista, retira solo symlinks de Stow y aplica Chezmoi
-```
-
-Conserva `host.toml`, archivos personales, secretos y enlaces de skills de `sync-ai.py`.
 
 ## Límites
 

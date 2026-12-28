@@ -73,16 +73,6 @@ def write_metadata(skill: Path, *, implicit: bool) -> None:
         document = skill / "SKILL.md"
         document.write_text(document.read_text(encoding="utf-8").replace(
             "\n---\n", "\ndisable-model-invocation: true\n---\n", 1), encoding="utf-8")
-    metadata = skill / "agents"
-    metadata.mkdir()
-    (metadata / "openai.yaml").write_text(
-        'interface:\n  display_name: "Example Skill"\n'
-        '  short_description: "Valid example skill metadata"\n'
-        f'  default_prompt: "Use ${skill.name} for this task."\n'
-        "policy:\n"
-        f"  allow_implicit_invocation: {str(implicit).lower()}\n",
-        encoding="utf-8",
-    )
 
 
 def write_installed_skill(root: Path, directory: str, name: str) -> Path:
@@ -270,28 +260,30 @@ class CheckCodexSkillsTest(unittest.TestCase):
             self.assertNotEqual(checked.returncode, 0)
             self.assertIn("YAML no válido", checked.stderr)
 
-    def test_rejects_malformed_openai_yaml(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            skills, agents, skill = roots(Path(temporary))
-            metadata = skill / "agents"
-            metadata.mkdir()
-            (metadata / "openai.yaml").write_text(
-                'interface:\n  display_name: "unterminated\n'
-                '  short_description: "Still long enough"\n'
-                '  default_prompt: "Use $example."\n',
-                encoding="utf-8",
-            )
-            checked = run_checker(skills, agents)
-            self.assertNotEqual(checked.returncode, 0)
-            self.assertIn("entre comillas", checked.stderr)
+    def test_codex_openai_yaml_derives_display_name_and_routing_policy(self) -> None:
+        sys.path.insert(0, str(SCRIPTS))
+        from ai_sources import codex_openai_yaml
 
-    def test_explicit_skill_requires_disabled_implicit_invocation(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            skills, agents, skill = roots(Path(temporary), "test-driven-development")
-            write_metadata(skill, implicit=True)
-            checked = run_checker(skills, agents)
-            self.assertNotEqual(checked.returncode, 0)
-            self.assertIn("requiere invocación explícita", checked.stderr)
+        implicit = codex_openai_yaml("file-pr", "Prepare and open a concise pull request. Use when asked.")
+        self.assertIn('display_name: "File PR"', implicit)
+        self.assertIn('short_description: "Prepare and open a concise pull request"', implicit)
+        self.assertIn('default_prompt: "Use $file-pr for this task."', implicit)
+        self.assertIn("allow_implicit_invocation: true", implicit)
+
+        explicit = codex_openai_yaml("ui-craft", "Design and polish UI screens.")
+        self.assertIn('display_name: "UI Craft"', explicit)
+        self.assertIn("allow_implicit_invocation: false", explicit)
+
+        linux = codex_openai_yaml("cachyos-host-audit", "Audit a CachyOS host.")
+        self.assertIn('display_name: "CachyOS Host Audit"', linux)
+
+        cli = codex_openai_yaml("playwright-cli", "Automate a browser from the shell.")
+        self.assertIn('display_name: "Playwright CLI"', cli)
+
+        long_desc = " ".join(["word"] * 30) + "."
+        truncated = codex_openai_yaml("engineering-flow", long_desc)
+        short_line = next(line for line in truncated.splitlines() if "short_description:" in line)
+        self.assertLessEqual(len(short_line.split(": ", 1)[1].strip('"')), 80)
 
     def test_explicit_skill_accepts_disabled_implicit_invocation(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -344,14 +336,6 @@ class CheckCodexSkillsTest(unittest.TestCase):
                 self.assertNotEqual(checked.returncode, 0, fields)
                 self.assertIn("van siempre juntos", checked.stderr)
 
-    def test_implicit_discipline_rejects_disabled_invocation(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            skills, agents, skill = roots(Path(temporary), "engineering-flow")
-            write_metadata(skill, implicit=False)
-            checked = run_checker(skills, agents)
-            self.assertNotEqual(checked.returncode, 0)
-            self.assertIn("debe permitir invocación implícita", checked.stderr)
-
     def test_rejects_skill_missing_from_routing_inventory(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             skills, agents, skill = roots(Path(temporary), "unclassified-skill")
@@ -360,13 +344,13 @@ class CheckCodexSkillsTest(unittest.TestCase):
             self.assertNotEqual(checked.returncode, 0)
             self.assertIn("no figura en el inventario de routing", checked.stderr)
 
-    def test_routing_inventory_requires_exact_invocation_policy(self) -> None:
+    def test_user_skill_rejects_missing_disable_model_invocation(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
-            skills, agents, skill = roots(Path(temporary), "engineering-flow")
-            write_metadata(skill, implicit=False)
+            skills, agents, skill = roots(Path(temporary), "ui-craft")
+            write_metadata(skill, implicit=True)
             checked = run_checker(skills, agents)
             self.assertNotEqual(checked.returncode, 0)
-            self.assertIn("debe permitir invocación implícita", checked.stderr)
+            self.assertIn("disable-model-invocation", checked.stderr)
 
     def test_rejects_a_pinned_reviewer_model(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

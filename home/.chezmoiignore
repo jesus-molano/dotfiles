@@ -33,49 +33,24 @@
 .chezmoiscripts/20-mise.sh
 .chezmoiscripts/40-reload.sh
 {{- else }}
-# Linux desktop mode: optional bundles and gpu-nvidia are toggled here.
-# Deselected bundle files are removed by .chezmoiscripts/run_onchange_after_16-bundle-cleanup.sh.tmpl.
-
-{{- if not (has "gaming-core" .bundles) }}
-.config/hypr/config/gaming.lua
-.config/MangoHud/MangoHud.conf
-.local/bin/game-run
-.local/bin/hypr-gaming
+# Linux desktop mode: optional bundles and gpu-nvidia paths come directly from dotfiles.toml
+# so `chezmoi apply` / `dotf up` work even with an older chezmoi.toml.
+# Deselected paths are removed by .chezmoiscripts/run_onchange_after_16-bundle-cleanup.sh.tmpl.
+{{- $contract := include (joinPath .chezmoi.workingTree "dotfiles.toml") | fromToml }}
+{{- $excluded := list }}
+{{- range $name, $bundle := $contract.bundles }}
+{{-   if not (has $name $.bundles) }}
+{{-     range (index $bundle "managed_paths" | default list) }}
+{{-       $excluded = append $excluded . }}
+{{-     end }}
+{{-   end }}
 {{- end }}
-
-{{- if not (has "gaming-launchers" .bundles) }}
-.config/noctalia/gaming.toml
-.local/bin/gaming-launcher
-{{- end }}
-
-{{- if not (has "gaming-tools" .bundles) }}
-.local/bin/game-bench-report
-{{- end }}
-
-{{- if not (has "backup" .bundles) }}
-.config/restic/dotfiles.excludes
-.config/restic/dotfiles.paths
-.config/systemd/user/restic-backup.service
-.config/systemd/user/restic-backup.timer
-.config/systemd/user/restic-maintenance.service
-.config/systemd/user/restic-maintenance.timer
-.local/lib/dotfiles/restic-env.sh
-.local/bin/desktop-backup
-.local/bin/desktop-backup-credential-init
-.local/bin/desktop-backup-init
-.local/bin/desktop-backup-maintenance
-.local/bin/dotfiles-backup
-.local/bin/dotfiles-backup-credential-init
-.local/bin/dotfiles-backup-init
-.local/bin/dotfiles-backup-maintenance
-{{- end }}
-
-{{- if not (has "productivity-extra" .bundles) }}
-.config/noctalia/zz-productivity-extra.toml
-{{- end }}
-
 {{- if not .gpu_nvidia }}
-.config/environment.d/90-nvidia-game-cache.conf
-.config/fish/functions/dgpu.fish
+{{-   range (index (index $contract.capabilities "gpu-nvidia") "managed_paths" | default list) }}
+{{-     $excluded = append $excluded . }}
+{{-   end }}
+{{- end }}
+{{- range ($excluded | uniq | sortAlpha) }}
+{{ . }}
 {{- end }}
 {{- end }}

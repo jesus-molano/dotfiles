@@ -1,23 +1,32 @@
 #!/usr/bin/env python3
-"""PreToolUse guard: deterministic guardrails for irreversible actions and secret reads.
+"""PreToolUse guard: deterministic anti-accident guardrails for irreversible actions and secret reads.
+
+This hook is not an OS sandbox against arbitrary code or obfuscation (indirect
+reads such as `python3 -c` or shell variable expansion are outside its threat
+model). Real secret isolation relies on `with-secrets` and server-side GitHub
+Rulesets.
 
 Claude Code and Codex send snake_case JSON on stdin and block on exit 2 + stderr.
 Antigravity sends camelCase protojson (`hookEventName`, `toolCall`) and blocks on
 exit 0 with `{"decision": "deny", "reason": "..."}` on stdout (non-zero exits fail
 open in Antigravity user hooks).
 
-Checks parsed commands and tool paths only (no raw-text fail-closed scan), so
-commit messages, grep/sed regexes, `--env-file`, and cross-provider review diffs
-do not trigger false positives:
-- Git publication: blocks direct push to `main`/`master`/`development`, `--force`/`-f`,
+Checks parsed commands and tool paths only (fail-closed when syntax cannot be
+parsed), so commit messages, grep/sed regexes, `--env-file`, and cross-provider
+review diffs do not trigger false positives:
+- Git publication: blocks direct push to `main`/`master`/`development` (tracking
+  `git switch`/`checkout` targets earlier in the same command), `--force`/`-f`,
   `--mirror`, `--delete`, `--tags`, `--all`, `--prune`, `--follow-tags`, `--no-verify`,
-  `+ref`/`:ref`, wildcards, tags, and multiple refspecs. Allows `--force-with-lease`
-  and `--force-if-includes` on feature branches plus benign flags and wrappers.
+  `+ref`/`:ref`, wildcards, tags, multiple refspecs, and `core.hooksPath` overrides.
+  Allows `--force-with-lease` and `--force-if-includes` on feature branches plus
+  benign flags and wrappers.
 - GitHub CLI & T3 MCP: blocks `gh repo delete`, `gh repo edit --visibility public`,
-  `gh pr merge --admin`, destructive `gh api` repo/ref calls, `gh auth token`, and
-  `pull_request_merge` MCP calls.
-- Filesystem: blocks `stow` globs, recursive `rm` of `/`, `..`, `$HOME`, `~/.dotfiles`,
-  or top-level user directories under `$HOME`, and `find <root> -delete`.
+  all `gh pr merge` calls, PR merge/auto-merge and destructive repo/ref `gh api`
+  calls (REST and GraphQL), `gh auth token`, and `pull_request_merge` MCP calls.
+- Filesystem & disks: blocks `stow` globs, recursive `rm` of `/`, `..`, `$HOME`,
+  `~/.dotfiles`, `.git`, or top-level user directories under `$HOME`,
+  `find <root> -delete`, `mkfs*`/`mke2fs`/`wipefs`, and `dd` writing to block
+  devices under `/dev/`.
 - Secrets: blocks direct reads of `.env*` (except safe templates), credential stores
   (including T3 `antigravity-oauth-token`), `op read/inject/item/document`, and
   `git credential fill/get`. T3 `request_secret` (`secrets/files/<32hex>`) files are
@@ -307,16 +316,18 @@ def is_t3_secret_file(word: str) -> bool:
 
 
 def is_destructive_path(word: str, *, allow_top_home: bool = False) -> bool:
-    """True for /, /*, parent traversal (..), $HOME, ~/.dotfiles, or top-level HOME folders (and their /* globs)."""
+    """True for /, /*, parent traversal (..), .git, $HOME, ~/.dotfiles, or top-level HOME folders (and their /* globs)."""
     home = normalize_guard_path(os.path.expanduser("~")).rstrip("/")
     dotfiles = normalize_guard_path(os.environ.get("DOTFILES_DIR", f"{home}/.dotfiles")).rstrip("/")
     raw = re.sub(r"^\$\{HOME[^}]*\}", "$HOME", word.replace("\\", "/")).rstrip("/") or "/"
     if raw in {"/", "/*", "~", "~/*", "$HOME", "$HOME/*", "${HOME}", "${HOME}/*", "C:", "C:/", "..", "../.."}:
         return True
     # Strip trailing wildcard (`~/Documents/*` -> `~/Documents`) before resolving.
-    base_word = re.sub(r"/+\*+$", "", word.replace("\\", "/")) or "/"
+    base_word = re.sub(r"/+\*+$", "", word.replace("\\", "/")).rstrip("/") or "/"
+    if base_word in {".git", "./.git"} or base_word.endswith("/.git"):
+        return True
     resolved = resolve_real_path(base_word).rstrip("/") or "/"
-    if resolved in {"/", dotfiles} or resolved == home:
+    if resolved in {"/", dotfiles} or resolved == home or resolved.endswith("/.git"):
         return True
     if home.startswith(resolved + "/"):
         return True
@@ -717,19 +728,127 @@ def _t3_secret_cat_for_consumer(commands: list[Simple]) -> set[int]:
     return allowed
 
 
-def _changes_cwd_or_branch(simple: Simple) -> bool:
+def _cwd_changed(words: list[str]) -> bool:
+    return bool(words) and os.path.basename(words[0]).lower() in {
+        "cd", "pushd", "popd", "sl", "set-location", "push-location", "pop-location",
+    }
+
+
+def _switched_branch(words: list[str]) -> str | None:
+    """Return the target branch of `git switch`/`checkout`, '-' if ambiguous, or None."""
+    if not words or os.path.basename(words[0]).lower() != "git":
+        return None
+    options, sub, args = git_parts(words)
+    if sub not in {"switch", "checkout"}:
+        return None
+    if any(opt == "-C" or opt.startswith("-C") for opt in options):
+        return None
+    create_flags = {"-c", "-C", "--create", "--force-create", "--orphan"} if sub == "switch" else {"-b", "-B", "--orphan"}
+    value_flags = {"--conflict"} if sub == "switch" else {"-U", "--unified", "--conflict", "--pathspec-from-file"}
+    before_sep = args[:args.index("--")] if "--" in args else args
+    saw_track = any(arg in {"-t", "--track"} or arg.startswith("--track=") for arg in before_sep)
+    if sub == "checkout":
+        i = 0
+        while i < len(args):
+            arg = args[i]
+            if arg == "--":
+                break
+            if arg in create_flags:
+                if i + 1 < len(args):
+                    target = args[i + 1]
+                    return "-" if target == "-" else target.removeprefix("refs/heads/")
+                return "-"
+            if arg.startswith("--orphan="):
+                target = arg.split("=", 1)[1]
+                return "-" if target == "-" else target.removeprefix("refs/heads/")
+            if arg in value_flags:
+                i += 2
+                continue
+            i += 1
+        if "--" in args:
+            return None
+        positionals: list[str] = []
+        i = 0
+        while i < len(args):
+            arg = args[i]
+            if arg in value_flags:
+                i += 2
+                continue
+            if arg == "-" or not arg.startswith("-"):
+                positionals.append(arg)
+            i += 1
+        if len(positionals) != 1:
+            return None
+        target = positionals[0]
+        if target == "-":
+            return "-"
+        if target == "HEAD":
+            return None
+        if saw_track and "/" in target:
+            return target.split("/", 1)[1]
+        is_tracked_file = False
+        if not os.path.exists(target):
+            try:
+                tracked = subprocess.run(
+                    ["git", "ls-files", "--error-unmatch", "--", target],
+                    stdin=subprocess.DEVNULL, capture_output=True, timeout=3,
+                )
+                is_tracked_file = tracked.returncode == 0
+            except (OSError, subprocess.SubprocessError):
+                is_tracked_file = False
+        if os.path.exists(target) or is_tracked_file:
+            try:
+                found = subprocess.run(
+                    ["git", "show-ref", "--verify", "--quiet", f"refs/heads/{target}"],
+                    stdin=subprocess.DEVNULL, capture_output=True, timeout=3,
+                )
+            except (OSError, subprocess.SubprocessError):
+                return None
+            if found.returncode != 0:
+                return None
+        return target.removeprefix("refs/heads/")
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "--":
+            if i + 1 < len(args):
+                target = args[i + 1]
+                if target == "-":
+                    return "-"
+                return target.split("/", 1)[1] if (saw_track and "/" in target) else target.removeprefix("refs/heads/")
+            return None
+        if arg in create_flags:
+            if i + 1 < len(args):
+                target = args[i + 1]
+                return "-" if target == "-" else target.removeprefix("refs/heads/")
+            return "-"
+        if arg.startswith(("--create=", "--force-create=", "--orphan=")):
+            target = arg.split("=", 1)[1]
+            return "-" if target == "-" else target.removeprefix("refs/heads/")
+        if arg in value_flags:
+            i += 2
+            continue
+        if arg == "-":
+            return "-"
+        if arg.startswith("-"):
+            i += 1
+            continue
+        if saw_track and "/" in arg:
+            return arg.split("/", 1)[1]
+        return arg.removeprefix("refs/heads/")
+    return None
+
+
+def _update_tracked_branch(simple: Simple, tracked_branch: str | None) -> str | None:
     for idx in candidates(simple.words):
         words = simple.words[idx:]
         if not words:
             continue
-        prog = os.path.basename(words[0]).lower()
-        if prog in {"cd", "pushd", "popd"}:
-            return True
-        if prog == "git":
-            _, sub, _ = git_parts(words)
-            if sub in {"switch", "checkout"}:
-                return True
-    return False
+        if _cwd_changed(words):
+            tracked_branch = ""
+        elif (switched := _switched_branch(words)) is not None:
+            tracked_branch = switched
+    return tracked_branch
 
 
 def check_bash(command: str, depth: int = 0) -> str | None:
@@ -738,23 +857,22 @@ def check_bash(command: str, depth: int = 0) -> str | None:
     try:
         commands = ShellParser(command).parse()
     except (ValueError, RecursionError):
-        return None
+        return "command syntax could not be safely parsed; simplify the command"
     allowed_t3_cats = _t3_secret_cat_for_consumer(commands)
-    cwd_or_branch_changed = False
+    tracked_branch: str | None = None
     for simple in commands:
         if reason := check_simple(
             simple, depth,
             allow_t3_cat=(id(simple) in allowed_t3_cats),
-            skip_implicit_branch=cwd_or_branch_changed,
+            tracked_branch=tracked_branch,
         ):
             return reason
-        if _changes_cwd_or_branch(simple):
-            cwd_or_branch_changed = True
+        tracked_branch = _update_tracked_branch(simple, tracked_branch)
     return None
 
 
 def check_simple(simple: Simple, depth: int, allow_t3_cat: bool = False,
-                 skip_implicit_branch: bool = False) -> str | None:
+                 tracked_branch: str | None = None) -> str | None:
     starts = candidates(simple.words)
     prog = _first_real_program(simple.words)
     for op, value in simple.reads:
@@ -782,7 +900,7 @@ def check_simple(simple: Simple, depth: int, allow_t3_cat: bool = False,
             reason = check_segment(
                 words, depth, simple.stdin,
                 allow_t3_cat=(allow_t3_cat and not index),
-                skip_implicit_branch=skip_implicit_branch,
+                tracked_branch=tracked_branch,
                 from_wrapper=(index > 0),
             )
         if reason:
@@ -818,7 +936,7 @@ def _find_roots(args: list[str]) -> list[str]:
 
 
 def check_segment(words: list[str], depth: int, stdin: list[list[str]] = (),
-                  allow_t3_cat: bool = False, skip_implicit_branch: bool = False,
+                  allow_t3_cat: bool = False, tracked_branch: str | None = None,
                   from_wrapper: bool = False) -> str | None:
     if not words:
         return None
@@ -828,12 +946,24 @@ def check_segment(words: list[str], depth: int, stdin: list[list[str]] = (),
         return ALIAS_REASON
     if lower in ("git-push", "git-send-pack", "git-http-push"):
         return PLAIN_PUSH
+    if lower == "mkfs" or lower.startswith("mkfs.") or lower in {"mke2fs", "wipefs"}:
+        return "formatting disks or filesystems is done by the user"
+    if lower == "dd":
+        for arg in words[1:]:
+            if arg.startswith("of="):
+                target = normalize_guard_path(arg[3:])
+                if (
+                    target.startswith("/dev/")
+                    and target not in {"/dev/null", "/dev/zero", "/dev/stdout", "/dev/stderr", "/dev/full"}
+                    and not target.startswith("/dev/fd/")
+                ):
+                    return "writing raw data to block devices with dd is done by the user"
     if lower in SHELLS:
         return shell_code(words, list(stdin), depth)
     if lower == "eval":
         return check_bash(" ".join(words[1:]), depth + 1)
     if lower == "git":
-        if reason := git_command(words, skip_implicit_branch=skip_implicit_branch):
+        if reason := git_command(words, tracked_branch=tracked_branch):
             return reason
     if lower == "gh":
         if reason := gh_command(words[1:]):
@@ -906,30 +1036,74 @@ def is_tag(ref: str, repo: list[str]) -> bool:
     return False
 
 
-def _target_branch(refspec: str, repo: list[str], *, skip_implicit_branch: bool = False) -> str:
+def _target_branch(refspec: str, repo: list[str], *, tracked_branch: str | None = None) -> str:
     target = refspec.split(":", 1)[1] if ":" in refspec else refspec
     if target == "HEAD":
-        return "" if skip_implicit_branch else current_branch(repo)
+        return tracked_branch if tracked_branch is not None else current_branch(repo)
     return target.removeprefix("refs/heads/")
 
 
-def git_command(words: list[str], *, skip_implicit_branch: bool = False) -> str | None:
+def _git_config_key(option: str, value: str) -> tuple[str | None, int]:
+    if option in ("-c", "--config-env"):
+        return value.split("=", 1)[0].lower(), 2
+    if option.startswith("--config-env="):
+        return option.split("=", 1)[1].split("=", 1)[0].lower(), 1
+    if option.startswith("-c") and len(option) > 2:
+        return option[2:].lstrip("=").split("=", 1)[0].lower(), 1
+    return None, 2 if option in GIT_VALUE_FLAGS else 1
+
+
+def git_command(words: list[str], *, tracked_branch: str | None = None) -> str | None:
     options, sub, args = git_parts(words)
     index, repo = 0, []
     while index < len(options):
         option, value = options[index], options[index + 1] if index + 1 < len(options) else ""
-        if (option in ("-c", "--config-env") and value.lower().startswith("alias.")) or \
-                option.lower().startswith("--config-env=alias."):
-            return "inline git aliases are never allowed; write the git command itself"
+        cfg_key, step = _git_config_key(option, value)
+        if cfg_key is not None:
+            if cfg_key.startswith("alias."):
+                return "inline git aliases are never allowed; write the git command itself"
+            if cfg_key == "core.hookspath":
+                return "changing core.hooksPath is done by the user"
         if option == "-C":
             repo += ["-C", value]
-        index += 2 if option in GIT_VALUE_FLAGS else 1
+        index += step
     if sub == "config":
         for key, value in zip(args, args[1:]):
             if key.lower().startswith("alias.") and (value.startswith("!") or re.search(r"\bpush\b", value)):
                 return "git aliases that push or run shell commands are defined by the user"
             if PUSH_CONFIG.fullmatch(key):
                 return "git settings that change what a push sends are set by the user"
+        config_value_flags = {"-f", "--file", "--blob", "--type", "--default"}
+        flags, positionals, after_sep, skip = set(), [], False, False
+        for arg in args:
+            if skip:
+                skip = False
+                continue
+            if not after_sep and arg == "--":
+                after_sep = True
+            elif not after_sep and arg in config_value_flags:
+                flags.add(arg)
+                skip = True
+            elif not after_sep and arg.startswith("-"):
+                flags.add(arg.split("=", 1)[0])
+            else:
+                positionals.append(arg)
+        mutating_flags = {"--unset", "--unset-all", "--replace-all", "--add", "--rename-section", "--remove-section"}
+        read_flags = {"--get", "--get-all", "--get-regexp", "--get-urlmatch", "--list", "-l", "--show-origin", "--show-scope"}
+        if positionals:
+            head = positionals[0].lower()
+            if head == "core" and "--remove-section" in flags:
+                return "changing core.hooksPath is done by the user"
+            if head == "remove-section" and len(positionals) >= 2 and positionals[1].lower() == "core":
+                return "changing core.hooksPath is done by the user"
+            if head == "core.hookspath" and (
+                (mutating_flags & flags) or (len(positionals) >= 2 and not (read_flags & flags))
+            ):
+                return "changing core.hooksPath is done by the user"
+            if head == "set" and len(positionals) >= 3 and positionals[1].lower() == "core.hookspath":
+                return "changing core.hooksPath is done by the user"
+            if head == "unset" and len(positionals) >= 2 and positionals[1].lower() == "core.hookspath":
+                return "changing core.hooksPath is done by the user"
     if sub == "remote" and (any(arg.startswith("--mirror") for arg in args) or {"set-url", "--push"} <= set(args)):
         return "git settings that change what a push sends are set by the user"
     if sub == "credential" and {"fill", "get"} & set(args):
@@ -938,10 +1112,10 @@ def git_command(words: list[str], *, skip_implicit_branch: bool = False) -> str 
         return PLAIN_PUSH
     if sub != "push":
         return None
-    return git_push(args, repo, skip_implicit_branch=skip_implicit_branch)
+    return git_push(args, repo, tracked_branch=tracked_branch)
 
 
-def git_push(args: list[str], repo: list[str], *, skip_implicit_branch: bool = False) -> str | None:
+def git_push(args: list[str], repo: list[str], *, tracked_branch: str | None = None) -> str | None:
     positional, skip = [], False
     for arg in args:
         if skip:
@@ -963,10 +1137,15 @@ def git_push(args: list[str], repo: list[str], *, skip_implicit_branch: bool = F
         return "wildcard refspecs are never allowed"
     if any(is_tag(ref, repo) for ref in refspecs):
         return "git push of a tag is never allowed"
+    implicit_head = not refspecs or (
+        (refspecs[0].split(":", 1)[1] if ":" in refspecs[0] else refspecs[0]) == "HEAD"
+    )
+    if implicit_head and tracked_branch == "-":
+        return "implicit push after ambiguous branch switch; name the branch explicitly"
     if refspecs:
-        branch = _target_branch(refspecs[0], repo, skip_implicit_branch=skip_implicit_branch)
+        branch = _target_branch(refspecs[0], repo, tracked_branch=tracked_branch)
     else:
-        branch = "" if skip_implicit_branch else current_branch(repo)
+        branch = tracked_branch if tracked_branch is not None else current_branch(repo)
     if branch in INTEGRATION_BRANCHES:
         return INTEGRATION_PUSH
     return None
@@ -998,8 +1177,8 @@ def gh_command(args: list[str]) -> str | None:
                 return "making a repository public is done by the user"
             if arg == "--visibility" and index + 1 < len(args) and args[index + 1] == "public":
                 return "making a repository public is done by the user"
-    if args[:2] == ["pr", "merge"] and "--admin" in args:
-        return "admin merges are done by the user"
+    if args[:2] == ["pr", "merge"]:
+        return MERGE_REASON
     if args[:2] == ["auth", "token"] or (args[:2] == ["auth", "status"] and {"-t", "--show-token"} & set(args)):
         return SECRET_REASON
     if args[:1] == ["api"]:
@@ -1021,6 +1200,12 @@ def gh_command(args: list[str]) -> str | None:
                 endpoint = arg
         upper = method.upper()
         writes = upper not in ("", "GET") or any(re.match(r"-[fF]|--(raw-)?field|--input", a) for a in args)
+        merges_pr = writes and bool(
+            re.fullmatch(r"(?:https://api\.github\.com)?/?repos/[^/]+/[^/]+/pulls/[^/]+/merge/?", endpoint)
+        )
+        gql_merge = writes and bool(re.search(r"\b(mergePullRequest|enablePullRequestAutoMerge)\b", " ".join(args)))
+        if merges_pr or gql_merge:
+            return MERGE_REASON
         refs = bool(re.search(r"(^|/)git/(refs|tags)\b|\b(deleteRef|updateRefs?|createRef)\b", " ".join(args)))
         deletes_repo = upper == "DELETE" and bool(re.fullmatch(r"/?repos/[^/]+/[^/]+/?", endpoint))
         if deletes_repo or (writes and refs):
@@ -1222,7 +1407,7 @@ def check_powershell(command: str, depth: int = 0) -> str | None:
     if current:
         segments.append(current)
     recursive = re.compile(r"-r(e(c(u(r(s(e)?)?)?)?)?)?(:\$true)?|/s", re.I)
-    cwd_or_branch_changed = False
+    tracked_branch: str | None = None
     for words in segments:
         while words and (words[0] in {"&", "."} or words[0].lower() in {"do", "then", "else", "elif"}):
             words = words[1:]
@@ -1251,12 +1436,12 @@ def check_powershell(command: str, depth: int = 0) -> str | None:
             continue
         program = next((posix for posix, names in PS_PROGRAMS.items() if name in names), name)
         args = ["-r" if program == "rm" and recursive.fullmatch(w) else w for w in words[1:]]
-        if reason := check_segment([program, *args], depth, skip_implicit_branch=cwd_or_branch_changed):
+        if reason := check_segment([program, *args], depth, tracked_branch=tracked_branch):
             return reason
-        if name in {"cd", "sl", "set-location", "pushd", "push-location", "popd", "pop-location"}:
-            cwd_or_branch_changed = True
-        elif program == "git" and git_parts([program, *args])[1] in {"switch", "checkout"}:
-            cwd_or_branch_changed = True
+        if _cwd_changed(words):
+            tracked_branch = ""
+        elif (switched := _switched_branch([program, *args])) is not None:
+            tracked_branch = switched
     return None
 
 

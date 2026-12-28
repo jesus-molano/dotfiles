@@ -1,6 +1,0 @@
-interface:
-  display_name: "Playwright CLI"
-  short_description: "Check web interfaces with the official Playwright CLI"
-  default_prompt: "Use $playwright-cli to inspect and verify this web flow."
-policy:
-  allow_implicit_invocation: true

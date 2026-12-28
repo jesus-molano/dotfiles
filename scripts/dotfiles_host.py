@@ -259,6 +259,35 @@ def string_list(value: Any, label: str) -> list[str]:
     return list(dict.fromkeys(value))
 
 
+def managed_path_list(value: Any, label: str) -> list[str]:
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise ValueError(f"{label} debe ser una lista de rutas relativas")
+    paths: list[str] = []
+    for item in value:
+        if not isinstance(item, str) or not item or item.startswith("/") or ".." in Path(item).parts or "\x00" in item:
+            raise ValueError(f"{label} contiene una ruta no válida: {item!r}")
+        paths.append(item)
+    return list(dict.fromkeys(paths))
+
+
+def excluded_managed_paths(
+    contract: dict[str, Any],
+    active_bundles: list[str],
+    active_capabilities: list[str],
+) -> list[str]:
+    """Return managed HOME paths belonging to deselected bundles and inactive capabilities."""
+    excluded: list[str] = []
+    for name, bundle in contract.get("bundles", {}).items():
+        if name not in active_bundles:
+            excluded.extend(managed_path_list(bundle.get("managed_paths"), f"bundles.{name}.managed_paths"))
+    for name, capability in contract.get("capabilities", {}).items():
+        if name not in active_capabilities:
+            excluded.extend(managed_path_list(capability.get("managed_paths"), f"capabilities.{name}.managed_paths"))
+    return list(dict.fromkeys(excluded))
+
+
 def compatibility_requirements(contract: dict[str, Any]) -> dict[str, dict[str, str]]:
     compatibility = contract.get("compatibility", {})
     if not isinstance(compatibility, dict):

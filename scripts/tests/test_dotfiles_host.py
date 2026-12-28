@@ -696,6 +696,15 @@ frame_rate = 75
             self.assertEqual(desktop["bundles"], ["gaming-core", "backup"])
             self.assertTrue(desktop["gpu_nvidia"])
             self.assertEqual(desktop["ai_clients"], "claude,antigravity")
+            excluded = HOST_MODULE.excluded_managed_paths(
+                HOST_MODULE.load_contract(ROOT), ["gaming-core", "backup"], ["gpu-nvidia"]
+            )
+            self.assertNotIn(".local/bin/game-run", excluded)
+            self.assertNotIn(".config/restic/dotfiles.paths", excluded)
+            self.assertNotIn(".config/fish/functions/dgpu.fish", excluded)
+            self.assertIn(".local/bin/gaming-launcher", excluded)
+            self.assertIn(".local/bin/game-bench-report", excluded)
+            self.assertIn(".config/noctalia/zz-productivity-extra.toml", excluded)
 
             host.write_text(
                 'schema = 1\nbundles = []\n\n[ai]\nclients = ["claude", "antigravity", "codex"]\n',
@@ -829,6 +838,44 @@ frame_rate = 60
             self.assertEqual(restic_dir.stat().st_mode & 0o777, 0o755)
             self.assertEqual((state / "dotfiles").stat().st_mode & 0o777, 0o700)
             self.assertEqual((config / "dotfiles").stat().st_mode & 0o777, 0o700)
+
+    def test_managed_paths_in_dotfiles_toml_resolve_under_home(self) -> None:
+        def strip_chezmoi_name(name: str, *, is_file: bool) -> str:
+            if is_file and name.endswith(".tmpl"):
+                name = name[:-5]
+            prefixes = ("private_", "readonly_", "empty_", "executable_", "symlink_", "dot_")
+            changed = True
+            while changed:
+                changed = False
+                for prefix in prefixes:
+                    if name.startswith(prefix):
+                        name = ("." if prefix == "dot_" else "") + name[len(prefix):]
+                        changed = True
+                        break
+            return name
+
+        def exists_in_chezmoi(root: Path, rel: str) -> bool:
+            parts = rel.split("/")
+            current = root
+            for idx, part in enumerate(parts):
+                is_file = idx == len(parts) - 1
+                if not current.is_dir():
+                    return False
+                matches = [
+                    child for child in current.iterdir()
+                    if strip_chezmoi_name(child.name, is_file=is_file) == part
+                ]
+                if not matches:
+                    return False
+                current = matches[0]
+            return True
+
+        contract = HOST_MODULE.load_contract(ROOT)
+        home_root = ROOT / "home"
+        declared = HOST_MODULE.excluded_managed_paths(contract, [], [])
+        self.assertTrue(declared)
+        missing = [rel for rel in declared if not exists_in_chezmoi(home_root, rel)]
+        self.assertEqual(missing, [], f"managed_paths sin archivo fuente en home/: {missing}")
 
 
 if __name__ == "__main__":
