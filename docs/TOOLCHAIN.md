@@ -31,7 +31,18 @@ entorno de proyecto.
 
 ## Android
 
-El SDK local esperado vive en:
+Para dispositivos Android físicos (USB o Wi-Fi), la composición base declara en
+`packages.csv` los paquetes nativos `android-tools` (`adb`, `fastboot`),
+`android-udev` (reglas udev y grupo `adbusers` con `uaccess`) y `scrcpy`. En
+sesiones gráficas `uaccess` concede acceso inmediato; para sesiones fuera de
+`uaccess`, añade el usuario a `adbusers` y recarga las reglas udev:
+
+~~~bash
+pkexec /usr/bin/usermod -aG adbusers "$USER"
+pkexec /usr/bin/udevadm control --reload-rules && pkexec /usr/bin/udevadm trigger --subsystem-match=usb
+~~~
+
+El SDK completo sigue siendo opcional y manual. El SDK local esperado vive en:
 
 ~~~text
 $HOME/.local/share/android-sdk

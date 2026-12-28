@@ -78,6 +78,9 @@ base,development,ruff,native
 base,development,atuin,native
 base,development,hyperfine,native
 base,development,watchexec,native
+base,development,android-tools,native
+base,development,android-udev,native
+base,development,scrcpy,native
 base,files,dolphin,native
 base,files,ark,native
 base,files,gvfs,native
