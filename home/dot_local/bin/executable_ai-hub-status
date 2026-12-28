@@ -67,9 +67,26 @@ def enabled_providers() -> dict[str, bool]:
     return result
 
 
-def window_label(window: dict) -> str:
+def is_valid_number(value: object) -> bool:
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def is_valid_window(win: object) -> bool:
+    return (
+        isinstance(win, dict)
+        and win.get("usageKnown") is not False
+        and is_valid_number(win.get("usedPercent"))
+    )
+
+
+def window_label(window: dict, fallback_label: str = "") -> str:
     minutes = window.get("windowMinutes")
-    if isinstance(minutes, (int, float)):
+    if is_valid_number(minutes) and minutes > 0:
         m = int(minutes)
         if m in WINDOW_LABELS:
             return WINDOW_LABELS[m]
@@ -79,8 +96,10 @@ def window_label(window: dict) -> str:
             return f"{m // 60}h"
         if m > 0:
             return f"{m}m"
+    if fallback_label.strip():
+        return fallback_label.strip()
     title = window.get("title") or window.get("name") or window.get("label")
-    return str(title) if title else ""
+    return str(title).strip() if title else ""
 
 
 def relative_reset(window: dict) -> str:
@@ -98,7 +117,7 @@ def relative_reset(window: dict) -> str:
             hours, rem = divmod(rem, 3600)
             minutes = rem // 60
             if days > 0:
-                return f"in {days}d {hours}h"
+                return f"in {days}d {hours}h" if hours > 0 else f"in {days}d"
             if hours > 0:
                 return f"in {hours}h {minutes}m" if minutes > 0 else f"in {hours}h"
             return f"in {max(1, minutes)}m"
@@ -122,28 +141,68 @@ def format_diagnostic(entry: dict) -> str:
     return text
 
 
-def pick_window(usage: dict) -> dict | None:
-    for key in ("primary", "secondary", "tertiary"):
+def collect_windows(entry: dict, usage: dict) -> list[dict]:
+    raw_labels = entry.get("rateWindowLabels")
+    rate_labels = raw_labels if isinstance(raw_labels, dict) else {}
+    candidates: list[tuple[str, dict, str]] = []
+    for key in ("primary", "secondary"):
         win = usage.get(key)
-        if (
-            isinstance(win, dict)
-            and win.get("usageKnown") is not False
-            and isinstance(win.get("usedPercent"), (int, float))
-        ):
-            return win
-    extra = usage.get("extraRateWindows")
-    if isinstance(extra, list):
-        for item in extra:
-            if not isinstance(item, dict) or item.get("usageKnown") is False:
-                continue
-            win = item.get("window") if isinstance(item.get("window"), dict) else item
-            if (
-                isinstance(win, dict)
-                and win.get("usageKnown") is not False
-                and isinstance(win.get("usedPercent"), (int, float))
-            ):
-                return win
-    return None
+        if is_valid_window(win):
+            raw_label = rate_labels.get(key)
+            slot_label = raw_label.strip() if isinstance(raw_label, str) else ""
+            candidates.append((key, win, slot_label))
+    # Only fall back to tertiary/extraRateWindows when primary and secondary are absent
+    # so model-specific 7d quotas (e.g. Claude Sonnet) do not duplicate the main weekly bar.
+    if not candidates:
+        win = usage.get("tertiary")
+        if is_valid_window(win):
+            raw_label = rate_labels.get("tertiary")
+            slot_label = raw_label.strip() if isinstance(raw_label, str) else ""
+            candidates.append(("tertiary", win, slot_label))
+    if not candidates:
+        extra = usage.get("extraRateWindows")
+        if isinstance(extra, list):
+            for item in extra:
+                if not isinstance(item, dict) or item.get("usageKnown") is False:
+                    continue
+                win = item.get("window") if isinstance(item.get("window"), dict) else item
+                if is_valid_window(win):
+                    raw_label = item.get("title") or item.get("name") or item.get("label")
+                    slot_label = str(raw_label).strip() if raw_label else ""
+                    candidates.append(("extra", win, slot_label))
+                    break
+
+    if len(candidates) == 2:
+        m0 = candidates[0][1].get("windowMinutes")
+        m1 = candidates[1][1].get("windowMinutes")
+        if is_valid_number(m0) and m0 > 0 and is_valid_number(m1) and m1 > 0 and m1 < m0:
+            candidates = [candidates[1], candidates[0]]
+
+    base_labels = [window_label(win, slot_label) for _, win, slot_label in candidates]
+    if len(candidates) == 2 and base_labels[0] == base_labels[1]:
+        slot_0 = candidates[0][2]
+        slot_1 = candidates[1][2]
+        if slot_0 and slot_1 and slot_0.lower() != slot_1.lower():
+            disambiguated = []
+            for idx, base in enumerate(base_labels):
+                slot_label = candidates[idx][2]
+                if base and slot_label.lower() != base.lower():
+                    disambiguated.append(f"{slot_label} {base}")
+                else:
+                    disambiguated.append(slot_label)
+            base_labels = disambiguated
+
+    windows: list[dict] = []
+    for (_, win, _), label in zip(candidates, base_labels):
+        used = float(win["usedPercent"])
+        windows.append(
+            {
+                "window": label,
+                "remaining": max(0, min(100, round(100.0 - used))),
+                "reset": relative_reset(win),
+            }
+        )
+    return windows
 
 
 def fetch_codexbar(provider_id: str) -> dict:
@@ -184,23 +243,25 @@ def fetch_codexbar(provider_id: str) -> dict:
             "remaining": None,
             "window": "",
             "reset": "",
+            "windows": [],
             "error": format_diagnostic(entry) or "offline",
         }
     usage = entry.get("usage")
-    win = pick_window(usage) if isinstance(usage, dict) else None
-    if not win:
+    windows = collect_windows(entry, usage) if isinstance(usage, dict) else []
+    if not windows:
         return {
             "remaining": None,
             "window": "",
             "reset": "",
+            "windows": [],
             "error": format_diagnostic(entry),
         }
-    used = float(win["usedPercent"])
-    remaining = max(0, min(100, round(100.0 - used)))
+    primary = windows[0]
     return {
-        "remaining": remaining,
-        "window": window_label(win),
-        "reset": relative_reset(win),
+        "remaining": primary["remaining"],
+        "window": primary["window"],
+        "reset": primary["reset"],
+        "windows": windows,
         "error": "",
     }
 
@@ -231,6 +292,7 @@ def main() -> int:
             "remaining": None,
             "window": "",
             "reset": "",
+            "windows": [],
             "error": "",
         }
         if pid in fetched:

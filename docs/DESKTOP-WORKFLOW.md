@@ -304,10 +304,11 @@ La barra incluye estas herramientas de trabajo:
   quieres crear o deshacer grupos manuales (`Alt + N` / `Alt + Shift + N` para
   cambiar de pestaña) y `Alt + Z` para logs sin abandonar el workspace principal.
 - **AI Hub** (`noctalia/ai-hub`) muestra la IA predeterminada y su cuota en
-  barra; clic izquierdo abre el selector rápido de proveedor/acciones, las
-  tarjetas de cuota de Antigravity, Claude y Codex y el control para activar o
-  desactivar cada uno en CodexBar; clic derecho ejecuta `hypr-ai`
-  (revela/enfoca o alterna `special:ai`).
+  barra (ventanas compactas `5h` y `7d` cuando existen, o la ventana
+  disponible como `30d` en Codex sin suscripción); clic izquierdo abre el
+  selector rápido de proveedor/acciones, las tarjetas de cuota de Antigravity,
+  Claude y Codex y el control para activar o desactivar cada uno en CodexBar;
+  clic derecho ejecuta `hypr-ai` (revela/enfoca o alterna `special:ai`).
 
 La comprobación de plugins sigue la política híbrida declarada en
 `dotfiles.toml` (`[compatibility.noctalia_plugins]`):
