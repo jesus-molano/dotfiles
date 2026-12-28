@@ -457,13 +457,13 @@ def _validate_unique_keys(items: Sequence[MenuItem], *, case_sensitive: bool = F
     for item in items:
         norm = _fold_preserve_case(item.key)
         if len(norm) != 1:
-            raise ValueError(f"Tecla inválida para {item.label!r}: {item.key!r}")
+            raise ValueError(f"Invalid key for {item.label!r}: {item.key!r}")
         folded = norm.casefold()
         folded_counts[folded] = folded_counts.get(folded, 0) + 1
     for idx, item in enumerate(items):
         norm = _fold_preserve_case(item.key)
         if norm in key_map:
-            raise ValueError(f"Tecla duplicada {item.key!r} en {item.label!r}")
+            raise ValueError(f"Duplicate key {item.key!r} on {item.label!r}")
         key_map[norm] = idx
     # Alias opposite case only for non-colliding keys (e.g. D/d -> diff while s != S).
     for idx, item in enumerate(items):
@@ -899,16 +899,16 @@ _CHEZMOI_CANONICAL_CHOICES: dict[str, tuple[tuple[str, ...], ...]] = {
     ),
 }
 _CHEZMOI_CHOICE_META: dict[str, tuple[str, str, str]] = {
-    "diff": ("ver diferencias locales vs repo", "󰦓", "default"),
-    "overwrite": ("sobrescribir con la versión del repo", "󰆓", "warn"),
-    "all-overwrite": ("sobrescribir este y todos los conflictos", "󰀦", "danger"),
-    "skip": ("mantener archivo local y continuar", "󰒭", "default"),
-    "Skip-conflicts": ("saltar este y los demás conflictos (Shift+S)", "󰒮", "default"),
-    "quit": ("detener chezmoi apply", "󰗼", "muted"),
-    "yes": ("aplicar este cambio", "󰄬", "default"),
-    "no": ("no aplicar este cambio", "󰜺", "muted"),
-    "all": ("aplicar este y todos los siguientes", "󰄭", "warn"),
-    "merge": ("abrir herramienta de fusión", "󰃸", "default"),
+    "diff": ("show local vs repo diff", "󰦓", "default"),
+    "overwrite": ("overwrite with the repo version", "󰆓", "warn"),
+    "all-overwrite": ("overwrite this and all remaining conflicts", "󰀦", "danger"),
+    "skip": ("keep local file and continue", "󰒭", "default"),
+    "Skip-conflicts": ("skip this and all remaining conflicts (Shift+S)", "󰒮", "default"),
+    "quit": ("stop chezmoi apply", "󰗼", "muted"),
+    "yes": ("apply this change", "󰄬", "default"),
+    "no": ("do not apply this change", "󰜺", "muted"),
+    "all": ("apply this and all remaining changes", "󰄭", "warn"),
+    "merge": ("open merge tool", "󰃸", "default"),
 }
 
 
@@ -989,7 +989,7 @@ def _assign_chezmoi_keys(choices: Sequence[str]) -> list[str]:
                     candidate = norm
                     break
         if candidate is None:
-            raise ValueError(f"Sin teclas disponibles para {choice!r}")
+            raise ValueError(f"No available shortcut keys for {choice!r}")
         used.add(candidate)
         assigned.append(candidate)
     return assigned
@@ -1000,12 +1000,12 @@ def _build_chezmoi_menu(
     choices: Sequence[str],
 ) -> tuple[str, list[MenuItem], bool, str]:
     headers = {
-        "changed": f"{question.target} · cambió desde el último apply",
-        "exists": f"{question.target} · ya existe en destino",
-        "apply": f"Aplicar {question.target}",
-        "remove": f"Eliminar {question.target}",
+        "changed": f"{question.target} · changed since last apply",
+        "exists": f"{question.target} · already exists at destination",
+        "apply": f"Apply {question.target}",
+        "remove": f"Remove {question.target}",
     }
-    header = headers.get(question.kind, f"{question.target} · acción")
+    header = headers.get(question.kind, f"{question.target} · action")
     keys = _assign_chezmoi_keys(choices)
     items: list[MenuItem] = []
     for key, choice in zip(keys, choices):
@@ -1015,8 +1015,8 @@ def _build_chezmoi_menu(
     arrows = _glyph("↑/↓", "up/down")
     sep = _glyph("·", "|")
     has_s_pair = "s" in keys and "S" in keys
-    letter_hint = "pulsa la letra subrayada (S = Shift+S)" if has_s_pair else "pulsa la letra subrayada"
-    hint = f"{arrows} mover {sep} Enter confirmar {sep} {letter_hint} {sep} Esc salir"
+    letter_hint = "press underlined key (S = Shift+S)" if has_s_pair else "press underlined key"
+    hint = f"{arrows} move {sep} Enter confirm {sep} {letter_hint} {sep} Esc quit"
     return header, items, case_sensitive, hint
 
 
@@ -1030,7 +1030,7 @@ def _format_chezmoi_summary(question: ChezmoiQuestion, choice: str | None) -> st
         answer = _style(choice, STYLE_OK)
     elif choice is None:
         mark = _style(_glyph("·", "-"), STYLE_MUTED)
-        answer = _style("cancelado", STYLE_MUTED)
+        answer = _style("cancelled", STYLE_MUTED)
     else:
         mark = _style(_glyph("·", "-"), STYLE_MUTED)
         answer = _style(choice, STYLE_MUTED)
@@ -1093,7 +1093,7 @@ def run_chezmoi_apply(
         try:
             return subprocess.run([executable, "apply", *chezmoi_args], check=False).returncode
         except FileNotFoundError:
-            sys.stderr.write(f"No se encontró el ejecutable: {executable}\n")
+            sys.stderr.write(f"Executable not found: {executable}\n")
             sys.stderr.flush()
             return 127
 
@@ -1363,7 +1363,7 @@ def run_chezmoi_apply(
                     close_fds=True,
                 )
             except FileNotFoundError:
-                sys.stderr.write(f"No se encontró el ejecutable: {executable}\n")
+                sys.stderr.write(f"Executable not found: {executable}\n")
                 sys.stderr.flush()
                 return 127
             os.close(slave_fd)

@@ -576,7 +576,7 @@ class DotfTuiTest(unittest.TestCase):
         # Exact duplicates still fail even in case-sensitive mode.
         with self.assertRaises(ValueError):
             TUI.choose(
-                [TUI.MenuItem("S", "1", "Uno"), TUI.MenuItem("S", "2", "Dos")],
+                [TUI.MenuItem("S", "1", "One"), TUI.MenuItem("S", "2", "Two")],
                 stream=io.StringIO(),
                 key_reader=_keys(["esc"]),
                 case_sensitive=True,
@@ -584,7 +584,7 @@ class DotfTuiTest(unittest.TestCase):
         # Default mode stays case-insensitive.
         with self.assertRaises(ValueError):
             TUI.choose(
-                [TUI.MenuItem("s", "1", "Uno"), TUI.MenuItem("S", "2", "Dos")],
+                [TUI.MenuItem("s", "1", "One"), TUI.MenuItem("S", "2", "Two")],
                 stream=io.StringIO(),
                 key_reader=_keys(["esc"]),
             )
@@ -703,9 +703,9 @@ class DotfTuiTest(unittest.TestCase):
                     str(state),
                 ],
                 [
-                    ("a.txt · cambió desde el último apply", b"d"),
-                    ("a.txt · cambió desde el último apply", b"o"),
-                    ("b.txt · cambió desde el último apply", b"S"),
+                    ("a.txt · changed since last apply", b"d"),
+                    ("a.txt · changed since last apply", b"o"),
+                    ("b.txt · changed since last apply", b"S"),
                 ],
                 rows=24,
                 cols=100,
@@ -743,8 +743,8 @@ class DotfTuiTest(unittest.TestCase):
                     str(state),
                 ],
                 [
-                    ("a.txt · cambió desde el último apply", b"s"),
-                    ("b.txt · cambió desde el último apply", b"\x1b"),
+                    ("a.txt · changed since last apply", b"s"),
+                    ("b.txt · changed since last apply", b"\x1b"),
                 ],
                 rows=24,
                 cols=100,
@@ -775,7 +775,7 @@ class DotfTuiTest(unittest.TestCase):
                     "--persistent-state",
                     str(state),
                 ],
-                [("a.txt · cambió desde el último apply", b"a")],
+                [("a.txt · changed since last apply", b"a")],
                 rows=24,
                 cols=100,
                 reply_terminal_queries=True,
@@ -807,7 +807,7 @@ class DotfTuiTest(unittest.TestCase):
                     str(state),
                     "--interactive",
                 ],
-                [("Aplicar new.txt", b"y")],
+                [("Apply new.txt", b"y")],
                 rows=24,
                 cols=100,
                 reply_terminal_queries=True,
@@ -908,7 +908,7 @@ class DotfTuiTest(unittest.TestCase):
             self.assertTrue((repo / "scripts" / "dotf_tui.py").exists())
             rc, _raw, plain = _run_pty(
                 [*cmd, "apply", "--verbose"],
-                [("foo.txt · cambió desde el último apply", b"S")],
+                [("foo.txt · changed since last apply", b"S")],
                 env=env,
                 rows=24,
                 cols=100,
@@ -982,10 +982,10 @@ class DotfTuiTest(unittest.TestCase):
                     r, _, _ = select.select([master], [], [], 0.05)
                     if r:
                         captured.extend(os.read(master, 4096))
-                    if "foo.txt · cambió desde el último apply" in TUI.strip_ansi(captured.decode("utf-8", errors="replace")):
+                    if "foo.txt · changed since last apply" in TUI.strip_ansi(captured.decode("utf-8", errors="replace")):
                         break
                 self.assertIn(
-                    "foo.txt · cambió desde el último apply",
+                    "foo.txt · changed since last apply",
                     TUI.strip_ansi(captured.decode("utf-8", errors="replace")),
                 )
                 cursor = len(captured)
@@ -1043,8 +1043,8 @@ class DotfTuiTest(unittest.TestCase):
                     str(state),
                 ],
                 [
-                    ("a.txt · cambió desde el último apply", b"oo"),
-                    ("b.txt · cambió desde el último apply", b"q"),
+                    ("a.txt · changed since last apply", b"oo"),
+                    ("b.txt · changed since last apply", b"q"),
                 ],
                 rows=24,
                 cols=100,
@@ -1082,7 +1082,7 @@ class DotfTuiTest(unittest.TestCase):
                 ],
                 [
                     ("BEFORE_WAIT", b"o"),
-                    ("b.txt · cambió desde el último apply", b"q"),
+                    ("b.txt · changed since last apply", b"q"),
                 ],
                 rows=24,
                 cols=100,
@@ -1111,14 +1111,14 @@ class DotfTuiTest(unittest.TestCase):
                         "--persistent-state",
                         str(state),
                     ],
-                    [("a.txt · cambió desde el último apply", key)],
+                    [("a.txt · changed since last apply", key)],
                     rows=24,
                     cols=100,
                     reply_terminal_queries=True,
                     timeout=4.0,
                 )
                 self.assertEqual(rc, 0, plain)
-                self.assertIn("cancelado", plain)
+                self.assertIn("cancelled", plain)
                 self.assertEqual((dst / "a.txt").read_text(encoding="utf-8"), "local-a\n")
 
     def test_pty_chezmoi_apply_detached_descendant_signal_and_missing_executable(self) -> None:
