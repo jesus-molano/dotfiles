@@ -90,9 +90,6 @@ ANTIGRAVITY_NOTIFY = optional_notifier("antigravity-notify", """echo '{"decision
 CLAUDE_KEYS = {
     ("language",): "spanish",
     ("permissions", "defaultMode"): "auto",
-    # bypassPermissions skips the auto-mode classifier and its soft_deny rules.
-    # Claude Desktop honors this key in user settings too (docs: desktop, admin settings).
-    ("permissions", "disableBypassPermissionsMode"): "disable",
     ("attribution", "commit"): "",
     ("attribution", "pr"): "",
     ("attribution", "sessionUrl"): False,
@@ -744,6 +741,14 @@ class Sync:
             if len(route) == 2 and route[0] == "skillOverrides" and route not in keys:
                 desired.get("skillOverrides", {}).pop(route[1], None)
                 keys[route] = MISSING
+            elif (route == ("permissions", "disableBypassPermissionsMode")
+                  and route not in keys
+                  and get(original, route) == item.get("value")):
+                # Retire prior managed lock so T3 full-access uses bypassPermissions without
+                # disturbing user-modified values or keeping a tombstone in managed.json.
+                perms = desired.get("permissions")
+                if isinstance(perms, dict):
+                    perms.pop(route[1], None)
         guard_hook = {"type": "command", "command": hook_command(self.home, self.platform, "ai-guard.py"), "timeout": 10}
         guard = {"matcher": GUARD_MATCHER, "hooks": [guard_hook]}
         wanted = [(("permissions", "deny"), rule) for rule in DENY]

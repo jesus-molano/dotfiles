@@ -50,16 +50,22 @@ carry a header: edit the source, never the copy.
 | `permissions.deny` / `permissions.ask` | Claude Code, Antigravity CLI & Codex | Claude denies `.env*` (with `!` template negations), credential stores (including `~/.t3/userdata/providers/**/antigravity-oauth-token`), `~/.t3/userdata/secrets/*.bin`, `~/.t3/userdata/clerk/**`, `~/.t3/service.env`, and `mcp__t3-code__pull_request_merge`, and sets `ask` for `Workflow`, `Bash(git reset --hard)`, `Bash(git reset --hard *)`, and `Bash(git clean *)`. Antigravity CLI denies `$HOME` credential stores (including `.t3/userdata/providers`) plus exact workspace-relative `.env`, `.env.local`, `.env.production`, and `.env.development` (filename globs are unsupported in Antigravity path rules). Codex intentionally keeps `sandbox_mode = "danger-full-access"` (aligned with `home/dot_codex/config.template.toml` and `approval_policy = "never"`, so worktree `.git` writes and network remain functional when Codex is enabled). |
 | `ai/hooks/project-gate.py` (`~340` lines) | Claude Code & Antigravity App/CLI/IDE | Purely deterministic: runs local `ai.format` (`PostToolUse`, never blocks) and local `ai.check` (`Stop` and `PreToolUse` on `git commit`) only when configured via `git config --local` and the tree fingerprint changed. No transcript parser and no verification reminders. |
 
-Previously managed Claude `sandbox.*` keys and `workflow-grants` entries are
-retired cleanly on sync without disturbing unrelated user settings. Antigravity
-CLI keeps `enableTerminalSandbox: true` because Antigravity CLI requires the
-terminal sandbox for `agentMode: "auto"` (this file does not govern T3 Code).
+Previously managed Claude `sandbox.*` keys, `permissions.disableBypassPermissionsMode`,
+and `workflow-grants` entries are retired cleanly on sync without disturbing
+unrelated user settings. Leaving `disableBypassPermissionsMode` unmanaged lets
+T3 Code run Claude `full-access` with `bypassPermissions` (no downgrade to
+approval checks) while `permissions.deny`, `ai-guard.py`, `project-gate.py`,
+the global Git `pre-push` hook, and the GitHub Ruleset keep the hard limits;
+`permissions.defaultMode: "auto"` and `autoMode.soft_deny` still cover sessions
+outside `full-access`. Antigravity CLI keeps `enableTerminalSandbox: true`
+because Antigravity CLI requires the terminal sandbox for `agentMode: "auto"`
+(this file does not govern T3 Code).
 
 ## Cross-provider multi-agent workflow (T3 Code)
 
 - **Default ownership:** one writer per worktree (`defaultThreadEnvMode: "worktree"`
   in `t3.json`; never deploy to live `$HOME` from a worktree).
-  - Default writer: **Claude Opus 5.6 (`medium`)** (hooks + `auto`/`deny` active in T3)
+  - Default writer: **Claude Opus 5.6 (`medium`)** (hooks + `deny` active in T3 `full-access`)
     or **Antigravity Orchestrator (Neon)** for fast multi-file work (finish with
     `ai.check` + Opus review).
   - Mechanical scoped work: **Sonnet 5.6 (`medium`)** or **Orchestrator (Neon)**.
