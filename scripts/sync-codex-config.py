@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sincroniza preferencias duraderas de Codex sin tocar hooks ni MCP ajenos."""
+"""Sync durable Codex preferences without touching third-party hooks or MCPs."""
 
 from __future__ import annotations
 
