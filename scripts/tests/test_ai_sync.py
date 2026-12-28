@@ -96,7 +96,7 @@ class AISyncTest(unittest.TestCase):
         self.assertNotIn("UserPromptExpansion", settings["hooks"])
         self.assertEqual(settings["model"], "opus")
         self.assertEqual(settings["permissions"]["defaultMode"], "auto")
-        self.assertEqual(settings["permissions"]["disableBypassPermissionsMode"], "disable")
+        self.assertNotIn("disableBypassPermissionsMode", settings["permissions"])
         self.assertEqual(self.build().operations, [])
         self.assertIsNone(self.build().apply())
 
@@ -1067,6 +1067,80 @@ class AISyncTest(unittest.TestCase):
         self.assertIn(sync.GUARD_MATCHER, pre_matchers)
         self.assertNotIn(old_matcher, pre_matchers)
         self.assertEqual(self.build("windows", "claude").operations, [])
+
+    def test_retires_managed_disable_bypass_permissions_mode(self):
+        rel = str(Path(".claude/settings.json"))
+        target_path = ["permissions", "disableBypassPermissionsMode"]
+
+        # Case 1: clean retirement, rollback, idempotency and later manual opt-in.
+        self.build("windows", "claude").apply()
+        settings_path = self.home / ".claude/settings.json"
+        settings = sync.read_json(settings_path)
+        settings["permissions"]["disableBypassPermissionsMode"] = "disable"
+        settings_path.write_text(sync.json_text(settings), encoding="utf-8")
+        state_path = self.home / ".local/state/dotfiles/ai/managed.json"
+        state = sync.read_json(state_path)
+        state[rel]["keys"].append({"path": target_path, "value": "disable"})
+        state_path.write_text(sync.json_text(state), encoding="utf-8")
+
+        retire = self.build("windows", "claude")
+        backup = retire.apply()
+        updated = sync.read_json(settings_path)
+        updated_state = sync.read_json(state_path)
+        self.assertNotIn("disableBypassPermissionsMode", updated["permissions"])
+        self.assertFalse(any(item.get("path") == target_path for item in updated_state[rel]["keys"]))
+        self.assertEqual(self.build("windows", "claude").operations, [])
+
+        retire.rollback(backup)
+        restored = sync.read_json(settings_path)
+        restored_state = sync.read_json(state_path)
+        self.assertEqual(restored["permissions"]["disableBypassPermissionsMode"], "disable")
+        self.assertTrue(any(item.get("path") == target_path and item.get("value") == "disable"
+                            for item in restored_state[rel]["keys"]))
+
+        self.build("windows", "claude").apply()
+        manual = sync.read_json(settings_path)
+        manual["permissions"]["disableBypassPermissionsMode"] = "disable"
+        settings_path.write_text(sync.json_text(manual), encoding="utf-8")
+        self.assertEqual(self.build("windows", "claude").operations, [])
+
+        # Case 2: value locally modified relative to the ledger is preserved without conflict.
+        with tempfile.TemporaryDirectory(prefix="ai sync bypass local ") as extra:
+            home = Path(extra) / "home"
+            home.mkdir()
+            setup = sync.Sync(home, "windows", "claude")
+            setup.plan()
+            setup.apply()
+            s_path = home / ".claude/settings.json"
+            s_data = sync.read_json(s_path)
+            s_data["permissions"]["disableBypassPermissionsMode"] = False
+            s_path.write_text(sync.json_text(s_data), encoding="utf-8")
+            st_path = home / ".local/state/dotfiles/ai/managed.json"
+            st_data = sync.read_json(st_path)
+            st_data[rel]["keys"].append({"path": target_path, "value": "disable"})
+            st_path.write_text(sync.json_text(st_data), encoding="utf-8")
+
+            obj = sync.Sync(home, "windows", "claude")
+            obj.plan()
+            obj.apply()
+            self.assertIs(sync.read_json(s_path)["permissions"]["disableBypassPermissionsMode"], False)
+
+        # Case 3: fresh host without ledger preserves pre-existing user preference.
+        with tempfile.TemporaryDirectory(prefix="ai sync bypass fresh ") as extra:
+            home = Path(extra) / "home"
+            s_path = home / ".claude/settings.json"
+            s_path.parent.mkdir(parents=True)
+            s_path.write_text(
+                json.dumps({"permissions": {"disableBypassPermissionsMode": "disable"}}),
+                encoding="utf-8",
+            )
+            obj = sync.Sync(home, "windows", "claude")
+            obj.plan()
+            obj.apply()
+            self.assertEqual(
+                sync.read_json(s_path)["permissions"]["disableBypassPermissionsMode"],
+                "disable",
+            )
 
 
 if __name__ == "__main__":
