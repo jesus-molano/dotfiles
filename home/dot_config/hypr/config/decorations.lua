@@ -13,9 +13,10 @@ hl.config({
         },
     },
     group = {
-        -- Global in Hyprland: lets Alt+Shift+A (and moves into any workspace with
-        -- a solitary unlocked group) merge directly into tabs.
-        group_on_movetoworkspace = true,
+        -- Keep window moves (including Alt+Shift+A into special:ai) tiled by
+        -- default instead of auto-merging into a tab group; Alt+G still toggles
+        -- manual groups on demand.
+        group_on_movetoworkspace = false,
         col = {
             border_active = CACHYLBLUE,
             border_inactive = CACHYGRAY,

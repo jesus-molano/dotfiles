@@ -80,7 +80,11 @@ grep -Fq 'hl.dsp.focus' "$TEST_LOG"
 grep -Fq 'codex://example?value=a%20b' "$TEST_LOG"
 grep -Fq 'start-ai-background' "$repo_root/home/dot_config/hypr/config/autostart.lua"
 grep -Fq 'special:ai silent' "$repo_root/home/dot_config/hypr/config/windowrules.lua"
-grep -Fq 'group = "set"' "$repo_root/home/dot_config/hypr/config/windowrules.lua"
+if grep -Fq 'group = "set"' "$repo_root/home/dot_config/hypr/config/windowrules.lua"; then
+	printf '%s\n' 'FAIL: windowrules.lua no debe forzar group = "set" en special:ai.' >&2
+	exit 1
+fi
+grep -Fq 'group_on_movetoworkspace = false' "$repo_root/home/dot_config/hypr/config/decorations.lua"
 grep -Fq 'hyper .. " + W", hl.dsp.exec_cmd("hypr-ai")' "$repo_root/home/dot_config/hypr/config/user-binds.lua"
 # Orca was removed; keep its launchers, autostart and window rules from returning.
 for retired in hypr-orca start-orca-background orca-safe-settings; do

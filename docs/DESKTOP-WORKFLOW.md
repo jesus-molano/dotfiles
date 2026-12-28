@@ -111,14 +111,14 @@ el servidor en su terminal y muestra su salida.
 | `Hyper + T` | Abre el selector de apariencias. |
 | `Hyper + R` | Inicia o detiene el dictado local y pega el texto. |
 | `Hyper + H` | Recorre las salidas configuradas; sin esa configuración, abre los controles de audio. |
-| `Hyper + W` | Muestra/enfoca la pestaña de la IA activa en `special:ai` (o la oculta si ya está enfocada). |
+| `Hyper + W` | Muestra/enfoca la ventana de la IA activa en `special:ai` (o la oculta si ya está enfocada). |
 | `Hyper + Tab` | Abre `/ai` (AI Hub) para abrir clientes, Agent View, CLI o cambiar la IA predeterminada al vuelo. |
 | `Hyper + S` | Enfoca o abre Stremio. |
 | `Hyper + P` | Captura una región y prepara contexto para la IA seleccionada. |
 | `Hyper + I` | Alterna modo foco. |
 | `Hyper + U` | Activa modo demo y grabación. |
 | `Alt + S` | Alterna el scratchpad general. |
-| `Alt + A` | Alterna el scratchpad unificado de IA (`special:ai`, con pestañas `Alt + N` / `Alt + Shift + N`). |
+| `Alt + A` | Alterna el scratchpad unificado de IA (`special:ai`). |
 | `Alt + Z` | Alterna el scratchpad de logs. |
 | `Alt + Shift + S/A/Z` | Envía la ventana activa al scratchpad indicado. |
 
@@ -299,9 +299,10 @@ antes de iniciar; mientras haya una sesión gaming, el modo foco no se activa.
 La barra incluye estas herramientas de trabajo:
 
 - **Special Workspaces** muestra los scratchpads poblados (una única cápsula
-  `ai` para todos los clientes de IA agrupados en pestañas). Usa `Alt + A` para
-  mostrar u ocultar `special:ai`, `Alt + N` / `Alt + Shift + N` para cambiar de
-  pestaña y `Alt + Z` para logs sin abandonar el workspace principal.
+  `ai` para todos los clientes de IA en `special:ai`, sin agrupación automática
+  en pestañas). Usa `Alt + A` para mostrar u ocultar `special:ai`, `Alt + G` si
+  quieres crear o deshacer grupos manuales (`Alt + N` / `Alt + Shift + N` para
+  cambiar de pestaña) y `Alt + Z` para logs sin abandonar el workspace principal.
 - **AI Hub** (`noctalia/ai-hub`) muestra la IA predeterminada y su cuota en
   barra; clic izquierdo abre el selector rápido de proveedor/acciones, las
   tarjetas de cuota de Antigravity, Claude y Codex y el control para activar o
