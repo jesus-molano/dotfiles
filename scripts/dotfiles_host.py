@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import copy
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -37,6 +38,31 @@ PCI_GPU_VENDORS = {
 # la sesión actual (XDG_RUNTIME_DIR se conserva), pero nunca debe dejar esos
 # artefactos bajo el HOME/XDG del llamador.
 DETECTION_COMMAND_ENV: dict[str, str] | None = None
+
+BUNDLE_DETAILS: dict[str, tuple[str, str, str]] = {
+    "gaming-core": ("g", "Steam, Gamescope, MangoHud y ajustes gaming", "󰊗"),
+    "gaming-launchers": ("l", "Heroic, Lutris, Faugus y ProtonPlus", "󰯉"),
+    "gaming-tools": ("t", "benchmarker y backups de partidas (Ludusavi)", "󰓅"),
+    "backup": ("b", "backups cifrados con Restic y rclone", "󰁯"),
+    "local-ai": ("a", "dictado local offline con Whisper (Vulkan)", "󰍬"),
+    "productivity-extra": ("p", "CodexBar, qmd y práctica de mecanografía", "󰏖"),
+}
+
+
+def _load_tui_module() -> Any:
+    tui_path = Path(__file__).resolve().parent / "dotf_tui.py"
+    if not tui_path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("dotf_tui", tui_path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+_TUI = _load_tui_module()
 
 
 def xdg_path(variable: str, fallback: str) -> Path:
@@ -860,10 +886,33 @@ def gum_available() -> bool:
     return shutil.which("gum") is not None and sys.stdin.isatty() and sys.stdout.isatty()
 
 
+def tui_available() -> bool:
+    return _TUI is not None and sys.stdin.isatty() and sys.stdout.isatty() and sys.stderr.isatty()
+
+
+def _gum_env() -> dict[str, str]:
+    env = dict(os.environ)
+    if _TUI is not None:
+        env.update(_TUI.gum_theme_env())
+    return env
+
+
 def prompt_confirm(message: str, default: bool = False) -> bool:
+    if tui_available():
+        result = _TUI.confirm(message, default=default)
+        if result is None:
+            raise ValueError("Configuración cancelada por el usuario.")
+        return result
     if gum_available():
-        cmd = ["gum", "confirm", "--default=" + ("true" if default else "false"), message]
-        res = subprocess.run(cmd, check=False)
+        cmd = [
+            "gum",
+            "confirm",
+            "--default=" + ("true" if default else "false"),
+            "--affirmative=Sí",
+            "--negative=No",
+            message,
+        ]
+        res = subprocess.run(cmd, env=_gum_env(), check=False)
         return res.returncode == 0
     suffix = "S/n" if default else "s/N"
     while True:
@@ -880,7 +929,7 @@ def prompt_confirm(message: str, default: bool = False) -> bool:
 def prompt_input(label: str, default: str = "") -> str:
     if gum_available():
         cmd = ["gum", "input", "--prompt", f"{label}: ", f"--value={default}"]
-        res = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, check=False)
+        res = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, env=_gum_env(), check=False)
         if res.returncode != 0:
             raise ValueError("Configuración cancelada por el usuario.")
         return res.stdout.rstrip("\n")
@@ -890,13 +939,28 @@ def prompt_input(label: str, default: str = "") -> str:
 
 
 def prompt_bundles(available: list[str], current: list[str]) -> list[str]:
+    if tui_available():
+        preferred = {name: meta[0] for name, meta in BUNDLE_DETAILS.items()}
+        keys = _TUI.assign_unique_keys([(item, item) for item in available], preferred=preferred)
+        items = []
+        for item, key in zip(available, keys):
+            _, description, icon = BUNDLE_DETAILS.get(item, ("", "", ""))
+            items.append(_TUI.MenuItem(key=key, value=item, label=item, description=description, icon=icon))
+        chosen = _TUI.multiselect(
+            items,
+            selected=current,
+            header="Bundles opcionales (letra/Espacio para marcar, Enter para confirmar)",
+        )
+        if chosen is None:
+            raise ValueError("Configuración cancelada por el usuario.")
+        return string_list(chosen, "bundles")
     if gum_available():
         cmd = ["gum", "choose", "--no-limit", "--header", "Bundles opcionales (Espacio para marcar, Enter para confirmar):"]
         for item in current:
             if item in available:
                 cmd.extend(["--selected", item])
         cmd.extend(available)
-        res = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, check=False)
+        res = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, env=_gum_env(), check=False)
         if res.returncode != 0:
             raise ValueError("Configuración cancelada por el usuario.")
         chosen = [line.strip() for line in res.stdout.splitlines() if line.strip()]
@@ -999,10 +1063,23 @@ def cmd_configure(args: argparse.Namespace) -> int:
     if args.interactive and not sys.stdin.isatty():
         raise ValueError("--interactive requiere una terminal")
     interactive = sys.stdin.isatty()
+    show_tui = interactive and tui_available()
+    if show_tui:
+        print(
+            _TUI.render_section(
+                "Configuración del equipo",
+                "Preferencias privadas fuera de Git (host.toml)",
+            ),
+            file=sys.stderr,
+        )
     if interactive:
+        if show_tui:
+            print(_TUI.render_step(1, 4, "Bundles opcionales"), file=sys.stderr)
         available_bundles = list(load_contract(repo).get("bundles", {}).keys())
         host["bundles"] = prompt_bundles(available_bundles, host["bundles"])
 
+        if show_tui:
+            print(_TUI.render_step(2, 4, "Teclado y entrada"), file=sys.stderr)
         input_config = host.setdefault("input", {})
         if not isinstance(input_config, dict):
             raise ValueError("input debe ser una tabla")
@@ -1015,6 +1092,8 @@ def cmd_configure(args: argparse.Namespace) -> int:
                 break
             print("Layouts inválidos. Usa códigos de 2 letras separados por comas (ej. es,us).", file=sys.stderr)
 
+        if show_tui:
+            print(_TUI.render_step(3, 4, "Noctalia", "Ubicación, horario nocturno y grabador"), file=sys.stderr)
         noctalia_defaults = normalize_noctalia_preferences(host.get("noctalia", {}))
         location = noctalia_defaults["location"]
         recorder = noctalia_defaults["screen_recorder"]
@@ -1105,6 +1184,8 @@ def cmd_configure(args: argparse.Namespace) -> int:
     if not isinstance(displays, list):
         raise ValueError("hardware.displays debe ser una lista")
     known_displays = {item.get("name") for item in displays if isinstance(item, dict)}
+    if show_tui:
+        print(_TUI.render_step(4, 4, "Pantallas y hardware"), file=sys.stderr)
     if interactive and not detected.get("monitors"):
         print(
             "Aviso: Hyprland no ha devuelto pantallas. Se conservarán las reglas existentes "
@@ -1137,6 +1218,32 @@ def cmd_configure(args: argparse.Namespace) -> int:
     generated_hypr(plan)
     write_private(path, serialize_host(host))
     write_private(repo_registry_path(), str(repo) + "\n")
+    if show_tui:
+        noctalia = host.get("noctalia", {})
+        loc = noctalia.get("location", {}) if isinstance(noctalia, dict) else {}
+        rec = noctalia.get("screen_recorder", {}) if isinstance(noctalia, dict) else {}
+        if loc.get("auto_locate"):
+            loc_summary = "automática"
+        elif "latitude" in loc and "longitude" in loc:
+            loc_summary = f"{loc['latitude']}, {loc['longitude']}"
+        else:
+            loc_summary = "valores por defecto"
+        if loc.get("custom_schedule"):
+            loc_summary += f" ({loc.get('sunrise', '')}–{loc.get('sunset', '')})"
+        rec_summary = (
+            f"{rec.get('resolution', '?')} @ {rec.get('frame_rate', '?')} fps"
+            if isinstance(rec, dict) and rec
+            else "por defecto"
+        )
+        summary_rows = [
+            ("Bundles", ", ".join(host["bundles"]) if host["bundles"] else "base"),
+            ("Teclado", ",".join(input_config.get("keyboard_layouts", ["us"]))),
+            ("Noctalia", loc_summary),
+            ("Grabador", rec_summary),
+            ("Pantallas", str(len(displays))),
+            ("Archivo", str(path)),
+        ]
+        print(_TUI.render_summary_card("Configuración guardada", summary_rows), file=sys.stderr)
     print(path)
     return 0
 
