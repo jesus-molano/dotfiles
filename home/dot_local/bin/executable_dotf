@@ -132,6 +132,14 @@ tui_confirm() {
 	fi
 }
 
+run_chezmoi_apply() {
+	if has_tui; then
+		python3 "$TUI_CLI" chezmoi-apply -- "$@"
+	else
+		chezmoi apply "$@"
+	fi
+}
+
 # Prints content directly when short or pipes into gum pager when longer than 22 lines.
 page_or_print_raw() {
 	local content=$1
@@ -393,7 +401,7 @@ cmd_up() {
 	printf '· Updating main branch...\n'
 	git -C "$DOTFILES_DIR" pull --ff-only || return 1
 	tui_section "Applying dotfiles with Chezmoi"
-	chezmoi apply || return 1
+	run_chezmoi_apply || return 1
 	printf '\n'
 	local doctor_out=""
 	doctor_out="$("$DOTFILES_DIR/scripts/doctor.sh" --live-only 2>&1 || true)"
@@ -644,7 +652,7 @@ cmd_tui() {
 			if cmd_host configure; then
 				printf '\n'
 				if tui_confirm "Apply the new configuration now?"; then
-					chezmoi apply || true
+					run_chezmoi_apply || true
 				fi
 			fi
 			tui_pause
@@ -710,7 +718,7 @@ up | update)
 	;;
 apply | a)
 	shift
-	chezmoi apply "$@"
+	run_chezmoi_apply "$@"
 	;;
 diff | status)
 	shift
