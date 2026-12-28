@@ -18,6 +18,8 @@ grep -Fq 'dotfiles/repo' "$dotf_bin"
 grep -Fq -- "-a host -d 'Manage private host configuration'" "$completion_file"
 grep -Fq -- "-a configure -d 'Configure host choices'" "$completion_file"
 grep -Fq -- "-a up -d 'Pull, apply with Chezmoi, sync AI, and check host health'" "$completion_file"
+grep -Fq -- "-a plugins -d 'Inspect, accept, or toggle Noctalia plugins'" "$completion_file"
+grep -Fq -- "__fish_seen_subcommand_from plugins" "$completion_file"
 
 test_root=$(mktemp -d)
 trap 'rm -rf -- "$test_root"' EXIT
@@ -49,6 +51,7 @@ usage_output=$(
 		"$dotf_bin" </dev/null
 )
 grep -Fq 'up, update' <<<"$usage_output"
+grep -Fq 'plugins [subcmd]' <<<"$usage_output"
 
 # Shared TUI helper syntax, non-interactive views, and unique menu keys.
 tui_bin="$repo_root/scripts/dotf_tui.py"

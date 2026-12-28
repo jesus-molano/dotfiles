@@ -309,8 +309,20 @@ La barra incluye estas herramientas de trabajo:
   desactivar cada uno en CodexBar; clic derecho ejecuta `hypr-ai`
   (revela/enfoca o alterna `special:ai`).
 
-La base revisada fija Special Workspaces `1.4.0`. `just doctor` detecta un
-cambio de versión antes de aceptarlo como parte de la composición.
+La comprobación de plugins sigue la política híbrida declarada en
+`dotfiles.toml` (`[compatibility.noctalia_plugins]`):
+
+- **Oficiales** (`noctalia/notes`): exigen estado `enabled` y versión mínima
+  (`>= 1.0.3`), sin generar avisos al actualizar upstream.
+- **Comunidad** (`jamesfeeder/special-workspaces`): parten de la base revisada
+  `1.7.0` (`>= 1.4.0`). Si la versión instalada cambia, `dotf doctor` /
+  `just doctor` emiten un aviso con el cambio exacto (`anterior -> nueva`) y
+  sugieren `dotf plugins`. Puedes revisar los últimos commits locales y
+  aceptar la nueva versión para ese equipo en
+  `$XDG_STATE_HOME/dotfiles/noctalia-plugins.json` (fuera de Git) mediante
+  `dotf plugins` o el asistente guiado al final de `dotf doctor` / `dotf up`.
+- **Locales** (`noctalia/timer` `1.2.1`, `noctalia/ai-hub` `1.0.0`): exigen
+  versión exacta, origen `[local]`, manifiesto desplegado y estado `enabled`.
 
 El grabador de Noctalia también está disponible en el centro de control. El
 modo demo detiene solo la grabación que inició él mismo.

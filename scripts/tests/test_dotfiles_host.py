@@ -79,6 +79,12 @@ fi
         self.assertEqual(plan["compatibility"]["packages"]["noctalia"]["stable_minimum"], "5.0.0")
         self.assertEqual(plan["compatibility"]["packages"]["hyprland"]["minimum"], "0.56.2")
         self.assertEqual(plan["compatibility"]["packages"]["kanata-bin"]["minimum"], "1.12.0")
+        self.assertEqual(plan["compatibility"]["noctalia_plugins"]["noctalia/notes"]["policy"], "minimum")
+        self.assertEqual(plan["compatibility"]["noctalia_plugins"]["noctalia/notes"]["minimum"], "1.0.3")
+        self.assertEqual(plan["compatibility"]["noctalia_plugins"]["jamesfeeder/special-workspaces"]["policy"], "review")
+        self.assertEqual(plan["compatibility"]["noctalia_plugins"]["jamesfeeder/special-workspaces"]["reviewed"], "1.7.0")
+        self.assertEqual(plan["compatibility"]["noctalia_plugins"]["noctalia/timer"]["policy"], "local")
+        self.assertTrue(plan["compatibility"]["noctalia_plugins"]["noctalia/ai-hub"]["optional_deploy"])
 
     def test_retired_rgb_host_preferences_are_ignored_during_migration(self) -> None:
         host = {
@@ -112,6 +118,57 @@ fi
         unknown = {"packages": {"noctalia": {"minimum": "5.0.0_beta.9", "stable_minimum": "5.0.0", "future": "x", "source": "native"}}}
         with self.assertRaisesRegex(ValueError, "Claves desconocidas"):
             HOST_MODULE.compatibility_requirements({"compatibility": unknown})
+
+    def test_noctalia_plugin_requirements_validation(self) -> None:
+        valid = {
+            "noctalia_plugins": {
+                "jamesfeeder/special-workspaces": {
+                    "label": "Noctalia Special Workspaces",
+                    "source": "community",
+                    "policy": "review",
+                    "minimum": "1.4.0",
+                    "reviewed": "1.7.0",
+                    "repo_subdir": "special-workspaces",
+                },
+                "noctalia/notes": {
+                    "label": "Noctalia Notes",
+                    "source": "official",
+                    "policy": "minimum",
+                    "minimum": "1.0.3",
+                },
+                "noctalia/timer": {
+                    "label": "Noctalia Timer",
+                    "source": "local",
+                    "policy": "local",
+                    "version": "1.2.1",
+                    "local_dir": "timer",
+                    "optional_deploy": False,
+                },
+            }
+        }
+        parsed = HOST_MODULE.noctalia_plugin_requirements({"compatibility": valid})
+        self.assertEqual(set(parsed), {"jamesfeeder/special-workspaces", "noctalia/notes", "noctalia/timer"})
+
+        with self.assertRaisesRegex(ValueError, "Claves desconocidas"):
+            HOST_MODULE.noctalia_plugin_requirements(
+                {"compatibility": {"noctalia_plugins": {"a/b": {"label": "X", "source": "official", "policy": "minimum", "minimum": "1.0.0", "extra": 1}}}}
+            )
+        with self.assertRaisesRegex(ValueError, "Política inválida"):
+            HOST_MODULE.noctalia_plugin_requirements(
+                {"compatibility": {"noctalia_plugins": {"a/b": {"label": "X", "source": "official", "policy": "pin", "minimum": "1.0.0"}}}}
+            )
+        with self.assertRaisesRegex(ValueError, "local_dir inválido"):
+            HOST_MODULE.noctalia_plugin_requirements(
+                {"compatibility": {"noctalia_plugins": {"a/b": {"label": "X", "source": "local", "policy": "local", "version": "1.0.0"}}}}
+            )
+        with self.assertRaisesRegex(ValueError, "Versión revisada inválida"):
+            HOST_MODULE.noctalia_plugin_requirements(
+                {"compatibility": {"noctalia_plugins": {"a/b": {"label": "X", "source": "community", "policy": "review", "minimum": "1.0.0"}}}}
+            )
+        with self.assertRaisesRegex(ValueError, "repo_subdir inválido"):
+            HOST_MODULE.noctalia_plugin_requirements(
+                {"compatibility": {"noctalia_plugins": {"a/b": {"label": "X", "source": "official", "policy": "minimum", "minimum": "1.0.0", "repo_subdir": "../bad"}}}}
+            )
 
     def test_migrated_package_scopes_preserve_desktop_and_laptop_counts(self) -> None:
         with (ROOT / "packages.csv").open(encoding="utf-8", newline="") as stream:
