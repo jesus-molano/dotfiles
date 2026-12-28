@@ -76,14 +76,14 @@ if PATH="$test_root/bin:$PATH" HOME="$test_root/home" XDG_STATE_HOME="$test_root
 	printf '%s\n' 'FAIL: se aceptó Noctalia por debajo del mínimo.' >&2
 	exit 1
 fi
-grep -Fq 'anterior al mínimo compatible 5.0.0_beta.9' "$test_root/old.out"
+grep -Fq 'below compatible minimum 5.0.0_beta.9' "$test_root/old.out"
 
 : >"$test_root/empty.tsv"
 PATH="$test_root/bin:$PATH" HOME="$test_root/home" XDG_STATE_HOME="$test_root/state" \
 	TEST_REPO="$repo_root" TEST_PLAN="$test_root/plan.json" TEST_MODE=available \
 	TEST_INSTALLED="$test_root/empty.tsv" TEST_AVAILABLE="$test_root/available.tsv" \
 	"$runner" >"$test_root/available.out"
-grep -Fq 'diferida hasta que Shelly compile' "$test_root/available.out"
+grep -Fq 'deferred until Shelly builds' "$test_root/available.out"
 
 cat >"$test_root/bin/shelly" <<'EOF'
 #!/usr/bin/env bash

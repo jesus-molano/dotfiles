@@ -59,7 +59,7 @@ Lee cada diff. Aplica solo el módulo revisado:
 just apply-system MODULO
 ~~~
 
-La receta exige escribir `APLICAR`. Cada ejecución crea:
+La receta exige escribir `APPLY`. Cada ejecución crea:
 
 - un journal bajo `$XDG_STATE_HOME/dotfiles/system-backups/`;
 - preimágenes de destinos existentes;
@@ -95,7 +95,7 @@ just apply-backup-automount
 ~~~
 
 La última receta verifica que las dos unidades sean archivos regulares ya
-copiados, exige `ACTIVAR`, ejecuta `daemon-reload` y habilita únicamente
+copiados, exige `ENABLE`, ejecuta `daemon-reload` y habilita únicamente
 `mnt-backups.automount`.
 
 Rollback de la activación:
@@ -160,7 +160,7 @@ just check-maintenance
 just apply-maintenance
 ~~~
 
-`apply-maintenance` exige `ACTIVAR` y afecta solo a
+`apply-maintenance` exige `ENABLE` y afecta solo a
 `btrfs-scrub@-.timer` y `smartd.service`. Aplica la configuración de Snapper por
 separado y solo después de inspeccionar Btrfs en el host real:
 

@@ -5,7 +5,7 @@
 set -Eeuo pipefail
 
 usage() {
-	printf 'Uso: %s --check|--apply <módulo>\n' "${0##*/}" >&2
+	printf 'Usage: %s --check|--apply <module>\n' "${0##*/}" >&2
 	exit 2
 }
 
@@ -22,10 +22,10 @@ pkexec_cmd=${DOTFILES_SYSTEM_ETC_PKEXEC:-pkexec}
 
 case "$module" in
 	sddm|udev|snapper|systemd|sysctl) ;;
-	*) printf 'Módulo de sistema no permitido: %s\n' "$module" >&2; exit 2 ;;
+	*) printf 'Disallowed system module: %s\n' "$module" >&2; exit 2 ;;
 esac
-[[ -d "$source_root" ]] || { printf 'No existe el módulo: %s\n' "$source_root" >&2; exit 2; }
-[[ "$target_root" == /* ]] || { printf 'El destino debe ser absoluto: %s\n' "$target_root" >&2; exit 2; }
+[[ -d "$source_root" ]] || { printf 'Module does not exist: %s\n' "$source_root" >&2; exit 2; }
+[[ "$target_root" == /* ]] || { printf 'Target must be absolute: %s\n' "$target_root" >&2; exit 2; }
 
 declare -a sources=() targets=()
 render_root=
@@ -44,24 +44,24 @@ load_systemd_host_config() {
 	local config=${DOTFILES_SYSTEMD_MNT_BACKUPS_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/systemd-mnt-backups.conf}
 	local line key value
 	[[ -r "$config" && ! -L "$config" ]] || {
-		printf 'Falta la configuración local de systemd: %s\n' "$config" >&2
-		printf '%s\n' 'Define MNT_BACKUPS_UUID, MNT_BACKUPS_UID y MNT_BACKUPS_GID para este host.' >&2
+		printf 'Missing local systemd config: %s\n' "$config" >&2
+		printf '%s\n' 'Define MNT_BACKUPS_UUID, MNT_BACKUPS_UID, and MNT_BACKUPS_GID for this host.' >&2
 		exit 2
 	}
 	while IFS= read -r line || [[ -n "$line" ]]; do
 		[[ -z "$line" || "$line" == \#* ]] && continue
-		[[ "$line" == *=* ]] || { printf 'Configuración systemd inválida: %s\n' "$config" >&2; exit 2; }
+		[[ "$line" == *=* ]] || { printf 'Invalid systemd config: %s\n' "$config" >&2; exit 2; }
 		key=${line%%=*}
 		value=${line#*=}
 		case "$key" in
 			MNT_BACKUPS_UUID) systemd_uuid=$value ;;
 			MNT_BACKUPS_UID) systemd_uid=$value ;;
 			MNT_BACKUPS_GID) systemd_gid=$value ;;
-			*) printf 'Clave systemd no permitida: %s\n' "$key" >&2; exit 2 ;;
+			*) printf 'Disallowed systemd key: %s\n' "$key" >&2; exit 2 ;;
 		esac
 	done <"$config"
 	[[ "$systemd_uuid" =~ ^[A-Za-z0-9-]+$ && "$systemd_uid" =~ ^[0-9]+$ && "$systemd_gid" =~ ^[0-9]+$ ]] || {
-		printf 'Configuración systemd incompleta o insegura: %s\n' "$config" >&2
+		printf 'Incomplete or unsafe systemd config: %s\n' "$config" >&2
 		exit 2
 	}
 	render_root=$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-systemd.XXXXXX")
@@ -78,7 +78,7 @@ target_for() {
 		# systemd-sysctl solo lee archivos *.conf en la raíz de /etc/sysctl.d e
 		# ignora sin avisar cualquier otro nombre o subdirectorio.
 		[[ "$relative" != */* && "$relative" == *.conf ]] || {
-			printf 'sysctl solo admite archivos *.conf sin subdirectorio: %s\n' "$relative" >&2
+			printf 'sysctl only allows *.conf files without subdirectories: %s\n' "$relative" >&2
 			exit 2
 		}
 		printf '%s/sysctl.d/%s\n' "$target_root" "$relative"
@@ -108,17 +108,17 @@ while IFS= read -r -d '' source; do
 	targets+=("$(target_for "$relative")")
 done < <(find "$source_root" -type f -print0 | sort -z)
 
-((${#sources[@]} > 0)) || { printf 'El módulo no contiene archivos: %s\n' "$source_root" >&2; exit 2; }
+((${#sources[@]} > 0)) || { printf 'Module contains no files: %s\n' "$source_root" >&2; exit 2; }
 
 for index in "${!sources[@]}"; do
 	source=${sources[$index]}
 	target=${targets[$index]}
-	[[ ! -d "$target" ]] || { printf 'El destino es un directorio: %s\n' "$target" >&2; exit 2; }
+	[[ ! -d "$target" ]] || { printf 'Target is a directory: %s\n' "$target" >&2; exit 2; }
 	if [[ -e "$target" ]] && cmp -s "$source" "$target"; then
 		printf '= %s\n' "$target"
 	elif [[ -e "$target" || -L "$target" ]]; then
 		printf '~ %s\n' "$target"
-		[[ "$action" == --check ]] && diff -u --label "$target (actual)" --label "$source (propuesto)" "$target" "$source" || true
+		[[ "$action" == --check ]] && diff -u --label "$target (current)" --label "$source (proposed)" "$target" "$source" || true
 	else
 		printf '+ %s\n' "$target"
 	fi
@@ -145,7 +145,7 @@ rollback() {
 	trap - ERR INT TERM
 	((applied)) || exit "$status"
 	set +e
-	printf '%s\n' 'Fallo durante apply-system; se revierte el módulo ya copiado.' >&2
+	printf '%s\n' 'Failure during apply-system; rolling back already-copied module.' >&2
 	mapfile -t journal_lines <"$journal"
 	for ((index=${#journal_lines[@]} - 1; index >= 0; index--)); do
 		IFS=$'\t' read -r kind target backup <<<"${journal_lines[$index]}"
@@ -165,7 +165,7 @@ rollback() {
 		esac
 	done
 	if ((rollback_failed)); then
-		printf 'Rollback incompleto; revisa los destinos registrados en %s\n' "$rollback_failures" >&2
+		printf 'Incomplete rollback; inspect targets recorded in %s\n' "$rollback_failures" >&2
 	fi
 	exit "$status"
 }

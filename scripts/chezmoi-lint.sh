@@ -64,7 +64,7 @@ env -u HYPRLAND_INSTANCE_SIGNATURE "${chezmoi_env[@]}" chezmoi init \
 
 hypr_config="$target/.config/hypr/hyprland.lua"
 if [[ ! -f "$hypr_config" ]]; then
-	printf 'Chezmoi temporal no creó hyprland.lua: %s\n' "$hypr_config" >&2
+	printf 'Temporary Chezmoi run did not create hyprland.lua: %s\n' "$hypr_config" >&2
 	exit 2
 fi
 
@@ -75,10 +75,10 @@ validate_or_defer() {
 	if command -v "$command" >/dev/null 2>&1; then
 		"$@"
 	elif [[ "$require_validators" == 1 ]]; then
-		printf 'Falta el validador requerido: %s (%s)\n' "$command" "$label" >&2
+		printf 'Missing required validator: %s (%s)\n' "$command" "$label" >&2
 		return 1
 	else
-		printf 'AVISO: validación diferida hasta instalar %s (%s).\n' "$command" "$label" >&2
+		printf 'WARN: validation deferred until %s (%s) is installed.\n' "$command" "$label" >&2
 	fi
 }
 

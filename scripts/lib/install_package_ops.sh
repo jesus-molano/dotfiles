@@ -5,11 +5,11 @@
 # Usable both as a sourced library (by .chezmoiscripts/run_onchange_before_10-packages.sh)
 # and directly as a CLI (--list, --check, --apply).
 
-CACHYOS_REPOS_HINT='En Arch puro, añade antes los repositorios de CachyOS: https://wiki.cachyos.org/features/optimized_repos/'
+CACHYOS_REPOS_HINT='On vanilla Arch, add the CachyOS repositories first: https://wiki.cachyos.org/features/optimized_repos/'
 
 _ops_info() { printf '\033[1;34m[INFO]\033[0m %s\n' "$*"; }
 _ops_ok() { printf '\033[1;32m[OK]\033[0m %s\n' "$*"; }
-_ops_warn() { printf '\033[1;33m[AVISO]\033[0m %s\n' "$*"; }
+_ops_warn() { printf '\033[1;33m[WARN]\033[0m %s\n' "$*"; }
 _ops_die() {
 	printf '\033[1;31m[ERROR]\033[0m %s\n' "$*" >&2
 	exit 1
@@ -27,55 +27,55 @@ scope_is_valid() {
 validate_package_manifest() {
 	local invalid=0
 	local scope category package source extra duplicates
-	[[ -f "$PACKAGES_CSV" ]] || die "No existe $PACKAGES_CSV."
+	[[ -f "$PACKAGES_CSV" ]] || die "Missing $PACKAGES_CSV."
 
 	while IFS=, read -r scope category package source extra; do
 		[[ -n "$scope" && "$category" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ &&
 			"$package" =~ ^[A-Za-z0-9][A-Za-z0-9@+._-]*$ &&
 			-n "$source" && -z "${extra:-}" ]] || {
-			warn "Fila inválida en packages.csv: ${scope:-?},${category:-?},${package:-?},${source:-?}"
+			warn "Invalid row in packages.csv: ${scope:-?},${category:-?},${package:-?},${source:-?}"
 			invalid=1
 			continue
 		}
 		scope_is_valid "$scope" || {
-			warn "Ámbito no permitido para $package: $scope"
+			warn "Disallowed scope for $package: $scope"
 			invalid=1
 		}
 		[[ "$source" == native || "$source" == aur ]] || {
-			warn "Origen no permitido para $package: $source"
+			warn "Disallowed source for $package: $source"
 			invalid=1
 		}
 		if [[ "$package" =~ (^|-)nvidia($|-) ]]; then
-			warn "Paquete GPU administrado por CHWD y excluido del bootstrap: $package"
+			warn "GPU package managed by CHWD and excluded from bootstrap: $package"
 			invalid=1
 		fi
 	done <"$PACKAGES_CSV"
 
 	duplicates="$(cut -d, -f3 "$PACKAGES_CSV" | sort | uniq -d)"
 	if [[ -n "$duplicates" ]]; then
-		warn "Paquetes duplicados en packages.csv: ${duplicates//$'\n'/ }"
+		warn "Duplicate packages in packages.csv: ${duplicates//$'\n'/ }"
 		invalid=1
 	fi
-	((invalid == 0)) || die "Corrige packages.csv antes de continuar."
+	((invalid == 0)) || die "Fix packages.csv before continuing."
 }
 
 validate_flatpak_manifests() {
 	local invalid=0
 	local remote url remote_extra scope category app_id branch app_extra duplicates duplicate_remotes
-	[[ -f "$FLATPAK_REMOTES_CSV" ]] || die "No existe $FLATPAK_REMOTES_CSV."
-	[[ -f "$FLATPAKS_CSV" ]] || die "No existe $FLATPAKS_CSV."
+	[[ -f "$FLATPAK_REMOTES_CSV" ]] || die "Missing $FLATPAK_REMOTES_CSV."
+	[[ -f "$FLATPAKS_CSV" ]] || die "Missing $FLATPAKS_CSV."
 
 	while IFS=, read -r remote url remote_extra; do
 		[[ -n "$remote" ]] || continue
 		[[ "$remote" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ &&
 			"$url" =~ ^https:// && -z "${remote_extra:-}" ]] || {
-			warn "Remoto Flatpak inválido: ${remote:-?},${url:-?}"
+			warn "Invalid Flatpak remote: ${remote:-?},${url:-?}"
 			invalid=1
 		}
 	done <"$FLATPAK_REMOTES_CSV"
 	duplicate_remotes="$(cut -d, -f1 "$FLATPAK_REMOTES_CSV" | sed '/^$/d' | sort | uniq -d)"
 	if [[ -n "$duplicate_remotes" ]]; then
-		warn "Remotos duplicados en flatpak-remotes.csv: ${duplicate_remotes//$'\n'/ }"
+		warn "Duplicate remotes in flatpak-remotes.csv: ${duplicate_remotes//$'\n'/ }"
 		invalid=1
 	fi
 
@@ -86,27 +86,27 @@ validate_flatpak_manifests() {
 			"$remote" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ &&
 			"$branch" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ &&
 			-z "${app_extra:-}" ]] || {
-			warn "Aplicación Flatpak inválida: ${scope:-?},${category:-?},${app_id:-?},${remote:-?},${branch:-?}"
+			warn "Invalid Flatpak app: ${scope:-?},${category:-?},${app_id:-?},${remote:-?},${branch:-?}"
 			invalid=1
 			continue
 		}
 		scope_is_valid "$scope" || {
-			warn "Ámbito Flatpak no permitido para $app_id: $scope"
+			warn "Disallowed Flatpak scope for $app_id: $scope"
 			invalid=1
 		}
 		awk -F, -v requested="$remote" '$1 == requested { found = 1 } END { exit !found }' \
 			"$FLATPAK_REMOTES_CSV" || {
-			warn "Remoto Flatpak no declarado para $app_id: $remote"
+			warn "Undeclared Flatpak remote for $app_id: $remote"
 			invalid=1
 		}
 	done <"$FLATPAKS_CSV"
 
 	duplicates="$(cut -d, -f3 "$FLATPAKS_CSV" | sed '/^$/d' | sort | uniq -d)"
 	if [[ -n "$duplicates" ]]; then
-		warn "Aplicaciones duplicadas en flatpaks.csv: ${duplicates//$'\n'/ }"
+		warn "Duplicate apps in flatpaks.csv: ${duplicates//$'\n'/ }"
 		invalid=1
 	fi
-	((invalid == 0)) || die "Corrige los manifiestos Flatpak antes de continuar."
+	((invalid == 0)) || die "Fix Flatpak manifests before continuing."
 }
 
 validate_manifest() {
@@ -150,9 +150,9 @@ check_flatpaks() {
 	mapfile -t flatpaks < <(collect_flatpaks)
 	((${#flatpaks[@]})) || return 0
 
-	printf 'Aplicaciones Flatpak declaradas: %s\n' "${#flatpaks[@]}"
+	printf 'Declared Flatpak apps: %s\n' "${#flatpaks[@]}"
 	if ! command -v flatpak >/dev/null 2>&1; then
-		warn "Flatpak aún no está instalado; su paquete nativo se instalará antes que las aplicaciones."
+		warn "Flatpak is not installed yet; its native package will be installed before apps."
 		return 0
 	fi
 
@@ -160,14 +160,14 @@ check_flatpaks() {
 	for spec in "${flatpaks[@]}"; do
 		IFS=, read -r app_id remote branch <<<"$spec"
 		if ! flatpak remotes --user --columns=name 2>/dev/null | grep -Fxq -- "$remote"; then
-			warn "El remoto $remote no está configurado; se añadirá para el usuario al aplicar."
+			warn "Remote $remote is not configured; it will be added for the user on apply."
 			continue
 		fi
 		if ! metadata="$(flatpak remote-info --user "$remote" "$app_id//$branch" 2>&1)"; then
 			printf '%s\n' "$metadata" >&2
-			die "Flatpak no disponible: $app_id//$branch en $remote."
+			die "Flatpak unavailable: $app_id//$branch on $remote."
 		fi
-		info "Flatpak disponible: $app_id//$branch ($remote)"
+		info "Flatpak available: $app_id//$branch ($remote)"
 	done
 }
 
@@ -176,15 +176,15 @@ check_packages() {
 	mapfile -t native_packages < <(collect_packages native)
 	mapfile -t aur_packages < <(collect_packages aur)
 
-	info "Validando ${#native_packages[@]} paquetes de repositorios..."
+	info "Validating ${#native_packages[@]} repository packages..."
 	local package_metadata
 	if ! package_metadata="$(pacman -Si "${native_packages[@]}" 2>&1)"; then
 		printf '%s\n' "$package_metadata" >&2
-		die "Hay paquetes nativos no disponibles en los repositorios configurados. $CACHYOS_REPOS_HINT"
+		die "Some native packages are unavailable in the configured repositories. $CACHYOS_REPOS_HINT"
 	fi
 
-	printf 'Paquetes nativos: %s\n' "${native_packages[*]}"
-	printf 'Paquetes AUR (revisión de Shelly): %s\n' "${aur_packages[*]}"
+	printf 'Native packages: %s\n' "${native_packages[*]}"
+	printf 'AUR packages (Shelly review): %s\n' "${aur_packages[*]}"
 	check_flatpaks
 }
 
@@ -208,7 +208,7 @@ PY
 
 check_runtime_compatibility() {
 	local mode=${1:-available} package minimum stable_minimum source version floor comparison
-	[[ "$mode" == available || "$mode" == installed ]] || die "Modo de compatibilidad inválido: $mode"
+	[[ "$mode" == available || "$mode" == installed ]] || die "Invalid compatibility mode: $mode"
 	while IFS=$'\t' read -r package minimum stable_minimum source; do
 		[[ -n "$package" ]] || continue
 		version=''
@@ -216,12 +216,12 @@ check_runtime_compatibility() {
 			:
 		elif [[ "$mode" == available && "$source" == native ]]; then
 			version="$(pacman -Sp --print-format '%v' "$package" 2>/dev/null | sed -n '1p')"
-			[[ -n "$version" ]] || die "No se pudo resolver una versión candidata de $package."
+			[[ -n "$version" ]] || die "Could not resolve a candidate version for $package."
 		elif [[ "$mode" == available && "$source" == aur ]]; then
-			info "Compatibilidad de $package diferida hasta que Shelly compile el paquete AUR."
+			info "Compatibility check for $package deferred until Shelly builds the AUR package."
 			continue
 		else
-			die "Falta el runtime requerido: $package >= $minimum."
+			die "Missing required runtime: $package >= $minimum."
 		fi
 		floor=$minimum
 		# Pacman sorts 5.0.0 below 5.0.0_beta.9; stable_minimum lets the contract
@@ -230,25 +230,25 @@ check_runtime_compatibility() {
 			floor=$stable_minimum
 		fi
 		comparison="$(vercmp "$version" "$floor")"
-		[[ "$comparison" =~ ^-?[0-9]+$ ]] || die "No se pudo comparar la versión de $package."
-		((comparison >= 0)) || die "$package $version es anterior al mínimo compatible $floor. Actualiza CachyOS por completo y repite la instalación."
-		info "Compatibilidad: $package $version >= $floor"
+		[[ "$comparison" =~ ^-?[0-9]+$ ]] || die "Could not compare version for $package."
+		((comparison >= 0)) || die "$package $version is below compatible minimum $floor. Fully upgrade CachyOS and retry installation."
+		info "Compatibility: $package $version >= $floor"
 	done < <(compatibility_requirements)
 }
 
 prompt_aur_failure() {
 	local package=$1 choice=''
 	if command -v gum >/dev/null 2>&1; then
-		choice="$(gum choose --header "Falló la instalación AUR de $package. ¿Qué quieres hacer?" \
-			"Reintentar" "Saltar este paquete y continuar" "Cancelar")" || choice="Cancelar"
+		choice="$(gum choose --header "AUR installation failed for $package. What do you want to do?" \
+			"Retry" "Skip this package and continue" "Cancel")" || choice="Cancel"
 	else
-		printf 'Falló la instalación AUR de %s.\n' "$package" >&2
-		printf '  [r] Reintentar\n  [s] Saltar este paquete y continuar\n  [c] Cancelar\nOpción [s]: ' >&2
+		printf 'AUR installation failed for %s.\n' "$package" >&2
+		printf '  [r] Retry\n  [s] Skip this package and continue\n  [c] Cancel\nChoice [s]: ' >&2
 		read -r choice || choice='c'
 		case "${choice,,}" in
-		r | reintentar) choice="Reintentar" ;;
-		'' | s | saltar) choice="Saltar este paquete y continuar" ;;
-		*) choice="Cancelar" ;;
+		r | retry) choice="Retry" ;;
+		'' | s | skip) choice="Skip this package and continue" ;;
+		*) choice="Cancel" ;;
 		esac
 	fi
 	printf '%s\n' "$choice"
@@ -272,14 +272,14 @@ install_packages() {
 		if command -v pkexec >/dev/null 2>&1 &&
 			[[ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]]; then
 			if ((${#missing_native[@]})); then
-				info "Polkit actualizará CachyOS por completo e instalará los paquetes nativos que falten."
+				info "Polkit will fully upgrade CachyOS and install missing native packages."
 				pkexec /usr/bin/shelly install standard --upgrade --no-confirm "${missing_native[@]}"
 			else
-				info "Polkit actualizará CachyOS por completo antes de compilar paquetes AUR."
+				info "Polkit will fully upgrade CachyOS before building AUR packages."
 				pkexec /usr/bin/shelly upgrade standard --no-confirm
 			fi
 		else
-			warn "Polkit gráfico no está disponible; Shelly solicitará sudo para la actualización completa."
+			warn "Graphical Polkit is unavailable; Shelly will prompt for sudo for the full upgrade."
 			if ((${#missing_native[@]})); then
 				shelly install standard --upgrade "${missing_native[@]}"
 			else
@@ -287,18 +287,18 @@ install_packages() {
 			fi
 		fi
 	else
-		info "Todos los paquetes seleccionados ya están instalados; no se actualiza el sistema."
+		info "All selected packages are already installed; skipping system upgrade."
 	fi
 	if ((${#aur_packages[@]})); then
-		warn "Shelly mostrará la procedencia de cada paquete AUR antes de instalarlo."
+		warn "Shelly will show the source of each AUR package before installing it."
 		for package in "${aur_packages[@]}"; do
 			if pacman -Q "$package" >/dev/null 2>&1; then
-				info "Paquete AUR ya instalado: $package"
+				info "AUR package already installed: $package"
 				continue
 			fi
 			while true; do
-				warn "El AUR se compila como usuario; Shelly puede solicitar sudo solo para instalar el paquete construido."
-				info "Instalando paquete AUR: $package"
+				warn "AUR packages build as your user; Shelly may ask for sudo only to install the built package."
+				info "Installing AUR package: $package"
 				if shelly install aur "$package"; then
 					break
 				fi
@@ -306,16 +306,16 @@ install_packages() {
 					local action
 					action="$(prompt_aur_failure "$package")"
 					case "$action" in
-					"Reintentar") continue ;;
-					"Saltar este paquete y continuar")
-						warn "Saltando $package; el resto de la instalación continuará."
+					"Retry") continue ;;
+					"Skip this package and continue")
+						warn "Skipping $package; the rest of the installation will continue."
 						skipped_aur+=("$package")
 						break
 						;;
-					*) die "Instalación cancelada tras fallo AUR de $package." ;;
+					*) die "Installation cancelled after AUR failure for $package." ;;
 					esac
 				else
-					die "Falló la instalación AUR de $package."
+					die "AUR installation failed for $package."
 				fi
 			done
 		done
@@ -323,7 +323,7 @@ install_packages() {
 	mkdir -p "$(dirname "$skipped_log")"
 	if ((${#skipped_aur[@]})); then
 		printf '%s\n' "${skipped_aur[@]}" >"$skipped_log"
-		warn "Paquetes AUR saltados: ${skipped_aur[*]}"
+		warn "Skipped AUR packages: ${skipped_aur[*]}"
 	else
 		rm -f -- "$skipped_log"
 	fi
@@ -333,22 +333,22 @@ install_flatpaks() {
 	local -a flatpaks=()
 	mapfile -t flatpaks < <(collect_flatpaks)
 	((${#flatpaks[@]})) || return 0
-	command -v flatpak >/dev/null 2>&1 || die "Flatpak no quedó instalado tras la transacción de paquetes nativos."
+	command -v flatpak >/dev/null 2>&1 || die "Flatpak was not installed after the native package transaction."
 
 	local spec app_id remote branch remote_url
 	for spec in "${flatpaks[@]}"; do
 		IFS=, read -r app_id remote branch <<<"$spec"
 		remote_url="$(flatpak_remote_url "$remote")"
-		[[ -n "$remote_url" ]] || die "No hay URL declarada para el remoto Flatpak $remote."
+		[[ -n "$remote_url" ]] || die "No URL declared for Flatpak remote $remote."
 		flatpak remote-add --user --if-not-exists "$remote" "$remote_url" ||
-			die "No se pudo configurar el remoto Flatpak $remote para el usuario."
+			die "Could not configure Flatpak remote $remote for the user."
 		if flatpak info --user "$app_id//$branch" >/dev/null 2>&1; then
-			info "Flatpak ya instalado para el usuario: $app_id//$branch"
+			info "Flatpak already installed for user: $app_id//$branch"
 			continue
 		fi
-		info "Instalando Flatpak para el usuario: $app_id//$branch ($remote)"
+		info "Installing Flatpak for user: $app_id//$branch ($remote)"
 		flatpak install --user --noninteractive --assumeyes "$remote" "$app_id//$branch" ||
-			warn "No se pudo instalar Flatpak $app_id//$branch; continúa el despliegue."
+			warn "Could not install Flatpak $app_id//$branch; deployment continues."
 	done
 }
 
@@ -358,26 +358,26 @@ _install_package_ops_main() {
 		case "$1" in
 		--list | --check | --apply) mode=$1 ;;
 		--repo)
-			(($# >= 2)) || die "Falta el argumento de --repo"
+			(($# >= 2)) || die "Missing argument for --repo"
 			repo_root=$2
 			shift
 			;;
 		--host-config)
-			(($# >= 2)) || die "Falta el argumento de --host-config"
+			(($# >= 2)) || die "Missing argument for --host-config"
 			host_config=$2
 			shift
 			;;
 		--capabilities)
-			(($# >= 2)) || die "Falta el argumento de --capabilities"
+			(($# >= 2)) || die "Missing argument for --capabilities"
 			caps_json=$2
 			shift
 			;;
 		--safe-defaults) safe_defaults=1 ;;
-		*) die "Argumento desconocido: $1" ;;
+		*) die "Unknown argument: $1" ;;
 		esac
 		shift
 	done
-	[[ -n "$mode" ]] || die "Uso: install_package_ops.sh {--list|--check|--apply} [--repo RUTA] [--safe-defaults]"
+	[[ -n "$mode" ]] || die "Usage: install_package_ops.sh {--list|--check|--apply} [--repo PATH] [--safe-defaults]"
 	repo_root=${repo_root:-"$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"}
 	PACKAGES_CSV="$repo_root/packages.csv"
 	FLATPAKS_CSV="$repo_root/flatpaks.csv"
@@ -389,7 +389,7 @@ _install_package_ops_main() {
 	((safe_defaults)) && resolver+=(--safe-defaults)
 	PLAN_JSON="$(mktemp "${TMPDIR:-/tmp}/dotfiles-pkg-plan.XXXXXX")"
 	trap 'rm -f -- "$PLAN_JSON"' EXIT
-	"${resolver[@]}" >"$PLAN_JSON" || die "No se pudo resolver la composición."
+	"${resolver[@]}" >"$PLAN_JSON" || die "Could not resolve composition."
 	mapfile -t PACKAGE_SCOPES < <(python3 -c 'import json,sys; print(*json.load(open(sys.argv[1]))["package_scopes"], sep="\n")' "$PLAN_JSON")
 
 	validate_manifest
@@ -400,9 +400,9 @@ _install_package_ops_main() {
 		check_runtime_compatibility available
 		;;
 	--apply)
-		[[ $EUID -ne 0 ]] || die "Ejecuta como usuario normal, no como root."
-		command -v pacman >/dev/null || die "Esta operación requiere Arch o CachyOS."
-		command -v shelly >/dev/null || die "Shelly no está instalado. $CACHYOS_REPOS_HINT"
+		[[ $EUID -ne 0 ]] || die "Run as a normal user, not root."
+		command -v pacman >/dev/null || die "This operation requires Arch or CachyOS."
+		command -v shelly >/dev/null || die "Shelly is not installed. $CACHYOS_REPOS_HINT"
 		check_packages
 		check_runtime_compatibility available
 		install_packages

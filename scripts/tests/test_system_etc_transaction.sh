@@ -73,7 +73,7 @@ fi
 rollback_failure_backup=$(find "$rollback_root/state/dotfiles/system-backups" -mindepth 1 -maxdepth 1 -type d -print -quit)
 grep -Fqx $'absent\t'"$rollback_root/etc/udev/rules.d/20-second.rules" \
 	"$rollback_failure_backup/rollback-incomplete.tsv"
-grep -Fq 'Rollback incompleto' "$rollback_root/output"
+grep -Fq 'Incomplete rollback' "$rollback_root/output"
 
 # TERM e INT pueden llegar entre dos copias. La segunda llamada simulada avisa
 # al proceso real antes de escribir, de modo que el journal debe restaurar la
@@ -119,7 +119,7 @@ EOF
 	[[ "$status" -eq "$expected_status" ]]
 	[[ $(<"$signal_root/etc/udev/rules.d/10-first.rules") == old-first ]]
 	[[ ! -e "$signal_root/etc/udev/rules.d/20-second.rules" ]]
-	grep -Fq 'Fallo durante apply-system; se revierte el módulo ya copiado.' "$signal_root/output"
+	grep -Fq 'Failure during apply-system; rolling back already-copied module.' "$signal_root/output"
 	[[ $(grep -Fc '/usr/bin/rm -f -- ' "$signal_root/pkexec.log") -eq 1 ]]
 	[[ $(grep -Fc '/usr/bin/cp --archive -- ' "$signal_root/pkexec.log") -eq 1 ]]
 }
@@ -178,7 +178,7 @@ grep -Fqx '    mount_unit=/etc/systemd/system/mnt-backups.mount' "$repo_root/jus
 grep -Fqx '    automount_unit=/etc/systemd/system/mnt-backups.automount' "$repo_root/justfile"
 grep -Fqx '    pkexec /usr/bin/systemctl daemon-reload' "$repo_root/justfile"
 grep -Fqx '    pkexec /usr/bin/systemctl enable --now mnt-backups.automount' "$repo_root/justfile"
-grep -Fq 'Rollback exacto: pkexec systemctl disable --now mnt-backups.automount; pkexec systemctl daemon-reload' "$repo_root/justfile"
+grep -Fq 'Exact rollback: pkexec systemctl disable --now mnt-backups.automount; pkexec systemctl daemon-reload' "$repo_root/justfile"
 
 # snapper despliega /etc/snapper/configs/root y mapea snap-pac.ini a /etc/snap-pac.ini.
 check_output=$(DOTFILES_SYSTEM_ETC_TARGET_ROOT="$test_root/etc" XDG_CONFIG_HOME="$test_root/config" \
@@ -192,7 +192,7 @@ check_output=$(DOTFILES_SYSTEM_ETC_TARGET_ROOT="$test_root/etc" XDG_CONFIG_HOME=
 	bash "$helper" --check snapper)
 grep -Fqx "= $test_root/etc/snapper/configs/root" <<<"$check_output"
 grep -Fqx "= $test_root/etc/snap-pac.ini" <<<"$check_output"
-grep -Fq 'Destinos exactos: /etc/snapper y /etc/snap-pac.ini' "$repo_root/justfile"
+grep -Fq 'Exact targets: /etc/snapper and /etc/snap-pac.ini' "$repo_root/justfile"
 snapper_apply_root="$test_root/snapper-apply"
 mkdir -p "$snapper_apply_root/etc" "$snapper_apply_root/state"
 PATH="$test_root/bin:$PATH" \

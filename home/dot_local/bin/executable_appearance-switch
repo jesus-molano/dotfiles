@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-	printf '%s\n' 'Uso: appearance-switch [--dry-run] [--keep-bar-style] {list|current|prepare|apply <id>|next|previous}'
+	printf '%s\n' 'Usage: appearance-switch [--dry-run] [--keep-bar-style] {list|current|prepare|apply <id>|next|previous}'
 }
 
 fail() {
@@ -54,7 +54,7 @@ valid_wallpaper_path() {
 }
 
 load_catalog() {
-	[[ -r $catalog_path ]] || fail "no se puede leer el catálogo: $catalog_path"
+	[[ -r $catalog_path ]] || fail "cannot read catalog: $catalog_path"
 
 	local id label source palette wallpaper mode bar_style key line_number=0
 	declare -A palette_keys=()
@@ -62,27 +62,27 @@ load_catalog() {
 		line_number=$((line_number + 1))
 		[[ -z $id || $id == \#* ]] && continue
 		[[ -n $label && -n $source && -n $palette && -n $wallpaper ]] ||
-			fail "catálogo inválido en la línea $line_number"
-		valid_id "$id" || fail "ID inválido en el catálogo: $id"
-		[[ -z ${appearance_labels[$id]+present} ]] || fail "ID duplicado en el catálogo: $id"
+			fail "invalid catalog on line $line_number"
+		valid_id "$id" || fail "invalid ID in catalog: $id"
+		[[ -z ${appearance_labels[$id]+present} ]] || fail "duplicate ID in catalog: $id"
 		case "$source" in
 		builtin | custom) ;;
-		*) fail "origen de paleta inválido para $id: $source" ;;
+		*) fail "invalid palette source for $id: $source" ;;
 		esac
-		valid_palette_name "$palette" || fail "paleta inválida para $id"
-		valid_wallpaper_path "$wallpaper" || fail "ruta de fondo inválida para $id"
+		valid_palette_name "$palette" || fail "invalid palette for $id"
+		valid_wallpaper_path "$wallpaper" || fail "invalid wallpaper path for $id"
 		mode=${mode:-dark}
 		case "$mode" in
 		dark | light) ;;
-		*) fail "modo de tema inválido para $id: $mode" ;;
+		*) fail "invalid theme mode for $id: $mode" ;;
 		esac
 		bar_style=${bar_style:--}
 		if [[ $bar_style != '-' ]]; then
-			valid_id "$bar_style" || fail "estilo de barra inválido para $id: $bar_style"
+			valid_id "$bar_style" || fail "invalid bar style for $id: $bar_style"
 		fi
 		key="$source:$palette"
 		[[ -z ${palette_keys[$key]+present} ]] ||
-			fail "paleta duplicada en el catálogo: $key"
+			fail "duplicate palette in catalog: $key"
 
 		appearance_ids+=("$id")
 		appearance_labels[$id]=$label
@@ -94,7 +94,7 @@ load_catalog() {
 		palette_keys[$key]=$id
 	done <"$catalog_path"
 
-	((${#appearance_ids[@]} > 0)) || fail 'el catálogo no contiene apariencias'
+	((${#appearance_ids[@]} > 0)) || fail 'catalog contains no appearances'
 }
 
 expand_wallpaper_path() {
@@ -114,7 +114,7 @@ current_id() {
 			printf '%s\n' "$id"
 			return
 		fi
-		fail "la paleta activa no pertenece al catálogo: $scheme" 3
+		fail "active palette is not in catalog: $scheme" 3
 	fi
 	if [[ -r $state_file ]]; then
 		IFS= read -r id <"$state_file" || true
@@ -164,7 +164,7 @@ write_brave_theme_policy() {
 		| ascii_downcase
 		| select(test("^#[0-9a-f]{6}$"))
 	' "$active_palette_path") || {
-		printf 'appearance-switch: la paleta activa no contiene un color de superficie válido: %s\n' \
+		printf 'appearance-switch: active palette does not contain a valid surface color: %s\n' \
 			"$active_palette_path" >&2
 		return 1
 	}
@@ -172,7 +172,7 @@ write_brave_theme_policy() {
 	tmp=$(mktemp "$brave_policy_dir/project-atlas-theme.XXXXXX")
 	if ! (umask 077; jq -n --arg color "$color" '{BrowserThemeColor: $color}' >"$tmp"); then
 		rm -f -- "$tmp"
-		printf '%s\n' 'appearance-switch: no se pudo generar la política de tema de Brave' >&2
+		printf '%s\n' 'appearance-switch: could not generate Brave theme policy' >&2
 		return 1
 	fi
 	mv -f -- "$tmp" "$brave_policy_file"
@@ -225,18 +225,18 @@ acquire_lock() {
 	install -d -m 700 -- "$state_dir"
 	exec 9>"$lock_file"
 	# flock interpreta -w con LC_NUMERIC; con es_ES rechaza "0.1". Fija la locale C.
-	LC_ALL=C flock -w "$lock_timeout" 9 || fail 'otra operación de apariencia sigue activa.' 75
+	LC_ALL=C flock -w "$lock_timeout" 9 || fail 'another appearance operation is still active.' 75
 }
 
 resolve_appearance_assets() {
 	local id=$1 root_real theme_real wallpaper wallpaper_parent raster=''
-	[[ -d $wallpaper_root ]] || fail "no existe la raíz de fondos: $wallpaper_root"
+	[[ -d $wallpaper_root ]] || fail "wallpaper root does not exist: $wallpaper_root"
 	root_real=$(readlink -f -- "$wallpaper_root") ||
-		fail "no se puede resolver la raíz de fondos: $wallpaper_root"
+		fail "cannot resolve wallpaper root: $wallpaper_root"
 	theme_real=$(readlink -f -- "$wallpaper_root/$id") ||
-		fail "no existe el conjunto de fondos para $id"
+		fail "wallpaper set does not exist for $id"
 	[[ -d $theme_real && $theme_real == "$root_real/$id" ]] ||
-		fail "conjunto de fondos no gestionado para $id: $theme_real"
+		fail "unmanaged wallpaper set for $id: $theme_real"
 
 	while IFS= read -r -d '' candidate; do
 		raster=$candidate
@@ -244,7 +244,7 @@ resolve_appearance_assets() {
 	done < <(find -L "$theme_real" -maxdepth 1 -type f \
 		\( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' \) \
 		-print0 | sort -z)
-	[[ -n $raster ]] || fail "el conjunto $id no contiene imágenes"
+	[[ -n $raster ]] || fail "set $id contains no images"
 
 	wallpaper=''
 	if [[ ${appearance_wallpapers[$id]} != '-' ]]; then
@@ -266,17 +266,17 @@ replace_visible_link() {
 	local target=$1 tmp
 	install -d -m 700 -- "$(dirname -- "$visible_link")"
 	if [[ -e $visible_link && ! -L $visible_link ]]; then
-		fail "la ruta visible existe y no es un enlace: $visible_link"
+		fail "visible path exists and is not a symlink: $visible_link"
 	fi
 	tmp=$(mktemp "$(dirname -- "$visible_link")/.visible.XXXXXX")
 	rm -f -- "$tmp"
 	if ! ln -s -- "$target" "$tmp"; then
 		rm -f -- "$tmp"
-		fail 'no se pudo preparar el conjunto visible'
+		fail 'could not prepare visible set'
 	fi
 	if ! mv -Tf -- "$tmp" "$visible_link"; then
 		rm -f -- "$tmp"
-		fail 'no se pudo activar el conjunto visible'
+		fail 'could not activate visible set'
 	fi
 }
 
@@ -463,7 +463,7 @@ if active_wallpaper:
             print(f"ipc-all\t{live_target}")
 PY
 	); then
-		printf '%s\n' 'appearance-switch: aviso: no se pudieron reparar fondos obsoletos' >&2
+		printf '%s\n' 'appearance-switch: warning: could not repair stale wallpapers' >&2
 		return 0
 	fi
 
@@ -481,7 +481,7 @@ PY
 				printf 'noctalia msg wallpaper-set %q\n' "$rest"
 			else
 				noctalia msg wallpaper-set "$rest" >/dev/null ||
-					printf 'appearance-switch: no se pudo reparar el fondo activo en Noctalia: %s\n' "$rest" >&2
+					printf 'appearance-switch: could not repair active wallpaper in Noctalia: %s\n' "$rest" >&2
 			fi
 			;;
 		ipc-monitor)
@@ -491,7 +491,7 @@ PY
 				printf 'noctalia msg wallpaper-set %q %q\n' "$conn" "$target"
 			else
 				noctalia msg wallpaper-set "$conn" "$target" >/dev/null ||
-					printf 'appearance-switch: no se pudo reparar el fondo de %s en Noctalia: %s\n' "$conn" "$target" >&2
+					printf 'appearance-switch: could not repair wallpaper for %s in Noctalia: %s\n' "$conn" "$target" >&2
 			fi
 			;;
 		esac
@@ -499,7 +499,7 @@ PY
 }
 
 require_noctalia() {
-	command -v noctalia >/dev/null 2>&1 || fail 'noctalia no está disponible.' 127
+	command -v noctalia >/dev/null 2>&1 || fail 'noctalia is not available.' 127
 }
 
 wait_for_appearance() {
@@ -570,7 +570,7 @@ apply_appearance() {
 	local id=$1 previous_id='' previous_target='' previous_scheme previous_source previous_palette
 	local previous_wallpaper previous_mode='dark' target_mode target_bar_style mode_changed=0 bar_style_bin=''
 	local previous_bar_style='' bar_style_changed=0
-	[[ -n ${appearance_labels[$id]+present} ]] || fail "ID de apariencia desconocido: $id" 2
+	[[ -n ${appearance_labels[$id]+present} ]] || fail "unknown appearance ID: $id" 2
 	target_mode=${appearance_modes[$id]}
 	target_bar_style=${appearance_bar_styles[$id]}
 	resolve_appearance_assets "$id"
@@ -593,11 +593,11 @@ apply_appearance() {
 
 	require_noctalia
 	previous_scheme=$(noctalia msg color-scheme-get) ||
-		fail 'no se pudo leer la paleta activa antes del cambio'
+		fail 'could not read active palette before switching'
 	previous_source=${previous_scheme%% *}
 	previous_palette=${previous_scheme#* }
 	[[ $previous_source != "$previous_scheme" && -n $previous_palette ]] ||
-		fail "respuesta de paleta inválida: $previous_scheme"
+		fail "invalid palette response: $previous_scheme"
 	if previous_mode=$(noctalia msg config-get theme.mode 2>/dev/null); then
 		previous_mode=${previous_mode#\"}
 		previous_mode=${previous_mode%\"}
@@ -611,7 +611,7 @@ apply_appearance() {
 	*) previous_mode=dark ;;
 	esac
 	previous_wallpaper=$(noctalia msg wallpaper-get) ||
-		fail 'no se pudo leer el fondo activo antes del cambio'
+		fail 'could not read active wallpaper before switching'
 	previous_id=$(id_for_scheme "$previous_scheme" || true)
 	if [[ -n $previous_id ]]; then
 		remember_current_wallpaper "$previous_id" "$previous_wallpaper"
@@ -628,7 +628,7 @@ apply_appearance() {
 		if ! noctalia msg theme-mode-set "$target_mode" >/dev/null; then
 			rollback_noctalia "$previous_target" "$previous_source" "$previous_palette" \
 				"$previous_wallpaper" "$previous_mode" 0
-			fail "Noctalia no pudo cambiar al modo $target_mode para $id"
+			fail "Noctalia could not switch to $target_mode mode for $id"
 		fi
 		mode_changed=1
 	fi
@@ -642,7 +642,7 @@ apply_appearance() {
 	}; then
 		rollback_noctalia "$previous_target" "$previous_source" "$previous_palette" \
 			"$previous_wallpaper" "$previous_mode" "$mode_changed"
-		fail "Noctalia no pudo aplicar la apariencia $id"
+		fail "Noctalia could not apply appearance $id"
 	fi
 	if ((!keep_bar_style)) && [[ $target_bar_style != '-' ]]; then
 		if bar_style_bin=$(resolve_bar_style_bin); then
@@ -650,7 +650,7 @@ apply_appearance() {
 			if ! "$bar_style_bin" apply "$target_bar_style" >/dev/null; then
 				rollback_noctalia "$previous_target" "$previous_source" "$previous_palette" \
 					"$previous_wallpaper" "$previous_mode" "$mode_changed"
-				fail "no se pudo aplicar el estilo de barra $target_bar_style para $id"
+				fail "could not apply bar style $target_bar_style for $id"
 			fi
 			bar_style_changed=1
 		fi
@@ -661,7 +661,7 @@ apply_appearance() {
 		fi
 		rollback_noctalia "$previous_target" "$previous_source" "$previous_palette" \
 			"$previous_wallpaper" "$previous_mode" "$mode_changed"
-		fail "no se pudo sincronizar la apariencia $id con Brave"
+		fail "could not sync appearance $id with Brave"
 	fi
 	write_current_id "$id"
 	printf '%s\n' "$id"
@@ -676,7 +676,7 @@ cycle_appearance() {
 	case "$direction" in
 	next) next_index=$(((index + 1) % ${#appearance_ids[@]})) ;;
 	previous) next_index=$(((index - 1 + ${#appearance_ids[@]}) % ${#appearance_ids[@]})) ;;
-	*) fail "dirección inválida: $direction" ;;
+	*) fail "invalid direction: $direction" ;;
 	esac
 	apply_appearance "${appearance_ids[$next_index]}"
 }
@@ -704,7 +704,7 @@ while (($# > 0)); do
 done
 
 load_catalog
-[[ $apply_timeout =~ ^[1-9][0-9]*$ ]] || fail 'APPEARANCE_APPLY_TIMEOUT debe ser un entero positivo.' 2
+[[ $apply_timeout =~ ^[1-9][0-9]*$ ]] || fail 'APPEARANCE_APPLY_TIMEOUT must be a positive integer.' 2
 action=${1:-}
 case "$action" in
 list)
@@ -743,16 +743,16 @@ prepare)
 			require_noctalia
 			rm -f -- "$rendered_id_file"
 			if ! noctalia msg templates-apply >/dev/null || ! wait_for_templates "$active"; then
-				fail 'Noctalia no pudo generar la paleta activa'
+				fail 'Noctalia could not generate active palette'
 			fi
 		fi
-		write_brave_theme_policy || fail 'no se pudo preparar la política de tema de Brave'
+		write_brave_theme_policy || fail 'could not prepare Brave theme policy'
 	fi
 	printf '%s\n' "$active"
 	;;
 apply)
 	[[ $# -eq 2 ]] || { usage >&2; exit 2; }
-	valid_id "$2" || fail "ID de apariencia inválido: $2" 2
+	valid_id "$2" || fail "invalid appearance ID: $2" 2
 	((dry_run)) || acquire_lock
 	apply_appearance "$2"
 	;;
