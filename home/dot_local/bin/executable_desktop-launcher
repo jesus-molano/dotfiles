@@ -380,9 +380,10 @@ crash_records() {
 list_crashes() { crash_records | render_records; }
 
 share_records() {
-	emit_record clipboard 'Clipboard' 'Send copied text'
+	emit_record clipboard 'Clipboard' 'Send copied text, image, or files'
 	emit_record file 'Files' 'Choose one or more files'
 	emit_record folder 'Folder' 'Choose a folder'
+	emit_record panel 'LocalSend panel' 'Open LocalSend devices and transfers'
 }
 list_share() { share_records | render_records; }
 
@@ -569,7 +570,7 @@ run_share() {
 	local id
 	id=$(record_id_for_selection "$1" share_records) || return 2
 	case "$id" in
-	clipboard | file | folder) exec local-share "$id" ;;
+	clipboard | file | folder | panel) exec local-share "$id" ;;
 	*) return 2 ;;
 	esac
 }

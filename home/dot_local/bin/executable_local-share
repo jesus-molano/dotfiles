@@ -1,20 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-clipboard_cleanup_file=''
-
-cleanup_clipboard_file() {
-	[[ -z "${clipboard_cleanup_file:-}" ]] || rm -f -- "$clipboard_cleanup_file"
-}
+share_runtime=''
 
 usage() {
-	printf '%s\n' 'Usage: local-share {clipboard|file|folder} [PATH...]' >&2
+	printf '%s\n' 'Usage: local-share {auto|clipboard|file|folder|staged-file|panel} [PATH...]' >&2
 }
 
 notify_error() {
 	if command -v noctalia >/dev/null 2>&1; then
 		noctalia msg notification-show 'LocalSend' -- "$1" >/dev/null 2>&1 || true
-	else
+	elif command -v notify-send >/dev/null 2>&1; then
 		notify-send 'LocalSend' "$1" >/dev/null 2>&1 || true
 	fi
 }
@@ -26,16 +22,105 @@ require_command() {
 	}
 }
 
+resolve_backend() {
+	local requested=${LOCAL_SHARE_BACKEND:-auto}
+	case "$requested" in
+	auto)
+		if command -v noctalia >/dev/null 2>&1 &&
+			[[ -n "${XDG_RUNTIME_DIR:-}" && -S "$XDG_RUNTIME_DIR/0rgl-localsend-plus.sock" ]]; then
+			printf '%s\n' localsend-plus
+		else
+			printf '%s\n' localsend
+		fi
+		;;
+	localsend-plus | localsend)
+		printf '%s\n' "$requested"
+		;;
+	*)
+		notify_error "Unsupported LOCAL_SHARE_BACKEND: $requested"
+		return 2
+		;;
+	esac
+}
+
+ensure_share_runtime() {
+	[[ -n "${XDG_RUNTIME_DIR:-}" && -d "$XDG_RUNTIME_DIR" ]] || {
+		notify_error 'The desktop runtime directory is unavailable.'
+		return 1
+	}
+	share_runtime="$XDG_RUNTIME_DIR/local-share"
+	[[ ! -L "$share_runtime" ]] || {
+		notify_error 'The LocalSend runtime directory is not safe.'
+		return 1
+	}
+	install -d -m 700 -- "$share_runtime"
+	# Staged files stay on disk until after the receiver picks a device, so prune old ones here.
+	find "$share_runtime" -maxdepth 1 -type f -mmin +30 -delete 2>/dev/null || true
+}
+
+run_localsend_gui() {
+	require_command localsend || return
+	require_command systemd-run || return
+	if ! systemd-run --user --quiet --collect \
+		--expand-environment=no \
+		--description='LocalSend share' \
+		-p StandardOutput=null \
+		-p StandardError=null \
+		-- localsend "$@"; then
+		notify_error 'LocalSend could not be started.'
+		return 1
+	fi
+}
+
+send_paths_gui() {
+	run_localsend_gui "$@"
+}
+
+send_paths_plus() {
+	local path payload
+	for path in "$@"; do
+		if [[ "$path" == *$'\n'* ]]; then
+			if [[ "${LOCAL_SHARE_BACKEND:-auto}" != auto ]]; then
+				notify_error 'Paths containing line breaks cannot be sent via LocalSend Plus.'
+			fi
+			return 1
+		fi
+	done
+	require_command noctalia || return
+	payload=$(printf '%s\n' "$#" "$@")
+	noctalia msg plugin 0rgl/localsend-plus:service all send "$payload"
+}
+
 send_paths() {
-	local path
+	local path abs backend
+	local -a abs_paths=()
 	(($#)) || return 0
 	for path in "$@"; do
 		[[ -e "$path" ]] || {
-			notify_error "The selected path no longer exists."
+			notify_error 'The selected path no longer exists.'
 			return 1
 		}
+		abs=$(realpath -- "$path") || {
+			notify_error 'The selected path could not be resolved.'
+			return 1
+		}
+		abs_paths+=("$abs")
 	done
-	systemd-run --user --quiet --collect -- localsend --headless send "$@"
+
+	backend=$(resolve_backend) || return
+	if [[ "$backend" == localsend-plus ]]; then
+		if send_paths_plus "${abs_paths[@]}"; then
+			return 0
+		fi
+		if [[ "${LOCAL_SHARE_BACKEND:-auto}" == auto ]]; then
+			send_paths_gui "${abs_paths[@]}"
+			return
+		fi
+		notify_error 'LocalSend Plus could not receive the selected paths.'
+		return 1
+	fi
+
+	send_paths_gui "${abs_paths[@]}"
 }
 
 choose_paths() {
@@ -65,44 +150,209 @@ choose_paths() {
 	mapfile -t paths <<<"$picked"
 }
 
-send_clipboard() {
-	local share_runtime clipboard_file script_path
-	require_command wl-paste || return
-	[[ -n "${XDG_RUNTIME_DIR:-}" && -d "$XDG_RUNTIME_DIR" ]] || {
-		notify_error 'The desktop runtime directory is unavailable.'
-		return 1
-	}
-	share_runtime="$XDG_RUNTIME_DIR/local-share"
-	[[ ! -L "$share_runtime" ]] || {
-		notify_error 'The LocalSend runtime directory is not safe.'
-		return 1
-	}
-	install -d -m 700 -- "$share_runtime"
-	clipboard_file=$(mktemp --tmpdir="$share_runtime" clipboard.XXXXXX.txt)
-	if ! wl-paste --type text >"$clipboard_file"; then
-		rm -f -- "$clipboard_file"
-		notify_error 'The clipboard could not be read.'
-		return 1
+mime_extension() {
+	case "$1" in
+	image/png) printf '%s\n' png ;;
+	image/webp) printf '%s\n' webp ;;
+	image/jpeg | image/jpg) printf '%s\n' jpg ;;
+	image/gif) printf '%s\n' gif ;;
+	image/bmp | image/x-ms-bmp) printf '%s\n' bmp ;;
+	image/tiff) printf '%s\n' tiff ;;
+	image/svg+xml) printf '%s\n' svg ;;
+	image/avif) printf '%s\n' avif ;;
+	*) printf '%s\n' png ;;
+	esac
+}
+
+send_text_file_gui() {
+	local text_file=$1 size text
+	size=$(wc -c <"$text_file")
+	if ((size <= 16384)) && python3 -c 'import sys; sys.exit(1 if b"\x00" in open(sys.argv[1], "rb").read() else 0)' "$text_file"; then
+		IFS= read -r -d '' text <"$text_file" || true
+		rm -f -- "$text_file"
+		# LocalSend 1.19.1 trims the token right after --text and still accepts values starting with '-'.
+		run_localsend_gui --text "$text"
+		return
 	fi
-	script_path=$(readlink -f -- "${BASH_SOURCE[0]}")
-	if ! systemd-run --user --quiet --collect -- "$script_path" __send-clipboard "$clipboard_file"; then
-		rm -f -- "$clipboard_file"
-		notify_error 'LocalSend could not be started.'
+	if ! send_paths_gui "$text_file"; then
+		rm -f -- "$text_file"
 		return 1
 	fi
 }
 
-send_clipboard_file() {
-	local clipboard_file=$1 share_runtime actual_dir
-	[[ -n "${XDG_RUNTIME_DIR:-}" ]] || return 2
-	share_runtime=$(readlink -f -- "$XDG_RUNTIME_DIR/local-share")
-	actual_dir=$(readlink -f -- "$(dirname -- "$clipboard_file")")
-	[[ "$actual_dir" == "$share_runtime" &&
-		$(basename -- "$clipboard_file") =~ ^clipboard\.[A-Za-z0-9]+\.txt$ &&
-		-f "$clipboard_file" && ! -L "$clipboard_file" ]] || return 2
-	clipboard_cleanup_file=$clipboard_file
-	trap cleanup_clipboard_file EXIT
-	localsend --headless send "$clipboard_file"
+send_clipboard() {
+	local types_raw mime preferred image_mime='' text_mime='' ext staged text_file backend
+	local -a mime_types=() uri_paths=()
+	require_command wl-paste || return
+
+	if ! types_raw=$(wl-paste --list-types 2>/dev/null) || [[ -z "$types_raw" ]]; then
+		notify_error 'The clipboard is empty.'
+		return 1
+	fi
+
+	while IFS= read -r mime; do
+		mime=${mime%$'\r'}
+		[[ -n "$mime" ]] || continue
+		mime_types+=("$mime")
+	done <<<"$types_raw"
+
+	for mime in "${mime_types[@]}"; do
+		if [[ "$mime" == x-kde-passwordManagerHint ]]; then
+			notify_error 'Clipboard holds a protected secret and was not shared.'
+			return 1
+		fi
+	done
+
+	for mime in "${mime_types[@]}"; do
+		if [[ "$mime" == text/uri-list ]]; then
+			local uri_raw
+			if uri_raw=$(wl-paste --no-newline --type text/uri-list 2>/dev/null) && [[ -n "$uri_raw" ]]; then
+				mapfile -d '' -t uri_paths < <(
+					printf '%s' "$uri_raw" | python3 -c '
+import os, sys, urllib.parse
+for line in sys.stdin.read().splitlines():
+    line = line.strip()
+    if not line or line.startswith("#"):
+        continue
+    parsed = urllib.parse.urlsplit(line)
+    if parsed.scheme != "file" or parsed.netloc not in ("", "localhost"):
+        continue
+    path = urllib.parse.unquote(parsed.path)
+    if "\x00" in path:
+        continue
+    if os.path.exists(path):
+        sys.stdout.buffer.write(path.encode("utf-8") + b"\0")
+'
+				)
+				if ((${#uri_paths[@]})); then
+					send_paths "${uri_paths[@]}"
+					return
+				fi
+			fi
+			break
+		fi
+	done
+
+	for preferred in image/png image/webp image/jpeg image/gif image/bmp image/tiff; do
+		for mime in "${mime_types[@]}"; do
+			if [[ "$mime" == "$preferred" ]]; then
+				image_mime=$mime
+				break 2
+			fi
+		done
+	done
+	if [[ -z "$image_mime" ]]; then
+		for mime in "${mime_types[@]}"; do
+			if [[ "$mime" == image/* && "$mime" != *';'* ]]; then
+				image_mime=$mime
+				break
+			fi
+		done
+	fi
+
+	if [[ -n "$image_mime" ]]; then
+		ensure_share_runtime || return
+		ext=$(mime_extension "$image_mime")
+		staged=$(mktemp --tmpdir="$share_runtime" --suffix=".$ext" "clipboard-$(date +%Y%m%d-%H%M%S)-XXXXXX")
+		chmod 600 -- "$staged"
+		if ! wl-paste --type "$image_mime" >"$staged" || [[ ! -s "$staged" ]]; then
+			rm -f -- "$staged"
+			notify_error 'The clipboard image could not be read.'
+			return 1
+		fi
+		send_paths "$staged"
+		return
+	fi
+
+	for preferred in 'text/plain;charset=utf-8' text/plain UTF8_STRING STRING TEXT; do
+		for mime in "${mime_types[@]}"; do
+			if [[ "$mime" == "$preferred" ]]; then
+				text_mime=$mime
+				break 2
+			fi
+		done
+	done
+	if [[ -z "$text_mime" ]]; then
+		for mime in "${mime_types[@]}"; do
+			if [[ "$mime" == text/* ]]; then
+				text_mime=$mime
+				break
+			fi
+		done
+	fi
+	[[ -n "$text_mime" ]] || text_mime=text
+
+	ensure_share_runtime || return
+	text_file=$(mktemp --tmpdir="$share_runtime" --suffix=.txt "clipboard-$(date +%Y%m%d-%H%M%S)-XXXXXX")
+	chmod 600 -- "$text_file"
+	if ! wl-paste --no-newline --type "$text_mime" >"$text_file"; then
+		rm -f -- "$text_file"
+		notify_error 'The clipboard could not be read.'
+		return 1
+	fi
+	if [[ ! -s "$text_file" ]]; then
+		rm -f -- "$text_file"
+		notify_error 'The clipboard is empty.'
+		return 1
+	fi
+
+	backend=$(resolve_backend) || {
+		rm -f -- "$text_file"
+		return 2
+	}
+	if [[ "$backend" == localsend-plus ]]; then
+		if noctalia msg panel-open 0rgl/localsend-plus:panel >/dev/null 2>&1; then
+			rm -f -- "$text_file"
+			return 0
+		fi
+		if [[ "${LOCAL_SHARE_BACKEND:-auto}" != auto ]]; then
+			rm -f -- "$text_file"
+			notify_error 'LocalSend Plus panel could not be opened.'
+			return 1
+		fi
+	fi
+
+	send_text_file_gui "$text_file"
+}
+
+stage_file() {
+	local src=$1 base raw_ext ext=png staged
+	[[ -f "$src" && -r "$src" ]] || {
+		notify_error 'The selected image is unavailable.'
+		return 1
+	}
+	base=$(basename -- "$src")
+	if [[ "$base" == *.* ]]; then
+		raw_ext=${base##*.}
+		raw_ext=${raw_ext,,}
+		if [[ "$raw_ext" =~ ^[a-z0-9]{1,8}$ ]]; then
+			ext=$raw_ext
+		fi
+	fi
+	ensure_share_runtime || return
+	staged=$(mktemp --tmpdir="$share_runtime" --suffix=".$ext" "clipboard-$(date +%Y%m%d-%H%M%S)-XXXXXX")
+	if ! cp -- "$src" "$staged"; then
+		rm -f -- "$staged"
+		notify_error 'The selected image could not be staged.'
+		return 1
+	fi
+	chmod 600 -- "$staged"
+	send_paths "$staged"
+}
+
+open_panel() {
+	local backend
+	backend=$(resolve_backend) || return
+	if [[ "$backend" == localsend-plus ]]; then
+		if noctalia msg panel-toggle 0rgl/localsend-plus:panel >/dev/null 2>&1; then
+			return 0
+		fi
+		if [[ "${LOCAL_SHARE_BACKEND:-auto}" != auto ]]; then
+			notify_error 'LocalSend Plus panel could not be opened.'
+			return 1
+		fi
+	fi
+	run_localsend_gui
 }
 
 (($#)) || {
@@ -114,11 +364,8 @@ mode=$1
 shift
 paths=()
 
-require_command localsend
-require_command systemd-run
-
 case "$mode" in
-clipboard)
+auto | clipboard)
 	(($# == 0)) || {
 		usage
 		exit 2
@@ -130,9 +377,19 @@ file | folder)
 	((${#paths[@]})) || exit 0
 	send_paths "${paths[@]}"
 	;;
-__send-clipboard)
-	(($# == 1)) || exit 2
-	send_clipboard_file "$1"
+staged-file)
+	(($# == 1)) || {
+		usage
+		exit 2
+	}
+	stage_file "$1"
+	;;
+panel)
+	(($# == 0)) || {
+		usage
+		exit 2
+	}
+	open_panel
 	;;
 *)
 	usage

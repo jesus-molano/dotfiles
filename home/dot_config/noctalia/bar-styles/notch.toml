@@ -24,7 +24,7 @@ capsule_padding = 6
 widget_spacing = 4
 start = [ "group:notch_start" ]
 center = [ "group:notch_center" ]
-end = [ "group:resources", "ai_hub", "screen_recorder", "privacy", "tray", "volume", "notifications", "control_center" ]
+end = [ "group:resources", "ai_hub", "screen_recorder", "localsend", "privacy", "tray", "volume", "notifications", "control_center" ]
 
 [[bar.default.capsule_group]]
 id = "notch_start"

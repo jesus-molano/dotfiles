@@ -48,7 +48,7 @@ enabled = true
 
 [[bar.default.capsule_group]]
 id = "controls"
-members = [ "ai_hub", "screen_recorder", "privacy", "tray", "volume", "notifications", "control_center", "timer" ]
+members = [ "ai_hub", "screen_recorder", "localsend", "privacy", "tray", "volume", "notifications", "control_center", "timer" ]
 fill = "surface_container"
 padding = 6.0
 opacity = 0.94

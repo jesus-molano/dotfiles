@@ -45,6 +45,7 @@ assert "group:resources" in bar["end"]
 assert "ai_hub" in bar["end"]
 assert "codexbar" not in bar["end"]
 assert "screen_recorder" in bar["end"]
+assert "localsend" in bar["end"]
 assert "timer" in bar["end"]
 assert "screen_mirror" not in bar["end"]
 assert "dev_pulse" not in bar["end"]
@@ -52,12 +53,19 @@ assert config["widget"]["ram"]["stat"] == "ram_pct"
 assert config["widget"]["timer"]["type"] == "noctalia/timer:bar"
 assert config["widget"]["timer"]["show_idle_on_horizontal"] is False
 assert config["widget"]["ai_hub"]["type"] == "noctalia/ai-hub:bar"
+assert config["widget"]["localsend"]["type"] == "0rgl/localsend-plus:widget"
+assert config["shell"]["clipboard_image_action_command"] == "local-share staged-file {path}"
 assert "codexbar" not in config["widget"]
 assert all("dev-pulse" not in plugin for plugin in config["plugins"]["enabled"])
 assert "noctalia/timer" in config["plugins"]["enabled"]
 assert "noctalia/ai-hub" in config["plugins"]["enabled"]
+assert "0rgl/localsend-plus" in config["plugins"]["enabled"]
 assert "salemsayed/codexbar-meter" not in config["plugins"]["enabled"]
 assert "noctalia/notes" in config["plugins"]["enabled"]
+ls_settings = config["plugin_settings"]["0rgl/localsend-plus"]
+assert ls_settings["auto_accept"] == "favorites"
+assert ls_settings["dolphin_menu"] is False
+assert ls_settings["terminal_command"] is False
 notes = config["plugin_settings"]["noctalia/notes"]
 assert notes["notes_dir"] == "~/Documents/Notes"
 assert notes["extension"] == "md"
@@ -168,6 +176,7 @@ grep -Fq 'bind(hyper .. " + 2", hl.dsp.exec_cmd(noctalia .. "panel-toggle noctal
 grep -Fq 'bind(hyper .. " + A", hl.dsp.exec_cmd("desktop-launcher open timer")' "$common_binds"
 grep -Fq 'bind(hyper .. " + Q", hl.dsp.exec_cmd(noctalia .. "panel-toggle session")' "$common_binds"
 grep -Fq 'bind(hyper .. " + K", hl.dsp.exec_cmd(noctalia .. "color-pick")' "$common_binds"
+grep -Fq 'bind(hyper .. " + X", hl.dsp.exec_cmd("local-share auto")' "$common_binds"
 grep -Fq 'hl.dsp.layout("fit expand")' "$common_binds"
 grep -Fq 'hl.dsp.layout("consume_or_expel prev")' "$common_binds"
 grep -Fq 'hl.dsp.layout("consume_or_expel next")' "$common_binds"
