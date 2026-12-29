@@ -119,6 +119,8 @@ bind(hyper .. " + 1", hl.dsp.exec_cmd(launch .. "1password"), "Open 1Password")
 bind(hyper .. " + 2", hl.dsp.exec_cmd(noctalia .. "panel-toggle noctalia/notes:panel"),
     "Toggle quick notes")
 bind(hyper .. " + C", hl.dsp.exec_cmd(noctalia .. "caffeine-toggle"), "Toggle caffeine")
+bind(hyper .. " + X", hl.dsp.exec_cmd("local-share auto"),
+    "Share clipboard, image, or copied files")
 bind(hyper .. " + I", hl.dsp.exec_cmd("desktop-focus-mode toggle"),
     "Toggle focus mode")
 bind(hyper .. " + U", hl.dsp.exec_cmd("desktop-focus-mode demo-toggle"),

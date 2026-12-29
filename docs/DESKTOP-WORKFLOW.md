@@ -115,6 +115,7 @@ el servidor en su terminal y muestra su salida.
 | `Hyper + Tab` | Abre `/ai` (AI Hub) para abrir clientes, Agent View, CLI o cambiar la IA predeterminada al vuelo. |
 | `Hyper + S` | Enfoca o abre Stremio. |
 | `Hyper + P` | Captura una región y prepara contexto para la IA seleccionada. |
+| `Hyper + X` | Comparte el portapapeles (archivos copiados, imagen o texto) con LocalSend. |
 | `Hyper + I` | Alterna modo foco. |
 | `Hyper + U` | Activa modo demo y grabación. |
 | `Alt + S` | Alterna el scratchpad general. |
@@ -245,6 +246,43 @@ contenido. `bug-capsule` crea una carpeta privada bajo
 `media-convert` sin argumentos abre un selector para imagen a JPG/PNG o vídeo a
 MP4/GIF. Conserva el original, evita sobrescrituras y copia la URI del resultado.
 
+### Compartir con LocalSend (sin IPs fijas)
+
+- **Linux (Noctalia + `0rgl/localsend-plus`):** el widget `localsend` en la
+  barra, el panel y el proveedor `/ls` del launcher permiten enviar y recibir
+  con varios dispositivos descubiertos automáticamente en la red local (sin
+  reservas DHCP), con favoritos y PIN. `dolphin_menu = false` conserva el menú
+  contextual gestionado por Chezmoi y `terminal_command = false` evita tapar
+  `/usr/bin/localsend`.
+- **Atajo inteligente (`Hyper + X` / `/share`):** `local-share auto` (y
+  `/share → Clipboard`) revisa el portapapeles en este orden:
+  1. Rechaza secretos marcados con `x-kde-passwordManagerHint`.
+  2. Si hay `text/uri-list` con rutas locales `file://`, las envía.
+  3. Si hay `image/*`, guarda una copia temporal privada (`0600`) en
+     `$XDG_RUNTIME_DIR/local-share/` y la envía (pudiendo encadenar `Print` y
+     `Hyper + X`).
+  4. Si es texto, abre el panel de `0rgl/localsend-plus` para elegir equipo y
+     confirmar la vista previa (o, en respaldo con la GUI oficial, usa
+     `localsend --text` hasta 16 KiB sin bytes NUL y `.txt` temporal en caso
+     contrario).
+- **Historial (`Super + V`):** `clipboard_image_action_command = "local-share staged-file {path}"`
+  añade un botón en las imágenes guardadas para reenviarlas.
+- **Dolphin:** el menú contextual `Send with LocalSend` llama a
+  `local-share file %F` y delega al IPC de `0rgl/localsend-plus` cuando el
+  socket está activo (o a `/usr/bin/localsend` como respaldo).
+- **Activación única tras fusionar en `main`:** compila `localsend-controller`
+  con el script `controller/update.sh` del plugin (requiere Rust y un
+  compilador C) y desactiva `~/.config/autostart/localsend_app.desktop` para
+  que no compita por el puerto `53317`.
+- **Windows:** en `scripts/windows/` están `local-share.ps1`,
+  `local-share.ahk` e `install-local-share.ps1` (sin permisos de administrador
+  ni IPs fijas). Usan la GUI oficial `localsend_app.exe`, bloquean secretos del
+  portapapeles (`ExcludeClipboardContentFromMonitorProcessing`,
+  `Clipboard Viewer Ignore`, `CanIncludeInClipboardHistory = 0`) y crean un
+  acceso directo en Inicio para AutoHotkey v2 (`Ctrl + Alt + X`, o `Hyper + X`
+  descomentando la línea para Kanata). `--text` requiere LocalSend `>= 1.18.0`;
+  en versiones anteriores cae automáticamente a un `.txt` temporal.
+
 ### Dictado
 
 El dictado es local y bajo demanda. Antes del primer uso descarga un modelo:
@@ -315,11 +353,12 @@ La comprobación de plugins sigue la política híbrida declarada en
 
 - **Oficiales** (`noctalia/notes`): exigen estado `enabled` y versión mínima
   (`>= 1.0.3`), sin generar avisos al actualizar upstream.
-- **Comunidad** (`jamesfeeder/special-workspaces`): parten de la base revisada
-  `1.7.0` (`>= 1.4.0`). Si la versión instalada cambia, `dotf doctor` /
-  `just doctor` emiten un aviso con el cambio exacto (`anterior -> nueva`) y
-  sugieren `dotf plugins`. Puedes revisar los últimos commits locales y
-  aceptar la nueva versión para ese equipo en
+- **Comunidad** (`jamesfeeder/special-workspaces`, `0rgl/localsend-plus`):
+  parten de la base revisada (`1.7.0` / `>= 1.4.0` para `special-workspaces`;
+  `1.5.1` / `>= 1.5.0` para `localsend-plus`). Si la versión instalada cambia,
+  `dotf doctor` / `just doctor` emiten un aviso con el cambio exacto
+  (`anterior -> nueva`) y sugieren `dotf plugins`. Puedes revisar los últimos
+  commits locales y aceptar la nueva versión para ese equipo en
   `$XDG_STATE_HOME/dotfiles/noctalia-plugins.json` (fuera de Git) mediante
   `dotf plugins` o el asistente guiado al final de `dotf doctor` / `dotf up`.
 - **Locales** (`noctalia/timer` `1.2.1`, `noctalia/ai-hub` `1.0.0`): exigen

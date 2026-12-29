@@ -96,6 +96,14 @@ source = "aur"
 # - minimum: plugins oficiales; exige enabled y >= minimum sin falsos positivos al actualizar.
 # - review: plugins de comunidad; exige enabled, >= minimum y versión revisada (o aceptada en XDG).
 # - local: overrides propios desplegados desde home/dot_local/share/noctalia/plugins/.
+[compatibility.noctalia_plugins."0rgl/localsend-plus"]
+label = "Noctalia LocalSend Plus"
+source = "community"
+policy = "review"
+minimum = "1.5.0"
+reviewed = "1.5.1"
+repo_subdir = "localsend-plus"
+
 [compatibility.noctalia_plugins."jamesfeeder/special-workspaces"]
 label = "Noctalia Special Workspaces"
 source = "community"

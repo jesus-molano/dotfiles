@@ -24,7 +24,7 @@ capsule_padding = 6
 widget_spacing = 4
 start = [ "workspaces", "special_workspaces", "active_window" ]
 center = [ "media" ]
-end = [ "group:resources", "ai_hub", "screen_recorder", "privacy", "tray", "volume", "notifications", "control_center", "timer", "clock" ]
+end = [ "group:resources", "ai_hub", "screen_recorder", "localsend", "privacy", "tray", "volume", "notifications", "control_center", "timer", "clock" ]
 
 [[bar.default.capsule_group]]
 id = "resources"

@@ -33,7 +33,7 @@ padding = 8
 widget_spacing = 4
 start = [ "workspaces", "special_workspaces", "active_window" ]
 center = [ "media" ]
-end = [ "group:resources", "ai_hub", "screen_recorder", "privacy", "tray", "volume", "notifications", "control_center", "timer", "clock" ]
+end = [ "group:resources", "ai_hub", "screen_recorder", "localsend", "privacy", "tray", "volume", "notifications", "control_center", "timer", "clock" ]
 
 [[bar.default.capsule_group]]
 id = "resources"
@@ -62,6 +62,9 @@ inactive_style = "ghost"
 [widget.screen_recorder]
 type = "noctalia/screen_recorder:recorder"
 
+[widget.localsend]
+type = "0rgl/localsend-plus:widget"
+
 [widget.timer]
 type = "noctalia/timer:bar"
 show_idle_on_horizontal = false
@@ -76,6 +79,7 @@ avatar_path = "~/.local/share/noctalia/avatar.svg"
 clipboard_enabled = true
 clipboard_confirm_clear_history = true
 clipboard_history_max_entries = 100
+clipboard_image_action_command = "local-share staged-file {path}"
 launch_apps_as_systemd_services = true
 polkit_agent = true
 settings_show_advanced = true
@@ -376,7 +380,13 @@ enabled = true
 
 [plugins]
 auto_update = "none"
-enabled = [ "noctalia/screen_recorder", "jamesfeeder/special-workspaces", "noctalia/timer", "noctalia/ai-hub", "noctalia/notes" ]
+enabled = [ "noctalia/screen_recorder", "0rgl/localsend-plus", "jamesfeeder/special-workspaces", "noctalia/timer", "noctalia/ai-hub", "noctalia/notes" ]
+
+[plugin_settings."0rgl/localsend-plus"]
+auto_accept = "favorites"
+dolphin_menu = false
+terminal_command = false
+visibility = "everyone"
 
 [plugin_settings."noctalia/ai-hub"]
 refreshIntervalSec = 180
