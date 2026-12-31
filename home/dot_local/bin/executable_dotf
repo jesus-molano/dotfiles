@@ -402,6 +402,11 @@ cmd_up() {
 	git -C "$DOTFILES_DIR" pull --ff-only || return 1
 	tui_section "Applying dotfiles with Chezmoi"
 	run_chezmoi_apply || return 1
+	if [[ "${DOTFILES_SKIP_PACKAGES:-0}" != 1 && -x "$HOME/.local/bin/blood-suite-sync" ]]; then
+		printf '\n'
+		tui_section "Syncing blood-suite"
+		"$HOME/.local/bin/blood-suite-sync" || printf '[WARN] blood-suite-sync failed; retry later with: blood-suite-sync\n' >&2
+	fi
 	printf '\n'
 	local doctor_out=""
 	doctor_out="$("$DOTFILES_DIR/scripts/doctor.sh" --live-only 2>&1 || true)"

@@ -92,8 +92,8 @@ bind(hyper .. " + Tab", hl.dsp.exec_cmd(noctalia .. "panel-open launcher /ai"),
 bind(hyper .. " + M", hl.dsp.exec_cmd("hypr-youtube-music"), "Focus or open YouTube Music")
 bind(hyper .. " + S", hl.dsp.exec_cmd("hypr-stremio"), "Focus or open Stremio")
 bind(alt .. " + Space", hl.dsp.exec_cmd(noctalia .. "panel-toggle launcher"), "Open launcher")
-bind(hyper .. " + Space", hl.dsp.exec_cmd(noctalia .. "panel-open launcher /cmd"),
-    "Open launcher commands")
+bind(hyper .. " + Space", hl.dsp.exec_cmd("hyper-wheel --toggle"),
+    "Toggle Blood Suite wheel")
 bind(hyper .. " + J", hl.dsp.exec_cmd(noctalia .. "panel-open launcher /proj"),
     "Open launcher projects")
 bind(hyper .. " + V", hl.dsp.exec_cmd(noctalia .. "panel-open launcher /media"),

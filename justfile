@@ -247,3 +247,12 @@ apply-backup-automount:
 # Lista, sin modificar nada, los paquetes seleccionados.
 packages:
     @"{{ dotfiles_dir }}/scripts/lib/install_package_ops.sh" --list --repo "{{ dotfiles_dir }}" --safe-defaults
+
+# Clona o actualiza blood-suite e instala sus 9 binarios en ~/.local/bin.
+blood-suite-sync *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ -x "$HOME/.local/bin/blood-suite-sync" ]]; then
+        exec "$HOME/.local/bin/blood-suite-sync" {{ args }}
+    fi
+    exec "{{ dotfiles_dir }}/home/dot_local/bin/executable_blood-suite-sync" {{ args }}
