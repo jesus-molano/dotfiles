@@ -13,4 +13,3 @@ x-scheme-handler/t3code=com.t3tools.T3Code.desktop
 text/markdown=nvim.desktop;
 inode/directory=org.kde.dolphin.desktop;
 application/pdf=org.kde.okular.desktop;
-x-scheme-handler/t3code=com.t3tools.T3Code.desktop;
