@@ -14,13 +14,26 @@ cat >"$test_root/bin/pactl" <<'EOF'
 set -euo pipefail
 
 case "$*" in
-"list short sinks") cat "$TEST_SINKS" ;;
+"list short sinks")
+	printf '1\n' >>"$TEST_SINK_QUERIES"
+	cat "$TEST_SINKS"
+	;;
 "list short sink-inputs") printf '7\t99\t6\tPipeWire\tfloat32le 2ch 48000Hz\n' ;;
 "get-default-sink") [[ -s "$TEST_DEFAULT" ]] && cat "$TEST_DEFAULT" ;;
 "-f json list sinks") cat "$TEST_SINKS_JSON" ;;
 "subscribe")
 	while IFS= read -r action; do
 		case "$action" in
+		noise)
+			printf "Event 'change' on sink-input #7\n"
+			printf "Event 'change' on source-output #8\n"
+			printf "Event 'change' on client #9\n"
+			continue
+			;;
+		sleep-short)
+			sleep 0.1
+			continue
+			;;
 		add-preferred)
 			printf '81\t%s1\tPipeWire\ts16le 2ch 48000Hz\tIDLE\n' "$DOTFILES_AUDIO_PREFERRED_SINK_PREFIX" >>"$TEST_SINKS"
 			;;
@@ -50,6 +63,7 @@ EOF
 
 cat >"$test_root/bin/noctalia" <<'EOF'
 #!/usr/bin/env bash
+printf '%s\n' "$*" >>"$TEST_NOTIF"
 exit 0
 EOF
 
@@ -66,6 +80,10 @@ export TEST_SINKS_JSON="$test_root/sinks.json"
 export TEST_DEFAULT="$test_root/default"
 export TEST_ACTIONS="$test_root/actions"
 export TEST_LOG="$test_root/log"
+export TEST_NOTIF="$test_root/notif"
+export TEST_SINK_QUERIES="$test_root/sink_queries"
+: >"$TEST_NOTIF"
+: >"$TEST_SINK_QUERIES"
 
 fallback_line=$'42\talsa_output.pci-0000_07_00.1.hdmi-stereo-extra1\tPipeWire\ts32le 2ch 48000Hz\tIDLE'
 preferred_line=$'81\tbluez_output.20_06_10_13_61_73.1\tPipeWire\ts16le 2ch 48000Hz\tIDLE'
@@ -84,9 +102,44 @@ printf '%s\n' add-preferred unrelated remove-preferred >"$TEST_ACTIONS"
 : >"$TEST_LOG"
 : >"$TEST_DEFAULT"
 
-"$helper" --watch
+AUDIO_ROUTE_FALLBACK_DELAY=0.1 "$helper" --watch
 [[ $(grep -Fc 'default=bluez_output.20_06_10_13_61_73.1' "$TEST_LOG") == 1 ]]
 [[ $(grep -Fc 'default=alsa_output.pci-0000_07_00.1.hdmi-stereo-extra1' "$TEST_LOG") == 2 ]]
+
+# Irrelevant PipeWire events (sink-input, source-output, client) must not query sinks.
+printf '%s\n' "$fallback_line" >"$TEST_SINKS"
+: >"$TEST_ACTIONS"
+: >"$TEST_SINK_QUERIES"
+: >"$TEST_NOTIF"
+"$helper" --watch
+base_queries=$(wc -l <"$TEST_SINK_QUERIES")
+printf '%s\n' noise noise noise >"$TEST_ACTIONS"
+: >"$TEST_SINK_QUERIES"
+"$helper" --watch
+noise_queries=$(wc -l <"$TEST_SINK_QUERIES")
+[[ "$noise_queries" == "$base_queries" ]]
+
+# Transient Bluetooth A2DP/HFP drop shorter than fallback_delay must not switch or notify.
+printf '%s\n' "$fallback_line" "$preferred_line" >"$TEST_SINKS"
+printf '%s\n' remove-preferred sleep-short add-preferred >"$TEST_ACTIONS"
+: >"$TEST_LOG"
+: >"$TEST_DEFAULT"
+: >"$TEST_NOTIF"
+AUDIO_ROUTE_FALLBACK_DELAY=0.4 "$helper" --watch
+fallback_switches=$(grep -Fc "default=$DOTFILES_AUDIO_DEFAULT_SINK" "$TEST_LOG" || true)
+[[ "$fallback_switches" == 0 ]]
+[[ ! -s "$TEST_NOTIF" ]]
+
+# Real Bluetooth disconnect lasting past fallback_delay switches once and notifies once.
+printf '%s\n' "$fallback_line" "$preferred_line" >"$TEST_SINKS"
+printf '%s\n' remove-preferred >"$TEST_ACTIONS"
+: >"$TEST_LOG"
+: >"$TEST_DEFAULT"
+: >"$TEST_NOTIF"
+AUDIO_ROUTE_FALLBACK_DELAY=0.1 "$helper" --watch
+grep -Fxq "default=$DOTFILES_AUDIO_DEFAULT_SINK" "$TEST_LOG"
+[[ $(wc -l <"$TEST_NOTIF") == 1 ]]
+grep -Fq "notification-show Audio -- $DOTFILES_AUDIO_DEFAULT_SINK" "$TEST_NOTIF"
 
 : >"$TEST_SINKS"
 : >"$TEST_LOG"

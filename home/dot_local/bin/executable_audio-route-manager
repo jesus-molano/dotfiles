@@ -23,8 +23,10 @@ readonly fallback_profile="${DOTFILES_AUDIO_DEFAULT_PROFILE:-}"
 readonly fallback_sink="${DOTFILES_AUDIO_DEFAULT_SINK:-}"
 readonly preferred_prefix="${DOTFILES_AUDIO_PREFERRED_SINK_PREFIX:-}"
 readonly retries="${AUDIO_ROUTE_RETRIES:-20}"
+readonly fallback_delay="${AUDIO_ROUTE_FALLBACK_DELAY:-2}"
 
 [[ "$retries" =~ ^[1-9][0-9]*$ ]] || exit 2
+[[ "$fallback_delay" =~ ^[0-9]+([.][0-9]+)?$ ]] || exit 2
 [[ -n "$preferred_prefix" ]] || exit 0
 
 sink_names() {
@@ -125,10 +127,17 @@ case "${1:---watch}" in
 *) printf 'Uso: %s [--once|--watch]\n' "$0" >&2; exit 2 ;;
 esac
 
-while IFS= read -r _; do
+while IFS= read -r event; do
+	# Ignore unrelated PipeWire events (sink-input, source-output, client) to avoid busy polling.
+	[[ "$event" == *" on sink #"* || "$event" == *" on card #"* ]] || continue
 	current_present=false
 	[[ -n "$(preferred_sink)" ]] && current_present=true
 	[[ "$current_present" == "$preferred_present" ]] && continue
+	# Bluetooth switches A2DP/HFP briefly drop the sink when opening the mic.
+	if [[ "$current_present" == false && "$fallback_delay" != 0 && "$fallback_delay" != 0.0 ]]; then
+		sleep "$fallback_delay"
+		[[ -n "$(preferred_sink)" ]] && continue
+	fi
 	preferred_present=$current_present
 	if [[ "$current_present" == true ]]; then
 		route_preferred true || true
