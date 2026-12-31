@@ -10,4 +10,7 @@ hl.on("hyprland.start", function ()
     -- Shelly expone las actualizaciones de repositorios, AUR y backends
     -- opcionales en el tray una vez que Noctalia publica su watcher.
     hl.exec_cmd("ensure-shelly-tray")
+    -- Deskflow solo arranca si el host ya tiene configuración activa y tras
+    -- publicarse el tray de Noctalia y el portal de escritorio.
+    hl.exec_cmd("ensure-deskflow-tray")
 end)
