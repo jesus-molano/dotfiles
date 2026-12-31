@@ -119,6 +119,7 @@ base,system,unzip,native
 base,system,flatpak,native
 base,utility,gnome-calculator,native
 base,utility,zenity,native
+base,utility,deskflow,native
 base,themes,papirus-icon-theme,native
 base,themes,nwg-look,native
 base,themes,qt5ct,native

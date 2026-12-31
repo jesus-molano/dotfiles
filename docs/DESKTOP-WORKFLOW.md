@@ -283,6 +283,35 @@ MP4/GIF. Conserva el original, evita sobrescrituras y copia la URI del resultado
   descomentando la línea para Kanata). `--text` requiere LocalSend `>= 1.18.0`;
   en versiones anteriores cae automáticamente a un `.txt` temporal.
 
+### Compartir teclado y ratón con Deskflow
+
+- **Paquete base (CachyOS / Arch):** `deskflow` está declarado como paquete
+  nativo en `packages.csv` (repositorio oficial `extra`, que ya instala `libei`
+  y `libportal`). Se instala al desplegar desde `~/.dotfiles` en `main`
+  (`dotf up` / `chezmoi apply`).
+- **Hyprland / Wayland (servidor vs. cliente):** `xdg-desktop-portal-hyprland`
+  (v1.5.0) implementa `org.freedesktop.impl.portal.InputCapture`, pero no
+  `org.freedesktop.impl.portal.RemoteDesktop`. En Hyprland, usa Deskflow en modo
+  **servidor** (compartiendo el teclado y ratón de CachyOS hacia otro equipo
+  como Windows); al iniciar el servidor por primera vez, acepta la solicitud del
+  portal de captura de entrada.
+- **Red local y cortafuegos (TCP `24800`):** Deskflow escucha en el puerto TCP
+  `24800` con cifrado TLS (comprueba la huella al emparejar por primera vez). Si
+  `ufw` está activo en el servidor Linux, permite el puerto limitado a tu subred
+  LAN, por ejemplo:
+
+  ```bash
+  pkexec ufw allow from <subred-lan>/24 to any port 24800 proto tcp comment 'Deskflow'
+  ```
+
+  Los dotfiles no abren puertos automáticamente ni fijan IPs.
+- **Windows (cliente):** instalar con `winget install --id Deskflow.Deskflow --exact`
+  (v1.27.0). Configurar en modo **cliente** apuntando al nombre local o IP del
+  servidor CachyOS en el puerto `24800` y aceptar la huella TLS verificada.
+- **Convivencia con Kanata y LocalSend:** las teclas ya remapeadas por Kanata
+  en el servidor se reenvían al cliente; para compartir archivos, capturas o
+  portapapeles de forma explícita sigue disponible `Hyper + X` con LocalSend.
+
 ### Dictado
 
 El dictado es local y bajo demanda. Antes del primer uso descarga un modelo:

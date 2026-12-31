@@ -180,8 +180,8 @@ fi
         by_scope: dict[str, set[str]] = {}
         for scope, _category, package, _source in rows:
             by_scope.setdefault(scope, set()).add(package)
-        self.assertEqual(len(by_scope["base"]), 130)
-        self.assertEqual(len({package for packages in by_scope.values() for package in packages}), 151)
+        self.assertEqual(len(by_scope["base"]), 131)
+        self.assertEqual(len({package for packages in by_scope.values() for package in packages}), 152)
         self.assertIn("chezmoi", by_scope["base"])
         self.assertIn("gum", by_scope["base"])
         self.assertIn("bat", by_scope["base"])
@@ -192,6 +192,7 @@ fi
         self.assertIn("android-tools", by_scope["base"])
         self.assertIn("android-udev", by_scope["base"])
         self.assertIn("scrcpy", by_scope["base"])
+        self.assertIn("deskflow", by_scope["base"])
         self.assertEqual(len(by_scope["bundle:gaming-core"]), 6)
         self.assertEqual(len(by_scope["bundle:gaming-launchers"]), 4)
         self.assertEqual(len(by_scope["bundle:gaming-tools"]), 2)
