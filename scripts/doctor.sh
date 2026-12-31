@@ -288,14 +288,25 @@ check_backup_runtime() {
   fi
 }
 check_desktop_runtime() {
-  local command plugins_output status_kind message
-  for command in zenity localsend wl-paste systemd-run tesseract zbarimg ffmpeg magick mpv ss coredumpctl; do command -v "$command" >/dev/null 2>&1 && ok "Base runtime: $command" || fail "Missing base runtime: $command"; done
+  local command plugins_output status_kind message whisper_dir whisper_model candidate suite_status
+  for command in zenity localsend wl-copy wl-paste pw-record pw-play pactl whisper-cli xdg-open bluetoothctl notify-send systemd-run tesseract zbarimg ffmpeg magick mpv ss coredumpctl; do command -v "$command" >/dev/null 2>&1 && ok "Base runtime: $command" || fail "Missing base runtime: $command"; done
+  pacman -Qq ggml ggml-vulkan >/dev/null 2>&1 && ok 'GGML backends installed' || fail 'Missing GGML backends'
+  whisper_dir="${XDG_DATA_HOME:-$HOME/.local/share}/whisper.cpp"
+  whisper_model=''
+  for candidate in ggml-large-v3-turbo-q8_0.bin ggml-large-v3-turbo.bin ggml-medium.bin ggml-small.bin ggml-base.bin ggml-tiny.bin; do
+    if [[ -s "$whisper_dir/$candidate" ]]; then
+      whisper_model="$candidate"
+      break
+    fi
+  done
+  [[ -n "$whisper_model" ]] && ok "Whisper model present: $whisper_model" || warn 'Missing Whisper model (run: local-dictation setup base)'
   if has bundles local-ai; then
-    command -v whisper-cli >/dev/null 2>&1 && ok 'Whisper available' || fail 'Missing whisper-cli for local-ai'
     command -v wtype >/dev/null 2>&1 && ok 'Dictation paste available' || fail 'Missing wtype for local-ai'
-    pacman -Qq ggml ggml-vulkan >/dev/null 2>&1 && ok 'GGML backends installed' || fail 'Missing GGML backends'
-    [[ -s "${XDG_DATA_HOME:-$HOME/.local/share}/whisper.cpp/ggml-base.bin" ]] && ok 'Whisper base model present' || warn 'Missing Whisper base model'
   else info 'local-ai runtime not selected'; fi
+  if command -v blood-suite-sync >/dev/null 2>&1; then
+    suite_status="$(blood-suite-sync --check 2>&1 || true)"
+    [[ "$suite_status" == *"up to date"* ]] && ok "$suite_status" || warn "${suite_status:-blood-suite status unavailable}"
+  fi
   if has bundles productivity-extra; then for command in ttyper codexbar qmd; do command -v "$command" >/dev/null 2>&1 && ok "Productivity: $command" || fail "Missing productivity: $command"; done; else info 'productivity-extra runtime not selected'; fi
   command -v gpu-screen-recorder >/dev/null 2>&1 && ok 'gpu-screen-recorder available' || fail 'Missing gpu-screen-recorder'
   if command -v ddcutil >/dev/null 2>&1; then ddcutil detect --brief >/dev/null 2>&1 && ok 'DDC/CI responds' || warn 'No accessible DDC/CI display'; else info 'ddcutil not available'; fi

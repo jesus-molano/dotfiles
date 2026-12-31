@@ -79,6 +79,19 @@ local floatApps = {
 }
 for _, m in ipairs(floatApps) do hl.window_rule({ match = m, float = true }) end
 
+-- Blood Suite panels and native windows
+hl.window_rule({
+    name = "blood-suite-floating-panels",
+    match = { initial_class = "^(agent-hub|cachy-cockpit|keybinds|context-deck|clip-vault|desk-pad)$" },
+    float = true,
+    opacity = "1.0 override",
+})
+hl.window_rule({
+    name = "blood-suite-crisp-windows",
+    match = { initial_class = "^(dotf-studio|blood-type)$" },
+    opacity = "1.0 override",
+})
+
 -- Float Common Modals
 local modalMatches = {
     { title = "^(Open|Authentication Required|Add Folder to Workspace|Choose Files|Save As|Confirm to replace files|File Operation Progress)$" },

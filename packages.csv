@@ -95,6 +95,12 @@ base,system,brightnessctl,native
 base,system,ddcutil,native
 base,system,playerctl,native
 base,system,pavucontrol,native
+base,system,pipewire-audio,native
+base,system,pipewire-pulse,native
+base,system,libpulse,native
+base,system,wireplumber,native
+base,system,iproute2,native
+base,system,xdg-utils,native
 base,system,translate-shell,native
 base,system,libnotify,native
 base,system,ksshaskpass,native
@@ -140,9 +146,9 @@ base,media,mpv,native
 base,media,yt-dlp,native
 base,media,libdvdcss,native
 base,media,gpu-screen-recorder,native
-bundle:local-ai,development,whisper-cpp,native
-bundle:local-ai,development,ggml,native
-bundle:local-ai,development,ggml-vulkan,native
+base,development,whisper-cpp,native
+base,development,ggml,native
+base,development,ggml-vulkan,native
 bundle:local-ai,utility,wtype,native
 bundle:productivity-extra,development,codexbar-cli,aur
 bundle:productivity-extra,development,qmd,aur
