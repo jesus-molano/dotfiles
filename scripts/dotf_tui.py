@@ -854,20 +854,27 @@ def pause(
     key_reader: Callable[[int], str] | None = None,
 ) -> None:
     out = stream if stream is not None else sys.stderr
-    out.write(f"\n {_style(message, STYLE_MUTED)}")
-    out.flush()
+    prompt = f"\n {_style(message, STYLE_MUTED)}"
     if key_reader is not None:
+        out.write(prompt)
+        out.flush()
         key_reader(-1)
         out.write("\n")
         out.flush()
         return
     if sys.stdin.isatty():
         fd = sys.stdin.fileno()
+        # Enter raw mode (TCSAFLUSH) before printing so a fast key pressed after
+        # seeing the prompt is not echoed and then flushed away before read_key().
         with raw_terminal(fd, out):
+            out.write(prompt)
+            out.flush()
             read_key(fd)
         out.write("\r\033[2K")
         out.flush()
         return
+    out.write(prompt)
+    out.flush()
     try:
         input()
     except EOFError:

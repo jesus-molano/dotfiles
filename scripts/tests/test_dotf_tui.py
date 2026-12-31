@@ -1727,6 +1727,150 @@ class DotfTuiTest(unittest.TestCase):
             for leaked in ("p", "w"):
                 self.assertNotIn(leaked, before_got, repr(plain))
 
+    def test_pause_enters_raw_terminal_before_printing_prompt(self) -> None:
+        # 1. Strict call-order contract: enter raw mode (TCSAFLUSH) before writing the prompt.
+        from contextlib import contextmanager
+
+        events: list[str] = []
+
+        class _FakeStream:
+            def isatty(self) -> bool:
+                return True
+
+            def write(self, _text: str) -> int:
+                events.append("write")
+                return len(_text)
+
+            def flush(self) -> None:
+                events.append("flush")
+
+        @contextmanager
+        def _fake_raw(_fd: int, _out: object):
+            events.append("enter_raw")
+            try:
+                yield
+            finally:
+                events.append("exit_raw")
+
+        with mock.patch("dotf_tui_under_test.raw_terminal", _fake_raw), mock.patch(
+            "dotf_tui_under_test.read_key", side_effect=lambda _fd: events.append("read_key") or " "
+        ), mock.patch.object(TUI.sys.stdin, "isatty", return_value=True), mock.patch.object(
+            TUI.sys.stdin, "fileno", return_value=0
+        ):
+            TUI.pause(stream=_FakeStream())  # type: ignore[arg-type]
+
+        self.assertEqual(
+            events,
+            ["enter_raw", "write", "flush", "read_key", "exit_raw", "write", "flush"],
+        )
+
+        # 2. Deterministic PTY race regression: delaying raw_terminal must not discard a fast space.
+        race_code = (
+            f"import sys, time\n"
+            f"sys.path.insert(0, {str(ROOT / 'scripts')!r})\n"
+            "import dotf_tui as t\n"
+            "orig = t.raw_terminal\n"
+            "def slow_raw(*args, **kwargs):\n"
+            "    time.sleep(0.05)\n"
+            "    return orig(*args, **kwargs)\n"
+            "t.raw_terminal = slow_raw\n"
+            "t.pause()\n"
+            "print('DONE_AFTER_PAUSE', flush=True)\n"
+        )
+        rc, _raw, plain = _run_pty(
+            [sys.executable, "-c", race_code],
+            [("Press any key", b" ")],
+            rows=24,
+            cols=80,
+            timeout=3.0,
+        )
+        self.assertEqual(rc, 0, plain)
+        self.assertIn("DONE_AFTER_PAUSE", plain)
+        self.assertNotIn("... ", plain, repr(plain))
+
+        # 3. Pre-prompt type-ahead is still flushed by TCSAFLUSH and does not dismiss pause early.
+        flush_code = (
+            f"import sys, time\n"
+            f"sys.path.insert(0, {str(ROOT / 'scripts')!r})\n"
+            "import dotf_tui as t\n"
+            "print('BEFORE_PAUSE', flush=True)\n"
+            "time.sleep(0.15)\n"
+            "t.pause()\n"
+            "print('AFTER_PAUSE', flush=True)\n"
+        )
+        master, slave = pty.openpty()
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+
+        def preexec() -> None:
+            os.setsid()
+            fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+
+        env = dict(os.environ, TERM="xterm-256color")
+        env.pop("NO_COLOR", None)
+        proc = subprocess.Popen(
+            [sys.executable, "-c", flush_code],
+            stdin=slave,
+            stdout=slave,
+            stderr=slave,
+            preexec_fn=preexec,
+            env=env,
+        )
+        os.close(slave)
+        captured = bytearray()
+        try:
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline:
+                if select.select([master], [], [], 0.05)[0]:
+                    captured.extend(os.read(master, 4096))
+                if b"BEFORE_PAUSE" in captured:
+                    break
+            self.assertIn(b"BEFORE_PAUSE", captured)
+            os.write(master, b"x")
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline:
+                if select.select([master], [], [], 0.05)[0]:
+                    captured.extend(os.read(master, 4096))
+                if b"Press any key" in captured:
+                    break
+            self.assertIn(b"Press any key", captured)
+            # Confirm queued 'x' was flushed and did not dismiss pause().
+            time.sleep(0.15)
+            while select.select([master], [], [], 0.01)[0]:
+                try:
+                    chunk = os.read(master, 4096)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                captured.extend(chunk)
+            self.assertIsNone(proc.poll(), TUI.strip_ansi(captured.decode("utf-8", errors="replace")))
+            self.assertNotIn(b"AFTER_PAUSE", captured)
+            os.write(master, b" ")
+            deadline = time.monotonic() + 3.0
+            while proc.poll() is None and time.monotonic() < deadline:
+                if select.select([master], [], [], 0.05)[0]:
+                    try:
+                        captured.extend(os.read(master, 4096))
+                    except OSError:
+                        break
+            while select.select([master], [], [], 0.05)[0]:
+                try:
+                    chunk = os.read(master, 4096)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                captured.extend(chunk)
+            self.assertEqual(proc.poll(), 0)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=2)
+            os.close(master)
+        plain = TUI.strip_ansi(captured.decode("utf-8", errors="replace"))
+        self.assertIn("Press any key", plain)
+        self.assertIn("AFTER_PAUSE", plain)
+
 
 if __name__ == "__main__":
     unittest.main()
