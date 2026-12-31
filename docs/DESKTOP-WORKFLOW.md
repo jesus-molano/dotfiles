@@ -308,6 +308,14 @@ MP4/GIF. Conserva el original, evita sobrescrituras y copia la URI del resultado
 - **Windows (cliente):** instalar con `winget install --id Deskflow.Deskflow --exact`
   (v1.27.0). Configurar en modo **cliente** apuntando al nombre local o IP del
   servidor CachyOS en el puerto `24800` y aceptar la huella TLS verificada.
+- **Inicio automático:** en CachyOS/Hyprland, `ensure-deskflow-tray` (lanzado
+  desde `autostart.lua`) espera al tray de Noctalia (`StatusNotifierWatcher`) y
+  al portal de escritorio y ejecuta `uwsm app -- deskflow` solo en equipos con
+  `~/.config/Deskflow/Deskflow.conf` ya configurado (`coreMode=1` o `2`). Activa
+  el inicio oculto (`autoHide=true`) en las preferencias de Deskflow y déjalo en
+  `Started` (`startCoreWithGui=true`). En Windows, activa `Use background
+  service (daemon)` (y opcionalmente `Always run as system`) y usa
+  `cachyos-desktop.local,<ip-lan>` como dirección del servidor.
 - **Convivencia con Kanata y LocalSend:** las teclas ya remapeadas por Kanata
   en el servidor se reenvían al cliente; para compartir archivos, capturas o
   portapapeles de forma explícita sigue disponible `Hyper + X` con LocalSend.

@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+readonly watcher='org.kde.StatusNotifierWatcher'
+readonly portal='org.freedesktop.portal.Desktop'
+readonly config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
+readonly config_file="$config_home/Deskflow/Deskflow.conf"
+
+command -v deskflow >/dev/null 2>&1 || exit 0
+[[ -r "$config_file" ]] || exit 0
+
+# Autostart only on hosts where Deskflow has been configured (coreMode=1 or 2
+# under [core]), leaving unconfigured hosts untouched.
+awk '
+	/^[[:space:]]*\[/ { in_core = ($0 ~ /^[[:space:]]*\[core\][[:space:]]*$/); next }
+	in_core && /^[[:space:]]*coreMode[[:space:]]*=[[:space:]]*[12][[:space:]]*$/ { found = 1; exit 0 }
+	END { exit !found }
+' "$config_file" || exit 0
+
+if command -v pgrep >/dev/null 2>&1 && pgrep -u "$(id -u)" -x deskflow >/dev/null 2>&1; then
+	exit 0
+fi
+
+# Wait for Noctalia's StatusNotifierWatcher and the desktop portal so Deskflow
+# registers its tray icon and can request InputCapture on startup.
+ready=false
+for ((attempt = 0; attempt < 40; attempt++)); do
+	if busctl --user --quiet status "$watcher" >/dev/null 2>&1 &&
+		busctl --user --quiet status "$portal" >/dev/null 2>&1; then
+		ready=true
+		break
+	fi
+	sleep 0.25
+done
+
+[[ $ready == true ]] || exit 0
+
+exec uwsm app -- deskflow
