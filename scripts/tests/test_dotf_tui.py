@@ -1012,6 +1012,10 @@ class DotfTuiTest(unittest.TestCase):
                     if not chunk:
                         break
                     captured.extend(chunk)
+                try:
+                    proc.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    pass
                 self.assertEqual(proc.poll(), 0, TUI.strip_ansi(captured.decode("utf-8", errors="replace")))
                 self.assertIn("DONE_AFTER_CHOICE", TUI.strip_ansi(captured[cursor:].decode("utf-8", errors="replace")))
                 self.assertEqual(choice_log.read_text(encoding="utf-8").strip(), "s")
