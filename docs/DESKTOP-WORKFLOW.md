@@ -103,7 +103,7 @@ el servidor en su terminal y muestra su salida.
 |---|---|
 | `Alt + Space` | Abre el launcher general de Noctalia. |
 | `Hyper + J` | Abre `/proj`. |
-| `Hyper + Space` | Abre `/cmd`. |
+| `Hyper + Space` | Abre o cierra `hyper-wheel` (rueda radial de `blood-suite`); `/cmd` sigue accesible desde `Alt + Space`. |
 | `Hyper + V` | Abre `/media`. |
 | `Hyper + 7` | Alterna `/keys`, el panel buscable de atajos activos. |
 | `Hyper + 2` | Alterna las notas rápidas de Noctalia (`~/Documents/Notes`). |

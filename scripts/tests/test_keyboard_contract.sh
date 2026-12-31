@@ -77,6 +77,7 @@ done
 require_text "$generated_host" 'HYPR_BIND("CONTROL + ALT + SUPER + SHIFT + R"'
 require_text "$gaming_binds" 'HYPR_BIND(hyper .. " + G"'
 require_text "$user_binds" 'hl.dsp.exec_cmd("cycle-desktop-audio-output")'
+require_text "$user_binds" 'hl.dsp.exec_cmd("hyper-wheel --toggle")'
 require_text "$audio_compat" 'exec cycle-audio-output "$@"'
 test -x "$audio_compat"
 if grep -Fq 'bind(hyper .. " + O"' "$user_binds" ||

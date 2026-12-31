@@ -308,6 +308,7 @@ keybinding_category() {
 		'Focus or open ChatGPT' | 'Focus or open selected AI' | 'Open AI hub launcher' | \
 		'Focus or open YouTube Music' | 'Focus or open Spotify' | 'Focus or open Stremio' | \
 		'Focus or open Steam' | 'Open launcher' | 'Open launcher commands' | \
+		'Toggle Blood Suite wheel' | \
 		'Open launcher projects' | 'Open launcher media' | 'Open 1Password' | \
 		'Toggle quick notes') printf '%s' apps ;;
 	*volume* | 'Mute audio' | 'Mute microphone' | 'Play or pause' | 'Next track' | \
