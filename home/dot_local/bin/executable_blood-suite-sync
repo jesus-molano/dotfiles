@@ -168,7 +168,17 @@ if ((check_only)); then
 	exit 0
 fi
 
+warn_missing_runtime() {
+	local cmd
+	for cmd in wl-copy wl-paste pw-record pactl whisper-cli; do
+		if ! command -v "$cmd" >/dev/null 2>&1; then
+			printf '[WARN] Missing runtime dependency for blood-suite: %s\n' "$cmd" >&2
+		fi
+	done
+}
+
 ensure_blood || exit 0
+warn_missing_runtime
 sync_repo || exit 0
 
 if [[ ! -x "$suite_dir/scripts/install.sh" ]]; then

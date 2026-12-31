@@ -180,9 +180,21 @@ fi
         by_scope: dict[str, set[str]] = {}
         for scope, _category, package, _source in rows:
             by_scope.setdefault(scope, set()).add(package)
-        self.assertEqual(len(by_scope["base"]), 132)
-        self.assertEqual(len({package for packages in by_scope.values() for package in packages}), 153)
+        self.assertEqual(len(by_scope["base"]), 141)
+        self.assertEqual(len({package for packages in by_scope.values() for package in packages}), 159)
         self.assertIn("clang", by_scope["base"])
+        for pkg in (
+            "whisper-cpp",
+            "ggml",
+            "ggml-vulkan",
+            "pipewire-audio",
+            "pipewire-pulse",
+            "libpulse",
+            "wireplumber",
+            "iproute2",
+            "xdg-utils",
+        ):
+            self.assertIn(pkg, by_scope["base"])
         self.assertIn("chezmoi", by_scope["base"])
         self.assertIn("gum", by_scope["base"])
         self.assertIn("bat", by_scope["base"])
@@ -198,7 +210,7 @@ fi
         self.assertEqual(len(by_scope["bundle:gaming-launchers"]), 4)
         self.assertEqual(len(by_scope["bundle:gaming-tools"]), 2)
         self.assertEqual(len(by_scope["bundle:backup"]), 2)
-        self.assertEqual(len(by_scope["bundle:local-ai"]), 4)
+        self.assertEqual(len(by_scope["bundle:local-ai"]), 1)
         self.assertIn("wtype", by_scope["bundle:local-ai"])
         self.assertEqual(len(by_scope["bundle:productivity-extra"]), 3)
 
@@ -1000,6 +1012,10 @@ frame_rate = 60
 
         workspaces_lua = (ROOT / "home/dot_config/hypr/config/workspaces.lua").read_text(encoding="utf-8")
         self.assertIn("SCROLLING_WORKSPACE or 6", workspaces_lua)
+        self.assertIn('name = "blood-suite-floating-panels"', rules)
+        self.assertIn('initial_class = "^(agent-hub|cachy-cockpit|keybinds|context-deck|clip-vault|desk-pad)$"', rules)
+        self.assertIn('name = "blood-suite-crisp-windows"', rules)
+        self.assertIn('initial_class = "^(dotf-studio|blood-type)$"', rules)
 
 
 if __name__ == "__main__":
