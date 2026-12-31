@@ -1320,6 +1320,413 @@ class DotfTuiTest(unittest.TestCase):
                     msg=f"PTY 50-col overflow: {line!r}",
                 )
 
+    def test_canonical_input_buffer_editing_signals_replies_and_echo_strip(self) -> None:
+        def _drain_fd(fd: int, wait: float = 0.05) -> bytes:
+            out = bytearray()
+            while select.select([fd], [], [], wait)[0]:
+                try:
+                    chunk = os.read(fd, 4096)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                out.extend(chunk)
+            return bytes(out)
+
+        # UTF-8 VERASE, VKILL, VWERASE, VEOF, and terminal query reply passthrough.
+        master, slave = pty.openpty()
+        out_r, out_w = os.pipe()
+        try:
+            buf = TUI._CanonicalInputBuffer()
+            buf.feed(master, out_w, "café".encode("utf-8"))
+            self.assertEqual(_drain_fd(out_r), "café".encode("utf-8"))
+            self.assertEqual(_drain_fd(slave), b"")
+            buf.feed(master, out_w, b"\x7f")
+            self.assertEqual(_drain_fd(out_r), b"\b \b")
+            buf.feed(master, out_w, b"\r")
+            self.assertEqual(_drain_fd(slave), b"caf\n")
+            self.assertEqual(bytes(buf.pending_echo_suppress), b"caf")
+            buf.pending_echo_suppress.clear()
+            _drain_fd(master)
+
+            buf.feed(master, out_w, b"hello")
+            self.assertEqual(_drain_fd(out_r), b"hello")
+            buf.feed(master, out_w, b"\x15")
+            self.assertEqual(_drain_fd(out_r), b"\b \b" * 5)
+            buf.feed(master, out_w, b"ok\r")
+            self.assertEqual(_drain_fd(slave), b"ok\n")
+            buf.pending_echo_suppress.clear()
+            _drain_fd(master)
+
+            buf.feed(master, out_w, b"foo bar  ")
+            self.assertEqual(_drain_fd(out_r), b"foo bar  ")
+            buf.feed(master, out_w, b"\x17")
+            self.assertEqual(_drain_fd(out_r), b"\b \b" * 5)
+            buf.feed(master, out_w, b"\r")
+            self.assertEqual(_drain_fd(slave), b"foo \n")
+            buf.pending_echo_suppress.clear()
+            _drain_fd(master)
+
+            buf.feed(master, out_w, b"ab")
+            self.assertEqual(_drain_fd(out_r), b"ab")
+            buf.feed(master, out_w, b"\x04")
+            self.assertEqual(_drain_fd(slave), b"ab")
+            self.assertEqual(bytes(buf.pending_echo_suppress), b"ab")
+            buf.pending_echo_suppress.clear()
+            _drain_fd(master)
+
+            # Terminal query replies mixed with canonical text bypass staging and reach master
+            # immediately without waiting for newline.
+            buf2 = TUI._CanonicalInputBuffer()
+            buf2.feed(master, out_w, b"a\x1b]11;rgb:1111/1111/1111\x1b\\b\x1b[1;1Rc")
+            self.assertEqual(_drain_fd(out_r), b"abc")
+            # Switch slave to non-canonical mode solely so _drain_fd(slave) returns queued replies
+            # without needing a trailing LF.
+            attrs = termios.tcgetattr(slave)
+            attrs[3] &= ~(termios.ICANON | termios.ISIG)
+            termios.tcsetattr(slave, termios.TCSANOW, attrs)
+            self.assertEqual(_drain_fd(slave), b"\x1b]11;rgb:1111/1111/1111\x1b\\\x1b[1;1R")
+            attrs[3] |= termios.ICANON
+            termios.tcsetattr(slave, termios.TCSANOW, attrs)
+
+            # With ISIG enabled and NOFLSH disabled, VINTR and VSUSP flush both staged entries
+            # and pending_echo_suppress while forwarding the signal byte immediately.
+            base_attrs = termios.tcgetattr(master)
+            base_attrs[3] |= termios.ISIG
+            base_attrs[3] &= ~termios.NOFLSH
+            for sig_byte in (b"\x03", b"\x1a"):
+                buf2.entries = [(ord("a"), b"a"), (ord("b"), b"b")]
+                buf2.pending_echo_suppress = bytearray(b"stale")
+                with mock.patch("dotf_tui_under_test.termios.tcgetattr", return_value=base_attrs), mock.patch(
+                    "dotf_tui_under_test._write_all"
+                ) as mock_write:
+                    buf2.feed(master, out_w, sig_byte)
+                    self.assertEqual(buf2.entries, [])
+                    self.assertEqual(bytes(buf2.pending_echo_suppress), b"")
+                    mock_write.assert_called_with(master, sig_byte)
+
+            # Disabling ECHO flushes previously echoed staged entries, then keeps hidden entries.
+            no_echo_attrs = termios.tcgetattr(master)
+            no_echo_attrs[3] |= termios.ICANON
+            no_echo_attrs[3] &= ~termios.ECHO
+            buf2.entries = [(ord("x"), b"x")]
+            buf2.echo_at_cursor = True
+            with mock.patch("dotf_tui_under_test.termios.tcgetattr", return_value=no_echo_attrs), mock.patch(
+                "dotf_tui_under_test._write_all"
+            ) as mock_write:
+                buf2.feed(master, out_w, b"p")
+                self.assertEqual(buf2.entries, [(ord("p"), b"")])
+                mock_write.assert_called_once_with(out_w, b"\b \b")
+                mock_write.reset_mock()
+                buf2.feed(master, out_w, b"w\n")
+                mock_write.assert_called_once_with(master, b"pw\n")
+
+            # Re-enabling ECHO flushes partial hidden entries so abandoned secrets cannot leak.
+            echo_on_attrs = termios.tcgetattr(master)
+            echo_on_attrs[3] |= termios.ICANON | termios.ECHO
+            buf2.entries = [(ord("s"), b""), (ord("e"), b""), (ord("c"), b"")]
+            buf2.echo_at_cursor = False
+            with mock.patch("dotf_tui_under_test.termios.tcgetattr", return_value=echo_on_attrs), mock.patch(
+                "dotf_tui_under_test._write_all"
+            ) as mock_write:
+                buf2.feed(master, out_w, b"y\n")
+                self.assertEqual(buf2.entries, [])
+                mock_write.assert_called_once_with(master, b"y\n")
+
+            # With ICRNL disabled, CR does not commit the canonical line.
+            no_icrnl_attrs = termios.tcgetattr(master)
+            no_icrnl_attrs[0] &= ~termios.ICRNL
+            no_icrnl_attrs[3] |= termios.ICANON
+            buf2.entries.clear()
+            with mock.patch("dotf_tui_under_test.termios.tcgetattr", return_value=no_icrnl_attrs), mock.patch(
+                "dotf_tui_under_test._write_all"
+            ) as mock_write:
+                buf2.feed(master, out_w, b"a\r")
+                self.assertEqual([e[0] for e in buf2.entries], [ord("a"), 0x0D])
+                self.assertNotIn(mock.call(master, b"a\r"), mock_write.call_args_list)
+        finally:
+            os.close(out_r)
+            os.close(out_w)
+            os.close(master)
+            os.close(slave)
+
+        # strip_pending_echo handles split chunks, mismatches, and interleaved child output.
+        stripper = TUI._CanonicalInputBuffer()
+        stripper.pending_echo_suppress.extend(b"hello")
+        self.assertEqual(stripper.strip_pending_echo(b"he"), b"")
+        self.assertEqual(stripper.strip_pending_echo(b"lloworld"), b"world")
+        self.assertEqual(bytes(stripper.pending_echo_suppress), b"")
+
+        stripper.pending_echo_suppress.extend(b"hello")
+        self.assertEqual(stripper.strip_pending_echo(b"hx"), b"x")
+        self.assertEqual(bytes(stripper.pending_echo_suppress), b"")
+
+        stripper.pending_echo_suppress.extend(b"hello")
+        self.assertEqual(stripper.strip_pending_echo(b"OK"), b"OK")
+        self.assertEqual(bytes(stripper.pending_echo_suppress), b"")
+
+        stripper.pending_echo_suppress.extend(b"hello")
+        self.assertEqual(stripper.strip_pending_echo(b"PROMPT> hello"), b"PROMPT> hello")
+        self.assertEqual(bytes(stripper.pending_echo_suppress), b"")
+
+    def test_pty_chezmoi_apply_preempted_flush_still_blocks_typeahead(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dst, cfg, state = self._make_chezmoi_conflict_env(
+                root,
+                {"b.txt": ("v1\n", "local-b\n", "v2-b\n")},
+            )
+            hook = root / "src" / "run_before_01_wait.sh"
+            hook.write_text(
+                "#!/usr/bin/env bash\n"
+                "echo BEFORE_WAIT\n"
+                "sleep 0.4\n",
+                encoding="utf-8",
+            )
+            os.chmod(hook, 0o755)
+            code = (
+                f"import sys, time; sys.path.insert(0, {str(ROOT / 'scripts')!r}); "
+                "import dotf_tui as t; "
+                "orig = t._flush_pty_slave_input; "
+                "t._flush_pty_slave_input = lambda fd: (time.sleep(0.05), orig(fd))[1]; "
+                f"raise SystemExit(t.run_chezmoi_apply(['--config', {str(cfg)!r}, '--persistent-state', {str(state)!r}]))"
+            )
+            rc, _raw, plain = _run_pty(
+                [sys.executable, "-c", code],
+                [
+                    ("BEFORE_WAIT", b"o"),
+                    ("b.txt · changed since last apply", b"q"),
+                ],
+                rows=24,
+                cols=100,
+                reply_terminal_queries=True,
+                timeout=6.0,
+            )
+            self.assertEqual(rc, 0, plain)
+            self.assertIn("b.txt · changed since last apply", plain)
+            self.assertEqual((dst / "b.txt").read_text(encoding="utf-8"), "local-b\n")
+
+    def test_pty_chezmoi_apply_canonical_prompts_ctrl_c_and_raw_mode(self) -> None:
+        # Char-by-char canonical prompt with Backspace and no double echo.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stub = root / "fake_prompt"
+            stub.write_text(
+                "#!/usr/bin/env bash\n"
+                "printf 'Password: '\n"
+                "IFS= read -r pw\n"
+                "printf 'GOT=%s\\n' \"$pw\"\n",
+                encoding="utf-8",
+            )
+            os.chmod(stub, 0o755)
+            code = (
+                f"import sys; sys.path.insert(0, {str(ROOT / 'scripts')!r}); "
+                f"import dotf_tui as t; raise SystemExit(t.run_chezmoi_apply((), executable={str(stub)!r}))"
+            )
+            rc, raw, plain = _run_pty(
+                [sys.executable, "-c", code],
+                [
+                    ("Password: ", b"s"),
+                    ("s", b"e"),
+                    ("e", b"x"),
+                    ("x", b"\x7f"),
+                    ("\b \b", b"c"),
+                    ("c", b"\r"),
+                ],
+                rows=24,
+                cols=80,
+                timeout=3.0,
+            )
+            self.assertEqual(rc, 0, plain)
+            self.assertIn("GOT=sec", plain)
+            self.assertEqual(raw.count("sec"), 1, repr(raw))
+
+            rc, _raw2, plain2 = _run_pty(
+                [sys.executable, "-c", code],
+                [
+                    ("Password: ", b"a"),
+                    ("a", b"b"),
+                    ("b", b"c"),
+                    ("c", b"\r"),
+                ],
+                rows=24,
+                cols=80,
+                timeout=3.0,
+            )
+            self.assertEqual(rc, 0, plain2)
+            self.assertIn("GOT=abc", plain2)
+            self.assertEqual(plain2.split("GOT=", 1)[0].count("abc"), 1, repr(plain2))
+            self.assertNotIn("abcabc", plain2, repr(plain2))
+
+        # Hidden-echo (stty -echo) canonical prompt reads char-by-char without echoing input.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stub = root / "fake_secret"
+            stub.write_text(
+                "#!/usr/bin/env bash\n"
+                "stty -echo\n"
+                "printf 'Secret: '\n"
+                "IFS= read -r pw\n"
+                "stty echo\n"
+                "printf '\\nGOT=%s\\n' \"$pw\"\n",
+                encoding="utf-8",
+            )
+            os.chmod(stub, 0o755)
+            code = (
+                f"import sys; sys.path.insert(0, {str(ROOT / 'scripts')!r}); "
+                f"import dotf_tui as t; raise SystemExit(t.run_chezmoi_apply((), executable={str(stub)!r}))"
+            )
+            master, slave = pty.openpty()
+            fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+
+            def preexec() -> None:
+                os.setsid()
+                fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+
+            env = dict(os.environ, TERM="xterm-256color")
+            env.pop("NO_COLOR", None)
+            proc = subprocess.Popen(
+                [sys.executable, "-c", code],
+                stdin=slave,
+                stdout=slave,
+                stderr=slave,
+                preexec_fn=preexec,
+                env=env,
+            )
+            os.close(slave)
+            captured = bytearray()
+            try:
+                deadline = time.monotonic() + 3.0
+                while time.monotonic() < deadline:
+                    if select.select([master], [], [], 0.05)[0]:
+                        captured.extend(os.read(master, 4096))
+                    if b"Secret: " in captured:
+                        break
+                self.assertIn(b"Secret: ", captured)
+                for ch in (b"p", b"w", b"x", b"\x7f", b"1", b"\r"):
+                    os.write(master, ch)
+                    time.sleep(0.02)
+                deadline = time.monotonic() + 3.0
+                while proc.poll() is None and time.monotonic() < deadline:
+                    if select.select([master], [], [], 0.05)[0]:
+                        try:
+                            captured.extend(os.read(master, 4096))
+                        except OSError:
+                            break
+                while select.select([master], [], [], 0.05)[0]:
+                    try:
+                        chunk = os.read(master, 4096)
+                    except OSError:
+                        break
+                    if not chunk:
+                        break
+                    captured.extend(chunk)
+                self.assertEqual(proc.poll(), 0)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(timeout=2)
+                os.close(master)
+            plain = TUI.strip_ansi(captured.decode("utf-8", errors="replace"))
+            self.assertIn("GOT=pw1", plain)
+            before_got = plain.split("Secret: ", 1)[1].split("GOT=", 1)[0]
+            for leaked in ("p", "w", "x", "1"):
+                self.assertNotIn(leaked, before_got, repr(plain))
+
+        # Immediate Ctrl+C (\x03) interrupts canonical sleeping child without requiring Enter.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stub = root / "fake_sleep"
+            stub.write_text(
+                "#!/usr/bin/env bash\n"
+                "echo SLEEPING\n"
+                "exec sleep 10\n",
+                encoding="utf-8",
+            )
+            os.chmod(stub, 0o755)
+            code = (
+                f"import sys; sys.path.insert(0, {str(ROOT / 'scripts')!r}); "
+                f"import dotf_tui as t; raise SystemExit(t.run_chezmoi_apply((), executable={str(stub)!r}))"
+            )
+            started = time.monotonic()
+            rc, _raw, plain = _run_pty(
+                [sys.executable, "-c", code],
+                [("SLEEPING", b"\x03")],
+                rows=24,
+                cols=80,
+                timeout=3.0,
+            )
+            elapsed = time.monotonic() - started
+            self.assertEqual(rc, 130, plain)
+            self.assertLess(elapsed, 3.0, f"Ctrl+C did not interrupt sleep promptly: {elapsed:.2f}s")
+
+        # Raw mode (stty -icanon -echo) discards stale canonical type-ahead and forwards raw key immediately.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stub = root / "fake_raw"
+            stub.write_text(
+                "#!/usr/bin/env bash\n"
+                "echo BEFORE_RAW\n"
+                "sleep 0.25\n"
+                "stty -icanon -echo\n"
+                "echo RAW_READY\n"
+                "ch=$(dd bs=1 count=1 2>/dev/null)\n"
+                "stty icanon echo\n"
+                "printf 'CH=%s\\n' \"$ch\"\n",
+                encoding="utf-8",
+            )
+            os.chmod(stub, 0o755)
+            code = (
+                f"import sys; sys.path.insert(0, {str(ROOT / 'scripts')!r}); "
+                f"import dotf_tui as t; raise SystemExit(t.run_chezmoi_apply((), executable={str(stub)!r}))"
+            )
+            rc, _raw, plain = _run_pty(
+                [sys.executable, "-c", code],
+                [
+                    ("BEFORE_RAW", b"x"),
+                    ("RAW_READY", b"z"),
+                ],
+                rows=24,
+                cols=80,
+                timeout=4.0,
+            )
+            self.assertEqual(rc, 0, plain)
+            self.assertIn("CH=z", plain)
+            self.assertNotIn("CH=x", plain)
+
+        # Type-ahead captured while ECHO is on must be discarded when getpass disables ECHO.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stub = root / "fake_getpass"
+            stub.write_text(
+                "#!/usr/bin/env bash\n"
+                "echo WAITING\n"
+                "sleep 0.3\n"
+                f"exec {sys.executable} -c 'import getpass; print(\"GOT=\" + getpass.getpass(\"Pass: \"), flush=True)'\n",
+                encoding="utf-8",
+            )
+            os.chmod(stub, 0o755)
+            code = (
+                f"import sys; sys.path.insert(0, {str(ROOT / 'scripts')!r}); "
+                f"import dotf_tui as t; raise SystemExit(t.run_chezmoi_apply((), executable={str(stub)!r}))"
+            )
+            rc, _raw, plain = _run_pty(
+                [sys.executable, "-c", code],
+                [
+                    ("WAITING", b"x"),
+                    ("Pass: ", b"pw\r"),
+                ],
+                rows=24,
+                cols=80,
+                timeout=4.0,
+            )
+            self.assertEqual(rc, 0, plain)
+            self.assertIn("GOT=pw", plain)
+            self.assertNotIn("GOT=xpw", plain)
+            before_got = plain.split("Pass: ", 1)[1].split("GOT=", 1)[0]
+            for leaked in ("p", "w"):
+                self.assertNotIn(leaked, before_got, repr(plain))
+
 
 if __name__ == "__main__":
     unittest.main()

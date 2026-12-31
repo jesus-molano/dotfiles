@@ -877,6 +877,7 @@ def pause(
 
 
 _TERMINAL_QUERY_RE = re.compile(rb"\x1b\]11;\?(?:\x1b\\|\x07)|\x1b\[6n")
+_TERMINAL_REPLY_RE = re.compile(rb"\x1b\]11;[^\x07\x1b]*(?:\x1b\\|\x07)|\x1b\[\d+;\d+R")
 _BUBBLETEA_TEARDOWN_TAIL_RE = re.compile(rb"(?:\x1b\[\?100[0236]l|\x1b\[\?2004l|\x1b\[2K|\r)+")
 _CHEZMOI_CHOICE_LINE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9-]*(?:/[A-Za-z][A-Za-z0-9-]*)+$")
 _CHEZMOI_QUESTION_RES: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -1082,6 +1083,207 @@ def _flush_pty_slave_input(master_fd: int) -> None:
                 pass
 
 
+def _cc_byte(cc: Sequence[bytes | int], idx: int) -> int | None:
+    if idx < 0 or idx >= len(cc):
+        return None
+    val = cc[idx]
+    if isinstance(val, int):
+        return val or None
+    if isinstance(val, (bytes, bytearray)) and len(val) == 1:
+        return val[0] or None
+    return None
+
+
+def _echo_repr_for_byte(byte: int, echoctl: bool) -> bytes:
+    if byte == 0x09:
+        return b"\t"
+    if byte < 0x20 and echoctl:
+        return b"^" + bytes([byte + 0x40])
+    if byte == 0x7F and echoctl:
+        return b"^?"
+    return bytes([byte])
+
+
+def _pop_utf8_entry(entries: list[tuple[int, bytes]]) -> list[tuple[int, bytes]]:
+    if not entries:
+        return []
+    for size in range(1, min(4, len(entries)) + 1):
+        candidate = bytes(entry[0] for entry in entries[-size:])
+        try:
+            if len(candidate.decode("utf-8")) == 1:
+                popped = entries[-size:]
+                del entries[-size:]
+                return popped
+        except UnicodeDecodeError:
+            continue
+    return [entries.pop()]
+
+
+class _CanonicalInputBuffer:
+    """Stage incomplete canonical-mode lines so type-ahead cannot leak into raw Bubbletea prompts.
+
+    Lines already committed with Enter/EOF still forward to canonical prompts. When a child
+    switches to raw mode (or disables ECHO, like sudo/getpass via TCSAFLUSH), staged input is
+    discarded so stale single-key presses are not consumed as menu choices or passwords.
+    """
+
+    def __init__(self) -> None:
+        self.entries: list[tuple[int, bytes]] = []
+        self.echo_at_cursor = False
+        self.pending_echo_suppress = bytearray()
+
+    def note_stdout_emitted(self) -> None:
+        self.echo_at_cursor = False
+
+    def _erase_echoed(self, stdout_fd: int, echoed: bytes) -> None:
+        if not echoed or not self.echo_at_cursor:
+            return
+        width = display_width(echoed.decode("utf-8", errors="replace"))
+        if width > 0:
+            _write_all(stdout_fd, b"\b \b" * width)
+
+    def discard(self, stdout_fd: int) -> None:
+        already_echoed = b"".join(echoed for _, echoed in self.entries)
+        self.entries.clear()
+        self._erase_echoed(stdout_fd, already_echoed)
+        self.echo_at_cursor = False
+
+    def strip_pending_echo(self, chunk: bytes) -> bytes:
+        if not chunk or not self.pending_echo_suppress:
+            return chunk
+        pos = 0
+        limit = min(len(chunk), len(self.pending_echo_suppress))
+        while pos < limit and chunk[pos] == self.pending_echo_suppress[pos]:
+            pos += 1
+        if pos > 0:
+            del self.pending_echo_suppress[:pos]
+        if pos < len(chunk) and self.pending_echo_suppress:
+            self.pending_echo_suppress.clear()
+        return chunk[pos:]
+
+    def feed(self, master_fd: int, stdout_fd: int, user_bytes: bytes) -> None:
+        if not user_bytes:
+            return
+        try:
+            slave_attrs = termios.tcgetattr(master_fd)
+        except termios.error:
+            self.discard(stdout_fd)
+            _write_all(master_fd, user_bytes)
+            return
+
+        iflag = slave_attrs[0]
+        lflag = slave_attrs[3]
+        cc = slave_attrs[6]
+        if not (lflag & termios.ICANON):
+            self.discard(stdout_fd)
+            _write_all(master_fd, user_bytes)
+            return
+
+        echo_on = bool(lflag & termios.ECHO)
+        echoe_on = bool(lflag & termios.ECHOE)
+        echok_on = bool(lflag & termios.ECHOK)
+        echoctl_on = bool(lflag & termios.ECHOCTL)
+        isig_on = bool(lflag & termios.ISIG)
+        iexten_on = bool(lflag & termios.IEXTEN)
+        noflsh_on = bool(lflag & termios.NOFLSH)
+        icrnl_on = bool(iflag & termios.ICRNL)
+        ixon_on = bool(iflag & termios.IXON)
+
+        # Mirror TCSAFLUSH across ECHO mode transitions (e.g. sudo/getpass entry or exit) so
+        # echoed type-ahead cannot poison a hidden prompt and partial hidden input cannot leak later.
+        if any(bool(echoed) != echo_on for _, echoed in self.entries):
+            self.discard(stdout_fd)
+
+        vintr = _cc_byte(cc, termios.VINTR)
+        vquit = _cc_byte(cc, termios.VQUIT)
+        vsusp = _cc_byte(cc, termios.VSUSP)
+        veof = _cc_byte(cc, termios.VEOF)
+        veol = _cc_byte(cc, termios.VEOL)
+        veol2 = _cc_byte(cc, termios.VEOL2)
+        verase = _cc_byte(cc, termios.VERASE)
+        vkill = _cc_byte(cc, termios.VKILL)
+        vwerase = _cc_byte(cc, termios.VWERASE)
+        vstart = _cc_byte(cc, termios.VSTART)
+        vstop = _cc_byte(cc, termios.VSTOP)
+        vlnext = _cc_byte(cc, termios.VLNEXT)
+        vreprint = _cc_byte(cc, termios.VREPRINT)
+        vdiscard = _cc_byte(cc, termios.VDISCARD)
+
+        new_start = len(self.entries)
+        pos = 0
+        total = len(user_bytes)
+        while pos < total:
+            reply_match = _TERMINAL_REPLY_RE.match(user_bytes, pos)
+            if reply_match is not None:
+                _write_all(master_fd, reply_match.group(0))
+                pos = reply_match.end()
+                continue
+            b = user_bytes[pos]
+            pos += 1
+
+            if isig_on and b in (vintr, vquit, vsusp):
+                if not noflsh_on:
+                    self.entries.clear()
+                    self.pending_echo_suppress.clear()
+                    self.echo_at_cursor = False
+                    new_start = 0
+                _write_all(master_fd, bytes([b]))
+            elif ixon_on and b in (vstart, vstop):
+                _write_all(master_fd, bytes([b]))
+            elif b == 0x0A or (icrnl_on and b == 0x0D) or b in (veof, veol, veol2):
+                raw_payload = bytes(entry[0] for entry in self.entries) + bytes([b])
+                if echo_on:
+                    for _, echoed in self.entries:
+                        if not echoed:
+                            break
+                        self.pending_echo_suppress.extend(echoed)
+                self.entries.clear()
+                self.echo_at_cursor = False
+                new_start = 0
+                _write_all(master_fd, raw_payload)
+            elif b == verase:
+                popped = _pop_utf8_entry(self.entries)
+                new_start = min(new_start, len(self.entries))
+                if popped and echo_on and echoe_on:
+                    self._erase_echoed(stdout_fd, b"".join(echoed for _, echoed in popped))
+                if not self.entries:
+                    self.echo_at_cursor = False
+            elif b == vkill:
+                erased = b"".join(echoed for _, echoed in self.entries)
+                self.entries.clear()
+                new_start = 0
+                if echo_on and (echoe_on or echok_on):
+                    self._erase_echoed(stdout_fd, erased)
+                self.echo_at_cursor = False
+            elif iexten_on and b == vwerase:
+                popped = []
+                while self.entries and self.entries[-1][0] in (0x20, 0x09):
+                    popped.insert(0, self.entries.pop())
+                while self.entries and self.entries[-1][0] not in (0x20, 0x09):
+                    popped = _pop_utf8_entry(self.entries) + popped
+                new_start = min(new_start, len(self.entries))
+                if popped and echo_on and echoe_on:
+                    self._erase_echoed(stdout_fd, b"".join(echoed for _, echoed in popped))
+                if not self.entries:
+                    self.echo_at_cursor = False
+            elif iexten_on and b in (vlnext, vreprint, vdiscard):
+                continue
+            else:
+                self.entries.append((b, b""))
+
+        if echo_on and new_start < len(self.entries):
+            echo_chunks: list[bytes] = []
+            for idx in range(new_start, len(self.entries)):
+                raw_byte, _ = self.entries[idx]
+                echoed = _echo_repr_for_byte(raw_byte, echoctl_on)
+                self.entries[idx] = (raw_byte, echoed)
+                echo_chunks.append(echoed)
+            combined = b"".join(echo_chunks)
+            if combined:
+                _write_all(stdout_fd, combined)
+                self.echo_at_cursor = True
+
+
 def run_chezmoi_apply(
     chezmoi_args: Sequence[str] = (),
     *,
@@ -1118,9 +1320,16 @@ def run_chezmoi_apply(
     teardown_buf = bytearray()
     teardown_deadline = 0.0
     master_closed = False
+    canon_input = _CanonicalInputBuffer()
     proc: subprocess.Popen[bytes] | None = None
     prev_winch: Any = None
     in_main_thread = threading.current_thread() is threading.main_thread()
+
+    def _emit_out(data: bytes) -> None:
+        if not data:
+            return
+        _emit_passthrough(stdout_fd, data)
+        canon_input.note_stdout_emitted()
 
     def _handle_winch(_signum: int, _frame: Any) -> None:
         _copy_winsize(stdout_fd, master_fd)
@@ -1128,7 +1337,7 @@ def run_chezmoi_apply(
     def _flush_prompt_fail_safe() -> None:
         nonlocal state, held_raw_line, held_question, prompt_forwarded_query
         if held_raw_line:
-            _emit_passthrough(stdout_fd, held_raw_line)
+            _emit_out(held_raw_line)
         leftover = bytes(prompt_buf)
         prompt_buf.clear()
         held_raw_line = b""
@@ -1149,7 +1358,7 @@ def run_chezmoi_apply(
             q_match = _TERMINAL_QUERY_RE.search(prompt_buf)
             if q_match is None:
                 break
-            _emit_passthrough(stdout_fd, bytes(prompt_buf[: q_match.end()]))
+            _emit_out(bytes(prompt_buf[: q_match.end()]))
             del prompt_buf[: q_match.end()]
             prompt_forwarded_query = True
 
@@ -1274,7 +1483,7 @@ def run_chezmoi_apply(
             nl_idx = line_buf.find(b"\n")
             q_match = _TERMINAL_QUERY_RE.search(line_buf)
             if q_match is not None and (nl_idx == -1 or q_match.start() < nl_idx):
-                _emit_passthrough(stdout_fd, bytes(line_buf[: q_match.end()]))
+                _emit_out(bytes(line_buf[: q_match.end()]))
                 del line_buf[: q_match.end()]
                 continue
             if nl_idx != -1:
@@ -1282,7 +1491,10 @@ def run_chezmoi_apply(
                 del line_buf[: nl_idx + 1]
                 question = _parse_chezmoi_question(raw_line)
                 if question is not None:
-                    # Drop type-ahead already forwarded to the inner PTY so it cannot answer this prompt.
+                    # Incomplete canonical input is staged in the proxy because chezmoi switches
+                    # slave_fd to raw mode for Bubbletea within ~0.1ms of printing the question
+                    # line, outracing post-hoc tcflush on the slave queue.
+                    canon_input.discard(stdout_fd)
                     _flush_pty_slave_input(master_fd)
                     held_raw_line = raw_line
                     held_question = question
@@ -1294,10 +1506,10 @@ def run_chezmoi_apply(
                     state = "WAIT_PROMPT"
                     _handle_wait_prompt()
                     return
-                _emit_passthrough(stdout_fd, raw_line)
+                _emit_out(raw_line)
                 continue
             if len(line_buf) > 512:
-                _emit_passthrough(stdout_fd, bytes(line_buf))
+                _emit_out(bytes(line_buf))
                 line_buf.clear()
             else:
                 line_flush_deadline = time.monotonic() + 0.02
@@ -1338,6 +1550,9 @@ def run_chezmoi_apply(
                 _process_passthrough_chunk(raw_leftover)
 
     def _dispatch_master_chunk(chunk: bytes) -> None:
+        chunk = canon_input.strip_pending_echo(chunk)
+        if not chunk:
+            return
         if state == "PASSTHROUGH":
             _process_passthrough_chunk(chunk)
         elif state == "WAIT_PROMPT":
@@ -1416,12 +1631,14 @@ def run_chezmoi_apply(
                             user_bytes = b""
                         if not user_bytes:
                             stdin_eof = True
+                        elif state == "PASSTHROUGH":
+                            canon_input.feed(master_fd, stdout_fd, user_bytes)
                         else:
                             _write_all(master_fd, user_bytes)
 
                 now = time.monotonic()
                 if state == "PASSTHROUGH" and line_buf and line_flush_deadline is not None and now >= line_flush_deadline:
-                    _emit_passthrough(stdout_fd, bytes(line_buf))
+                    _emit_out(bytes(line_buf))
                     line_buf.clear()
                     line_flush_deadline = None
                 elif state == "WAIT_PROMPT" and now >= wait_deadline:
@@ -1452,19 +1669,19 @@ def run_chezmoi_apply(
                     break
 
             if state == "PASSTHROUGH" and line_buf:
-                _emit_passthrough(stdout_fd, bytes(line_buf))
+                _emit_out(bytes(line_buf))
                 line_buf.clear()
             elif state == "WAIT_PROMPT":
                 if held_raw_line:
-                    _emit_passthrough(stdout_fd, held_raw_line)
+                    _emit_out(held_raw_line)
                 if prompt_buf:
-                    _emit_passthrough(stdout_fd, bytes(prompt_buf))
+                    _emit_out(bytes(prompt_buf))
                 held_raw_line = b""
                 prompt_buf.clear()
             elif state == "CONSUME_TEARDOWN" and teardown_buf:
                 stripped = strip_ansi(teardown_buf.decode("utf-8", errors="replace")).replace("\r", "").strip()
                 if stripped and not re.fullmatch(r">\s*\S{0,32}", stripped):
-                    _emit_passthrough(stdout_fd, bytes(teardown_buf))
+                    _emit_out(bytes(teardown_buf))
                 teardown_buf.clear()
     finally:
         if in_main_thread and prev_winch is not None:
