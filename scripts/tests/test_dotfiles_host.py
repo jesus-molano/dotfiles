@@ -180,8 +180,9 @@ fi
         by_scope: dict[str, set[str]] = {}
         for scope, _category, package, _source in rows:
             by_scope.setdefault(scope, set()).add(package)
-        self.assertEqual(len(by_scope["base"]), 131)
-        self.assertEqual(len({package for packages in by_scope.values() for package in packages}), 152)
+        self.assertEqual(len(by_scope["base"]), 132)
+        self.assertEqual(len({package for packages in by_scope.values() for package in packages}), 153)
+        self.assertIn("clang", by_scope["base"])
         self.assertIn("chezmoi", by_scope["base"])
         self.assertIn("gum", by_scope["base"])
         self.assertIn("bat", by_scope["base"])

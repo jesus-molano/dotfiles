@@ -1,0 +1,187 @@
+#!/usr/bin/env bash
+# Syncs jesus-molano/blood-suite and installs its 9 native binaries into ~/.local/bin.
+set -euo pipefail
+
+suite_dir="${BLOOD_SUITE_DIR:-$HOME/dev/blood-suite}"
+ssh_url="${BLOOD_SUITE_SSH_URL:-git@github.com:jesus-molano/blood-suite.git}"
+https_url="${BLOOD_SUITE_HTTPS_URL:-https://github.com/jesus-molano/blood-suite.git}"
+bindir="${BLOOD_SUITE_BINDIR:-$HOME/.local/bin}"
+state_dir="${BLOOD_SUITE_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles}"
+install_url="${BLOOD_INSTALL_URL:-https://blood-lang.org/install.sh}"
+sha_file="$state_dir/blood-suite.sha"
+
+apps=(
+	agent-hub
+	dotf-studio
+	cachy-cockpit
+	keybind-hud
+	context-deck
+	blood-type
+	clip-vault
+	desk-pad
+	hyper-wheel
+)
+
+force=0
+check_only=0
+
+usage() {
+	cat <<'EOF'
+Usage: blood-suite-sync [--check] [--force] [--help]
+
+Clones or fast-forwards blood-suite (SSH with HTTPS fallback), ensures the Blood
+compiler is installed, and runs scripts/install.sh only when HEAD changed or a
+binary is missing from BLOOD_SUITE_BINDIR (~/.local/bin).
+EOF
+}
+
+for arg in "$@"; do
+	case "$arg" in
+	--force) force=1 ;;
+	--check) check_only=1 ;;
+	-h | --help)
+		usage
+		exit 0
+		;;
+	*)
+		printf 'Unknown option: %s\n' "$arg" >&2
+		usage >&2
+		exit 2
+		;;
+	esac
+done
+
+export PATH="$HOME/.blood/bin:$bindir:$PATH"
+
+missing_binaries() {
+	local app
+	for app in "${apps[@]}"; do
+		if [[ ! -x "$bindir/$app" ]]; then
+			return 0
+		fi
+	done
+	return 1
+}
+
+ensure_blood() {
+	if command -v blood >/dev/null 2>&1; then
+		return 0
+	fi
+	if ! command -v clang >/dev/null 2>&1; then
+		printf '[WARN] clang is not installed; skipping blood-suite setup.\n' >&2
+		return 1
+	fi
+	if ! command -v curl >/dev/null 2>&1; then
+		printf '[WARN] curl is not installed; skipping Blood installer.\n' >&2
+		return 1
+	fi
+	printf '· Installing Blood toolchain from %s...\n' "$install_url"
+	if ! curl -fsSL "$install_url" | sh; then
+		printf '[WARN] Could not install Blood (offline or installer error); retry later with: blood-suite-sync\n' >&2
+		return 1
+	fi
+	if [[ -x "$HOME/.blood/bin/blood" ]]; then
+		mkdir -p -- "$bindir"
+		ln -sfn -- "$HOME/.blood/bin/blood" "$bindir/blood"
+	fi
+	if ! command -v blood >/dev/null 2>&1; then
+		printf '[WARN] Blood installer finished without exposing blood on PATH.\n' >&2
+		return 1
+	fi
+}
+
+sync_repo() {
+	if [[ ! -d "$suite_dir/.git" ]]; then
+		if [[ -e "$suite_dir" ]]; then
+			printf '[WARN] %s exists and is not a Git repository; leaving it untouched.\n' "$suite_dir" >&2
+			return 1
+		fi
+		mkdir -p -- "$(dirname -- "$suite_dir")"
+		printf '· Cloning blood-suite via SSH into %s...\n' "$suite_dir"
+		if git clone "$ssh_url" "$suite_dir"; then
+			return 0
+		fi
+		rm -rf -- "$suite_dir"
+		printf '[WARN] SSH clone failed; trying HTTPS fallback...\n' >&2
+		if git clone "$https_url" "$suite_dir"; then
+			return 0
+		fi
+		rm -rf -- "$suite_dir"
+		printf '[WARN] Could not clone blood-suite (offline or remote unreachable); retry later with: blood-suite-sync\n' >&2
+		return 1
+	fi
+
+	local branch=""
+	branch="$(git -C "$suite_dir" branch --show-current 2>/dev/null || true)"
+	if [[ "$branch" != main ]]; then
+		printf '· blood-suite is on %s (not main); keeping local checkout.\n' "${branch:-detached}"
+		return 0
+	fi
+	if [[ -n "$(git -C "$suite_dir" status --porcelain)" ]]; then
+		printf '· blood-suite has uncommitted changes; keeping local checkout.\n'
+		return 0
+	fi
+	printf '· Updating blood-suite main...\n'
+	if ! git -C "$suite_dir" pull --ff-only; then
+		printf '[WARN] Could not update blood-suite (offline or diverged); continuing with local checkout.\n' >&2
+	fi
+	return 0
+}
+
+current_sha() {
+	git -C "$suite_dir" rev-parse HEAD
+}
+
+stored_sha() {
+	if [[ -r "$sha_file" ]]; then
+		tr -d '[:space:]' <"$sha_file"
+	fi
+}
+
+is_up_to_date() {
+	local head="$1"
+	local saved=""
+	saved="$(stored_sha || true)"
+	[[ "$saved" == "$head" ]] && ! missing_binaries
+}
+
+write_sha() {
+	local head="$1"
+	local tmp=""
+	mkdir -p -- "$state_dir"
+	tmp="$(mktemp "$state_dir/.blood-suite.sha.XXXXXX")"
+	printf '%s\n' "$head" >"$tmp"
+	mv -f -- "$tmp" "$sha_file"
+}
+
+if ((check_only)); then
+	if [[ ! -d "$suite_dir/.git" ]]; then
+		printf 'blood-suite checkout missing: %s\n' "$suite_dir"
+		exit 0
+	fi
+	head="$(current_sha)"
+	if is_up_to_date "$head"; then
+		printf 'blood-suite is up to date (%s) in %s\n' "${head:0:7}" "$bindir"
+	else
+		printf 'blood-suite rebuild needed (%s) in %s\n' "${head:0:7}" "$bindir"
+	fi
+	exit 0
+fi
+
+ensure_blood || exit 0
+sync_repo || exit 0
+
+if [[ ! -x "$suite_dir/scripts/install.sh" ]]; then
+	printf '[WARN] Missing %s/scripts/install.sh; skipping build.\n' "$suite_dir" >&2
+	exit 0
+fi
+
+head="$(current_sha)"
+if (( ! force )) && is_up_to_date "$head"; then
+	printf '· blood-suite is already up to date (%s).\n' "${head:0:7}"
+	exit 0
+fi
+
+printf '· Building and installing blood-suite (%s) into %s...\n' "${head:0:7}" "$bindir"
+BINDIR="$bindir" "$suite_dir/scripts/install.sh"
+write_sha "$head"
