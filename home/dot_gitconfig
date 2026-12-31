@@ -4,6 +4,10 @@
 	signingkey = ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOiWj5OG9LuaQVD6MRVguuuP6oR6NyFCuNcRnhGuJtxS
 [url "git@github.com:"]
 	insteadOf = https://github.com/
+# Keep Noctalia's read-only partial-clone plugin catalogs on HTTPS; per-blob SSH
+# handshakes hit Noctalia's 60s checkout timeout when materializing plugins.
+[url "https://github.com/noctalia-dev/"]
+	insteadOf = https://github.com/noctalia-dev/
 [url "git@gist.github.com:"]
 	insteadOf = https://gist.github.com/
 [init]
