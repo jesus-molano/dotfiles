@@ -9,6 +9,7 @@ bindir="${BLOOD_SUITE_BINDIR:-$HOME/.local/bin}"
 state_dir="${BLOOD_SUITE_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles}"
 install_url="${BLOOD_INSTALL_URL:-https://blood-lang.org/install.sh}"
 sha_file="$state_dir/blood-suite.sha"
+check_timeout="${BLOOD_SUITE_CHECK_TIMEOUT:-10}"
 
 apps=(
 	agent-hub
@@ -32,6 +33,9 @@ Usage: blood-suite-sync [--check] [--force] [--help]
 Clones or fast-forwards blood-suite (SSH with HTTPS fallback), ensures the Blood
 compiler is installed, and runs scripts/install.sh only when HEAD changed or a
 binary is missing from BLOOD_SUITE_BINDIR (~/.local/bin).
+
+--check changes nothing: it compares origin/main, the local checkout and the
+installed commit, waiting up to BLOOD_SUITE_CHECK_TIMEOUT seconds (10).
 EOF
 }
 
@@ -132,6 +136,19 @@ current_sha() {
 	git -C "$suite_dir" rev-parse HEAD
 }
 
+# Prints the commit of origin/main, or fails when it cannot be read in time.
+# doctor runs this unattended, so every Git and SSH prompt is disabled.
+remote_sha() {
+	local ssh_command="" refs=""
+	ssh_command="${GIT_SSH_COMMAND:-$(git -C "$suite_dir" config core.sshCommand || printf 'ssh')}"
+	refs="$(GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=false SSH_ASKPASS_REQUIRE=never \
+		GIT_SSH_COMMAND="$ssh_command -o BatchMode=yes" \
+		timeout -k 2 "$check_timeout" \
+		git -C "$suite_dir" ls-remote origin refs/heads/main 2>/dev/null </dev/null)" || return 1
+	[[ -n "$refs" ]] || return 1
+	printf '%s\n' "${refs%%[[:space:]]*}"
+}
+
 stored_sha() {
 	if [[ -r "$sha_file" ]]; then
 		tr -d '[:space:]' <"$sha_file"
@@ -160,10 +177,21 @@ if ((check_only)); then
 		exit 0
 	fi
 	head="$(current_sha)"
-	if is_up_to_date "$head"; then
-		printf 'blood-suite is up to date (%s) in %s\n' "${head:0:7}" "$bindir"
+	remote="$(remote_sha || true)"
+	rebuild=""
+	is_up_to_date "$head" || rebuild="; rebuild needed"
+	if [[ -z "$remote" ]]; then
+		printf 'blood-suite updates could not be checked: origin unreachable (local %s)%s\n' "${head:0:7}" "$rebuild"
+	elif [[ "$remote" == "$head" ]]; then
+		if [[ -z "$rebuild" ]]; then
+			printf 'blood-suite is up to date (%s) in %s\n' "${head:0:7}" "$bindir"
+		else
+			printf 'blood-suite rebuild needed (%s) in %s\n' "${head:0:7}" "$bindir"
+		fi
+	elif git -C "$suite_dir" merge-base --is-ancestor "$remote" "$head" 2>/dev/null; then
+		printf 'blood-suite has local commits not in origin/main (local %s, remote %s)%s\n' "${head:0:7}" "${remote:0:7}" "$rebuild"
 	else
-		printf 'blood-suite rebuild needed (%s) in %s\n' "${head:0:7}" "$bindir"
+		printf 'blood-suite update pending (local %s, remote %s)%s\n' "${head:0:7}" "${remote:0:7}" "$rebuild"
 	fi
 	exit 0
 fi
