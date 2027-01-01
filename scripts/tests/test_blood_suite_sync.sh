@@ -54,6 +54,14 @@ run_sync() {
 		"$sync_bin" "$@"
 }
 
+expect_not_current() {
+	check_output="$(run_sync --check 2>&1)"
+	if [[ "$check_output" != *"$1"* || "$check_output" == *"up to date"* ]]; then
+		printf 'FAIL: expected "%s" without "up to date", got: %s\n' "$1" "$check_output" >&2
+		return 1
+	fi
+}
+
 # 1. SSH failure falls back to HTTPS, clones, installs 9 binaries, records SHA.
 TEST_SSH_URL="file://$tmp_root/missing.git" run_sync >/dev/null 2>&1
 head1="$(git -C "$suite" rev-parse HEAD)"
@@ -64,13 +72,41 @@ head1="$(git -C "$suite" rev-parse HEAD)"
 # 2. Second run with unchanged HEAD and binaries skips rebuild.
 run_sync >/dev/null
 [[ "$(wc -l <"$build_log")" -eq 1 ]]
-[[ "$(run_sync --check)" == *"up to date"* ]]
+[[ "$(run_sync --check)" == "blood-suite is up to date (${head1:0:7})"* ]]
 
-# 3. New commit on remote triggers pull and rebuild.
+# A missing binary needs a rebuild even when every commit matches.
+mv -- "$bindir/desk-pad" "$tmp_root/desk-pad"
+expect_not_current "rebuild needed"
+mv -- "$tmp_root/desk-pad" "$bindir/desk-pad"
+
+# An unreachable remote is reported as unchecked, without hiding a pending rebuild.
+git -C "$suite" remote set-url origin "file://$tmp_root/missing.git"
+expect_not_current "could not be checked"
+mv -- "$bindir/desk-pad" "$tmp_root/desk-pad"
+expect_not_current "could not be checked"
+[[ "$check_output" == *"rebuild needed"* ]]
+mv -- "$tmp_root/desk-pad" "$bindir/desk-pad"
+
+# A remote that never answers is cut off by the time limit.
+cat >"$fake_tools/hung-ssh" <<'EOF'
+#!/usr/bin/env bash
+sleep 30
+EOF
+chmod +x "$fake_tools/hung-ssh"
+git -C "$suite" remote set-url origin "ssh://git@example.invalid/blood-suite.git"
+SECONDS=0
+GIT_SSH_COMMAND="$fake_tools/hung-ssh" BLOOD_SUITE_CHECK_TIMEOUT=1 expect_not_current "could not be checked"
+((SECONDS < 15))
+git -C "$suite" remote set-url origin "file://$bare"
+
+# 3. New commit on remote is reported by --check, then triggers pull and rebuild.
 printf '# update\n' >>"$seed/README.md"
 git -C "$seed" add README.md
 git -C "$seed" commit -m "docs: update readme" >/dev/null
 git -C "$seed" push origin main >/dev/null 2>&1
+expect_not_current "update pending"
+[[ "$(git -C "$suite" rev-parse HEAD)" == "$head1" ]]
+[[ "$(wc -l <"$build_log")" -eq 1 ]]
 run_sync >/dev/null
 head2="$(git -C "$suite" rev-parse HEAD)"
 [[ "$head2" != "$head1" ]]
@@ -88,4 +124,12 @@ run_sync >/dev/null
 [[ "$(git -C "$suite" rev-parse HEAD)" == "$head2" ]]
 [[ "$(wc -l <"$build_log")" -eq 2 ]]
 
-printf '%s\n' 'PASS: blood-suite-sync handles fallback clone, skip-rebuild, update pull, and dirty safety'
+# 5. Local commits missing from the remote are not reported as a pending update.
+git -C "$suite" checkout -q -- .
+git -C "$suite" pull --ff-only >/dev/null 2>&1
+git -C "$suite" -c user.name="Test" -c user.email="test@example.com" -c core.hooksPath=/dev/null \
+	commit -q --allow-empty -m "chore: local only"
+expect_not_current "local commits"
+[[ "$check_output" != *"update pending"* ]]
+
+printf '%s\n' 'PASS: blood-suite-sync handles fallback clone, skip-rebuild, remote-aware check, update pull, and dirty safety'

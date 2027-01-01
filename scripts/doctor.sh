@@ -305,7 +305,7 @@ check_desktop_runtime() {
   else info 'local-ai runtime not selected'; fi
   if command -v blood-suite-sync >/dev/null 2>&1; then
     suite_status="$(blood-suite-sync --check 2>&1 || true)"
-    [[ "$suite_status" == *"up to date"* ]] && ok "$suite_status" || warn "${suite_status:-blood-suite status unavailable}"
+    [[ "$suite_status" == "blood-suite is up to date ("* ]] && ok "$suite_status" || warn "${suite_status:-blood-suite status unavailable}"
   fi
   if has bundles productivity-extra; then for command in ttyper codexbar qmd; do command -v "$command" >/dev/null 2>&1 && ok "Productivity: $command" || fail "Missing productivity: $command"; done; else info 'productivity-extra runtime not selected'; fi
   command -v gpu-screen-recorder >/dev/null 2>&1 && ok 'gpu-screen-recorder available' || fail 'Missing gpu-screen-recorder'
