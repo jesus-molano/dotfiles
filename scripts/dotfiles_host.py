@@ -473,8 +473,8 @@ def serialize_host(host: dict[str, Any]) -> str:
     if not isinstance(ai, dict):
         raise ValueError("ai must be a table")
     reject_unknown(ai, {"provider", "clients"}, "ai")
-    if ai.get("provider", "claude") not in {"antigravity", "claude", "codex", "t3code"}:
-        raise ValueError("ai.provider must be antigravity, claude, codex or t3code")
+    if ai.get("provider", "claude") not in {"antigravity", "claude", "codex", "t3code", "grokbot"}:
+        raise ValueError("ai.provider must be antigravity, claude, codex, t3code or grokbot")
     if "clients" in ai:
         clients = ai["clients"]
         if (not isinstance(clients, list) or not clients

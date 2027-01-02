@@ -74,17 +74,19 @@ just android-check
 ## Clientes de IA y CodexBar
 
 El flujo diario usa un proveedor activo configurable mediante `ai-provider`
-(`antigravity`, `claude`, `codex` o `t3code`). El paquete externo opcional `codex-desktop`
+(`antigravity`, `claude`, `codex`, `t3code` o `grokbot`). El paquete externo opcional `codex-desktop`
 (ChatGPT Community) cubre la app de escritorio del proveedor `codex` y se instala
 con Pacman; los dotfiles no descargan ni construyen su contenido. El paquete AUR
 `t3code-bin` cubre el proveedor `t3code` (su estado GUI local en `~/.t3/userdata`
-no se versiona; `hypr-ai` abre repositorios con `t3 app <ruta>`). El wrapper
-`codex-desktop`, su entrada de menú y los flags Electron se versionan en
-`hypr-common`. Ambos lanzamientos desactivan el contador comunitario. Se usa
+no se versiona; `hypr-ai` abre repositorios con `t3 app <ruta>`). El paquete AUR
+`grok-bot-bin` cubre el proveedor `grokbot` (solo aplicación Desktop, sin CLI;
+su estado local GUI/daemon en `~/.grokbot` y `~/.config/Grok Bot` no se versiona).
+El wrapper `codex-desktop`, su entrada de menú y los flags Electron se versionan
+en `hypr-common`. Ambos lanzamientos desactivan el contador comunitario. Se usa
 Wayland nativo; `--lang=es` no garantiza que toda la interfaz esté traducida.
 
 `start-ai-background` inicia el proveedor seleccionado al entrar en Hyprland, sin
-duplicar un proceso existente. Los cuatro clientes comparten el único escritorio
+duplicar un proceso existente. Los cinco clientes comparten el único escritorio
 especial `special:ai` en modo `silent` sin agrupación automática (tiling normal).
 `Alt + A` muestra u oculta toda la capa y `Hyper + W` muestra y enfoca el
 proveedor activo (y oculta `special:ai` solo si ya está enfocado); las capturas,

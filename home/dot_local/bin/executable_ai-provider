@@ -11,7 +11,7 @@ import time
 import tomllib
 import uuid
 
-ORDER = ('antigravity', 'claude', 'codex', 't3code')
+ORDER = ('antigravity', 'claude', 'codex', 't3code', 'grokbot')
 CLIENT_ORDER = ('claude', 'antigravity', 'codex')
 DEFAULT_CLIENTS = ['claude', 'antigravity']
 PROVIDERS = {
@@ -42,6 +42,13 @@ PROVIDERS = {
         'class': 'com.t3tools.T3Code',
         'workspace': 'ai',
         'label': 'T3 Code',
+    },
+    'grokbot': {
+        'desktop': 'grok-bot',
+        'cli': '',
+        'class': 'grok-bot',
+        'workspace': 'ai',
+        'label': 'Grok Bot',
     },
 }
 
@@ -111,7 +118,7 @@ if not isinstance(settings, dict) or set(settings) - {'provider', 'clients'}:
 has_provider = 'provider' in settings
 provider = settings.get('provider', 'claude')
 if provider not in PROVIDERS:
-    parser.error('ai.provider debe ser antigravity, claude, codex o t3code')
+    parser.error('ai.provider debe ser antigravity, claude, codex, t3code o grokbot')
 has_clients = 'clients' in settings
 clients = settings.get('clients', DEFAULT_CLIENTS)
 if (not isinstance(clients, list) or not clients
@@ -151,7 +158,7 @@ elif args.action == 'set':
     write_ai_table(path, home, raw, config, args.provider, next_clients)
     print(args.provider)
 elif args.action == 'cycle':
-    active_cycle = [item for item in ORDER if item == 't3code' or item in clients]
+    active_cycle = [item for item in ORDER if item not in CLIENT_ORDER or item in clients]
     if provider in active_cycle:
         next_provider = active_cycle[(active_cycle.index(provider) + 1) % len(active_cycle)]
     else:

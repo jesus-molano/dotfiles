@@ -67,6 +67,8 @@ ANTIGRAVITY_DENY_READ_REL = (
     ".claude.json", ".claude/.credentials.json", ".codex/auth.json",
     ".config/antigravity/byok-secrets.json", ".gemini/antigravity/byok-secrets.json",
     ".t3/userdata/secrets", ".t3/userdata/clerk", ".t3/userdata/providers", ".t3/service.env",
+    ".grokbot/local-exec-daemon-credential.json", ".grokbot/local-exec-daemon-connection.json",
+    ".config/Grok Bot/sand-secrets.json", ".config/Grok Bot/Cookies",
     ".config/t3-updates/secret", ".config/t3-updates/url",
 )
 # Antigravity denies exact workspace-relative paths (filename globs like *.env are unsupported).
@@ -130,6 +132,10 @@ DENY = ["Read(**/.env)", "Read(**/.env.*)",
         "Read(~/.t3/userdata/secrets/*.bin)", "Read(~/.t3/userdata/clerk/**)",
         "Read(~/.t3/userdata/providers/**/antigravity-oauth-token)",
         "Read(~/.t3/service.env)", "Edit(~/.t3/service.env)",
+        "Read(~/.grokbot/local-exec-daemon-credential.json)",
+        "Read(~/.grokbot/local-exec-daemon-connection.json)",
+        "Read(~/.config/Grok Bot/sand-secrets.json)",
+        "Read(~/.config/Grok Bot/Cookies)",
         "Read(~/.config/t3-updates/**)",
         "mcp__t3-code__pull_request_merge"]
 

@@ -68,6 +68,9 @@ CREDENTIAL = re.compile(
     r"|(?i:\.t3|t3code_home)\}?/(?i:userdata/(?:secrets|clerk))(/|$)"
     r"|(?i:\.t3|t3code_home)\}?/(?i:userdata/providers)/(?:[^/]+/)*[^/]*(?:oauth|token|credentials)[^/]*$"
     r"|(?i:\.t3|t3code_home)\}?/(?i:service\.env)$"
+    r"|(^|/)(?i:\.grokbot)/(?:[^/]+/)*[^/]*(?i:credential|connection|secret|token|auth)[^/]*$"
+    r"|(^|/)(?i:local-exec-daemon-(?:credential|connection)|sand-secrets)\.json$"
+    r"|(^|/)(?i:grok bot)/(?:[^/]+/)*(?:(?i:(?:sand|user|box)-secrets[^/]*\.json)|(?i:cookies(?:-journal)?)|(?i:trust tokens(?:-journal)?))$"
     r"|(^|/)t3-updates/(?:secret|url)$"
     r"|(^|/)secrets/files/[0-9a-f]{32}$"
     r"|(^|/)(?:gh|(?:(?i:github)\s+)?(?i:cli))/hosts\.yml$|GH_CONFIG_DIR\}?/hosts\.yml$"
@@ -82,18 +85,22 @@ CREDENTIAL_SAMPLES = (
     ".t3/userdata/secrets/tokens.json", ".t3/userdata/clerk/session.json",
     ".t3/userdata/secrets/files/0123456789abcdef0123456789abcdef",
     ".t3/userdata/providers/antigravity/hash/antigravity-acp/antigravity-oauth-token",
+    ".grokbot/local-exec-daemon-credential.json",
+    ".grokbot/local-exec-daemon-connection.json",
+    ".config/Grok Bot/sand-secrets.json",
+    ".config/Grok Bot/Cookies",
     "t3-updates/secret", "t3-updates/url",
     "gh/hosts.yml", ".git-credentials", ".aws/credentials", ".gnupg/pubring.kbx",
     ".ssh/id_ed25519",
 )
 CREDENTIAL_PARENT_RE = re.compile(
-    r"(?:^|/)(?:\.ssh|\.gnupg|\.aws|\.claude|\.codex"
+    r"(?:^|/)(?:\.ssh|\.gnupg|\.aws|\.claude|\.codex|\.grokbot"
     r"|(?i:\.t3|t3code_home)\}?/(?i:userdata/(?:secrets|clerk|providers))"
-    r"|gh|github cli|antigravity|t3-updates)(?:/|$)",
+    r"|gh|github cli|antigravity|grok bot|t3-updates)(?:/|$)",
     re.I,
 )
 SENSITIVE_GREP_ROOT_RE = re.compile(
-    r"(?:^|/)(?:\.ssh|\.gnupg|\.aws|t3-updates"
+    r"(?:^|/)(?:\.ssh|\.gnupg|\.aws|\.grokbot|grok bot|t3-updates"
     r"|(?i:\.t3|t3code_home)\}?/(?i:userdata/(?:secrets|clerk|providers)))(?:/|$)",
     re.I,
 )
@@ -101,7 +108,7 @@ SECRET_WILDCARD_HINTS = ("env", "oauth", "token", "cred", "secret", "auth", "hos
 TOP_LEVEL_HOME_DIRS = {
     "documents", "desktop", "downloads", "pictures", "music", "videos",
     "projects", "dev", "work", ".config", ".local", ".ssh", ".gnupg",
-    ".claude", ".codex", ".gemini", ".t3", ".engram", ".dotfiles",
+    ".claude", ".codex", ".gemini", ".t3", ".grokbot", ".engram", ".dotfiles",
 }
 
 T3_SECRET_FILE = re.compile(
@@ -1345,8 +1352,18 @@ def secret_use(program: str, words: list[str]) -> str | None:
         if _check_secret_path(positionals[-1], allow_dotenv_write=True):
             return SECRET_REASON
         positionals = positionals[:-1]
+    recursive_dir_read = (
+        program == "rg"
+        or (is_search and any(re.fullmatch(r"-[^-]*[rR][^-]*|--recursive|--dereference-recursive", a) for a in args))
+        or (program in {"cp", "rsync"} and any(re.fullmatch(r"-[^-]*[rRa][^-]*|--recursive|--archive", a) for a in args))
+    )
     for path in positionals:
         if _check_secret_path(path):
+            return SECRET_REASON
+        if recursive_dir_read and any(
+            SENSITIVE_GREP_ROOT_RE.search(resolve_real_path(candidate))
+            for candidate in expand_braces(path)
+        ):
             return SECRET_REASON
     return None
 
