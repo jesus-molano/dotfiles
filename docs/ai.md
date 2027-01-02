@@ -31,7 +31,7 @@ Design goals, in order:
 | Project rules | Each repository | `CLAUDE.md` and `AGENTS.md` | `AGENTS.md` | `AGENTS.md` |
 | Skills | `ai/skills/` (20 own + vendored `playwright-cli`) | `~/.claude/skills/` | `~/.gemini/config/skills/` *(excludes `verify` and Linux-only `cachyos-host-audit` on Windows)* | `~/.agents/skills/` |
 | Roles | `ai/roles/*.json` | `~/.claude/agents/*.md` (`opus`, `medium`) | — *(uses Orchestrator + skills + built-in `research`/`browser`)* | `~/.codex/agents/*.toml` *(inherits main model, `high`)* |
-| Hooks | `ai/hooks/*.py` | `~/.claude/hooks/` + `settings.json` | `~/.gemini/config/hooks/` + `hooks.json` *(App/CLI/IDE; isolated out of T3 Code)* | `~/.codex/hooks/ai-guard.py` + `hooks.json` |
+| Hooks | `ai/hooks/*.py` | `~/.claude/hooks/` + `settings.json` | `~/.gemini/config/hooks/` + `hooks.json` *(App/CLI/IDE; isolated out of T3 Code)* | `~/.codex/hooks/{ai-guard,t3-updates-webhook}.py` + `hooks.json` *(webhook: Linux only)* |
 | Settings | `scripts/sync-ai.py` | managed keys in `~/.claude/settings.json` | managed keys in `~/.gemini/antigravity-cli/settings.json` | managed keys in `~/.codex/config.toml` |
 | MCP | `scripts/sync-ai.py` | `~/.claude.json` (`engram`; `openaiDeveloperDocs` only when `codex` is active) | `~/.gemini/config/mcp_config.json` (`engram`) | `config.toml` (`engram`, `openaiDeveloperDocs`) |
 
@@ -47,7 +47,7 @@ carry a header: edit the source, never the copy.
 | GitHub Ruleset | Server-side *(all clients & `pull_request_create`)* | Active on `main` (`id: 25757404`): enforces `deletion`, `non_fast_forward`, `pull_request` (currently `0` required approving reviews), and required status checks (`reproducible`, `Native Windows AI copies (standalone + Chezmoi)`). Because approving reviews are `0`, local merge blocks remain essential against accidental agent merges. |
 | Global Git `pre-push` (`home/dot_config/git/hooks/executable_pre-push` + forwarding wrappers) | Linux *(Chezmoi)* & Windows *(`sync-ai.py`, preserving any custom `core.hooksPath`)* | Blocks direct push to `main`/`master`/`development`, tags, remote deletes, and multi-ref pushes; allows `--force-with-lease` on feature branches. Forwards repository-local `.git/hooks/*` for `pre-push`, `pre-commit`, `prepare-commit-msg`, `commit-msg`, `post-commit`, `post-checkout`, `post-merge`, `pre-rebase`, `post-rewrite`, `pre-merge-commit`, `applypatch-msg`, `pre-applypatch`, `post-applypatch`, `pre-receive`, `update` and `post-receive` (other custom local hooks need their own wrapper or a repo-local `core.hooksPath`, which overrides the global setting). |
 | `ai/hooks/ai-guard.py` (`PreToolUse`) | Claude Code, Codex, Antigravity App/CLI/IDE | **Anti-accident guardrail, not an OS sandbox**: indirect reads (such as `python3 -c`, `node -e`, or shell variable expansion) are outside its threat model; real secret isolation relies on `with-secrets` and server-side GitHub Rulesets. Parses shell commands and tool paths directly (fail-closed when syntax cannot be parsed). Tracks `git switch`/`checkout` branch targets within chained commands (`git checkout -- <file>` does not suppress checking `main`), blocks direct push to integration branches, `--force`/`-f`/`--mirror`/`--delete`/`--tags`/`--all`/`--prune`/`--follow-tags`/`--no-verify`, `+ref`/`:ref`, wildcards, tags, multi-ref, `-c core.hooksPath`/`git config core.hooksPath` overrides, `gh repo delete`, `gh repo edit --visibility public`, all `gh pr merge` calls, PR merge/auto-merge and destructive `gh api` repo/ref calls (REST and GraphQL), `mcp__t3-code__pull_request_merge`, `stow` globs, recursive `rm` of `/`, `..`, `$HOME`, `~/.dotfiles`, `.git`, or top-level HOME dirs, `find <root> -delete`, `mkfs*`/`mke2fs`/`wipefs`, `dd of=/dev/...` (excluding pseudo-devices), `op read/inject/item/document`, direct reads of `.env*` (except `.example`/`.template`/`.sample`/`.dist`/`.schema`/`.test`) and credential stores (including T3 `antigravity-oauth-token`). Allows commit messages, `grep`/`sed` regexes, `--env-file`, `--exclude`, `delegate_task` diffs, `engram` notes, and T3 `request_secret` (`secrets/files/<32hex>`) fed as stdin or `$(cat <file>)` to a consuming command (never displayed via `cat`/`Read`/`Grep`). |
-| `permissions.deny` / `permissions.ask` | Claude Code, Antigravity CLI & Codex | Claude denies `.env*` (with `!` template negations), credential stores (including `~/.t3/userdata/providers/**/antigravity-oauth-token`), `~/.t3/userdata/secrets/*.bin`, `~/.t3/userdata/clerk/**`, `~/.t3/service.env`, and `mcp__t3-code__pull_request_merge`, and sets `ask` for `Workflow`, `Bash(git reset --hard)`, `Bash(git reset --hard *)`, and `Bash(git clean *)`. Antigravity CLI denies `$HOME` credential stores (including `.t3/userdata/providers`) plus exact workspace-relative `.env`, `.env.local`, `.env.production`, and `.env.development` (filename globs are unsupported in Antigravity path rules). Codex intentionally keeps `sandbox_mode = "danger-full-access"` (aligned with `home/dot_codex/config.template.toml` and `approval_policy = "never"`, so worktree `.git` writes and network remain functional when Codex is enabled). |
+| `permissions.deny` / `permissions.ask` | Claude Code, Antigravity CLI & Codex | Claude denies `.env*` (with `!` template negations), credential stores (including `~/.t3/userdata/providers/**/antigravity-oauth-token`), `~/.t3/userdata/secrets/*.bin`, `~/.t3/userdata/clerk/**`, `~/.t3/service.env`, `~/.config/t3-updates/**`, and `mcp__t3-code__pull_request_merge`, and sets `ask` for `Workflow`, `Bash(git reset --hard)`, `Bash(git reset --hard *)`, and `Bash(git clean *)`. Antigravity CLI denies `$HOME` credential stores (including `.t3/userdata/providers`) plus exact workspace-relative `.env`, `.env.local`, `.env.production`, and `.env.development` (filename globs are unsupported in Antigravity path rules). Codex intentionally keeps `sandbox_mode = "danger-full-access"` (aligned with `home/dot_codex/config.template.toml` and `approval_policy = "never"`, so worktree `.git` writes and network remain functional when Codex is enabled). |
 | `ai/hooks/project-gate.py` (`~340` lines) | Claude Code & Antigravity App/CLI/IDE | Purely deterministic: runs local `ai.format` (`PostToolUse`, never blocks) and local `ai.check` (`Stop` and `PreToolUse` on `git commit`) only when configured via `git config --local` and the tree fingerprint changed. No transcript parser and no verification reminders. |
 
 Previously managed Claude `sandbox.*` keys, `permissions.disableBypassPermissionsMode`,
@@ -84,6 +84,38 @@ because Antigravity CLI requires the terminal sandbox for `agentMode: "auto"`
 - **Antigravity in T3 Code:** T3 isolates Antigravity's profile without
   `hooks.json`. The global Git `pre-push` hook still runs; `just doctor` warns
   until T3 exposes hook loading there.
+
+## Thread updates webhook (T3 Code)
+
+`ai/hooks/t3-updates-webhook.py` (Linux) posts a JSON event to an external routine when
+a T3 Code thread ends, fails or waits for the user. T3 Code 0.1.18 has no outbound
+webhook that fits: its MCP Events webhooks serve only OAuth clients outside the host,
+expire, and sign with HMAC instead of a bearer token. So agent hooks trigger it and the
+public `t3 thread show --json` confirms the state before anything is sent.
+
+| `reason` | Claude Code | Codex |
+|---|---|---|
+| `completed` | `Stop` | `Stop` |
+| `error` | `StopFailure`, or a run T3 marks `failed` | a run T3 marks `failed` |
+| `pending_question` | `PreToolUse` on `AskUserQuestion`, `Notification` (MCP elicitation) | — |
+| `pending_approval` | `PermissionRequest`, `Notification` (`permission_prompt`) | `PermissionRequest` |
+
+- **Configuration:** `~/.config/t3-updates/url` and `~/.config/t3-updates/secret`
+  (`chmod 600`), local only. Without both files the hook does nothing. They are read at
+  delivery time and never reach arguments, output or the ledger.
+- **Data:** `threadId` comes from `T3CODE_THREAD_ID` (T3 sets it; other sessions are
+  ignored), `threadTitle` and `link` from the T3 CLI, `project` from the Git repository of
+  the hook's `cwd`, and `summary` from the last message, question, tool name or error type
+  (200 characters at most). Unknown fields are left out.
+- **Delivery:** a detached worker, 3 s timeout, no redirects, no retries, exit code 0
+  always. `~/.local/state/t3-updates/sent.json` keeps hashes of sent events (one per run,
+  question or permission request) and the last HTTP status.
+- **Not reported:** `SubagentStop` and the end of delegated child threads (their parent
+  continues), interrupted runs, a run followed at once by another, and threads that wait for background work.
+- **Gaps:** T3 Code loads no hooks for Antigravity, so its threads send nothing. Codex
+  runs the new hooks only after they are trusted in `/hooks`.
+- **Check it:** inside a T3 thread, `python3 ~/.claude/hooks/t3-updates-webhook.py --test "Hello"`
+  sends one real event and prints only the HTTP status.
 
 ## Codex plug-and-play & switching provider
 

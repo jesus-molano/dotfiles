@@ -1,0 +1,244 @@
+"""Contract tests for the T3 Code thread webhook, against a local server and a fake `t3`."""
+import contextlib
+import http.server
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from unittest import mock
+
+HOOK = Path(__file__).resolve().parents[2] / "ai/hooks/t3-updates-webhook.py"
+SECRET = "fake-secret-for-tests"
+THREAD = "mcp:launch:abc"
+
+
+def load_hook():
+    spec = importlib.util.spec_from_file_location("t3_updates_webhook", HOOK)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class Receiver(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        self.server.received.append((dict(self.headers), json.loads(body)))
+        time.sleep(self.server.delay)
+        self.send_response(self.server.status)
+        if self.server.status == 302:
+            self.send_header("Location", "/elsewhere")
+        self.end_headers()
+
+    def do_GET(self):
+        self.server.received.append(("redirected", self.path))
+        self.send_response(200)
+        self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
+
+@unittest.skipIf(os.name == "nt", "Linux-only hook")
+class WebhookTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Receiver)
+        self.server.received, self.server.status, self.server.delay = [], 200, 0
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        config = self.home / ".config/t3-updates"
+        config.mkdir(parents=True)
+        (config / "url").write_text(f"http://127.0.0.1:{self.server.server_port}/hook\n")
+        (config / "secret").write_text(SECRET + "\n")
+        (self.home / "userdata").mkdir()
+        (self.home / "userdata/environment-id").write_text("env-1")
+        (self.home / "bin").mkdir()
+        self.repo = self.home / ".sample"
+        subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
+        self.env = {"HOME": str(self.home), "PATH": f"{self.home / 'bin'}:{os.environ['PATH']}",
+                    "T3CODE_HOME": str(self.home), "T3CODE_THREAD_ID": THREAD}
+        self.hook = load_hook()
+        self.hook.END_DELAYS = self.hook.REQUEST_DELAYS = (0, 0, 0)
+        self.hook.RETRY_DELAYS = (0,)
+
+    def fake_t3(self, **fields):
+        thread = {"threadId": THREAD, "title": "A title", "link": "https://app.t3.codes/threads/env-1/x",
+                  "status": "completed", "latestRunId": "run-1", "pendingRequestCount": 0, **fields}
+        cli = self.home / "bin/t3"
+        cli.write_text("#!/bin/sh\ncat <<'EOF'\n" + json.dumps({"thread": thread}) + "\nEOF\n")
+        cli.chmod(0o755)
+
+    def deliver(self, reason="completed", summary="", **job):
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            self.hook.deliver({"threadId": THREAD, "cwd": str(self.repo), "reason": reason, "summary": summary, **job})
+
+    def run_hook(self, event, **env):
+        return subprocess.run([sys.executable, str(HOOK)], input=event if isinstance(event, str) else json.dumps(event),
+                              env={**self.env, **env}, capture_output=True, text=True, timeout=10)
+
+    def wait_for(self, count):
+        deadline = time.time() + 10
+        while len(self.server.received) < count and time.time() < deadline:
+            time.sleep(0.05)
+        return [body for _, body in self.server.received]
+
+    def reasons(self):
+        return [body["reason"] for _, body in self.server.received]
+
+    def test_hook_process_sends_the_whole_contract(self):
+        self.fake_t3()
+        result = self.run_hook({"hook_event_name": "Stop", "cwd": str(self.repo), "last_assistant_message": "All\n done"})
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "{}\n", ""))
+        self.assertEqual(self.wait_for(1), [{
+            "project": "sample", "threadId": THREAD, "threadTitle": "A title",
+            "link": "https://app.t3.codes/threads/env-1/x", "reason": "completed", "summary": "All done"}])
+        headers = self.server.received[0][0]
+        self.assertEqual(headers["Authorization"], f"Bearer {SECRET}")
+        self.assertEqual(headers["Content-Type"], "application/json")
+
+    def test_hook_always_exits_zero_and_ignores_other_sessions(self):
+        self.fake_t3()
+        stop = {"hook_event_name": "Stop"}
+        for event, env in (("not json", {}), ("[]", {}), (stop, {"T3CODE_THREAD_ID": ""}),
+                           ({"hook_event_name": "SubagentStop"}, {}),
+                           (stop, {"XDG_CONFIG_HOME": str(self.home / "missing")})):
+            result = self.run_hook(event, **env)
+            self.assertEqual((result.returncode, result.stderr), (0, ""))
+        time.sleep(0.5)
+        self.assertEqual(self.server.received, [])
+
+    def test_events_map_to_reasons(self):
+        question = {"tool_name": "AskUserQuestion", "tool_input": {"questions": [{"question": "Which one?"}]}}
+        for event, expected in (
+            ({"hook_event_name": "StopFailure", "error": "rate_limit"}, ("error", "rate_limit")),
+            ({"hook_event_name": "PreToolUse", **question}, ("pending_question", "Which one?")),
+            ({"hook_event_name": "PermissionRequest", **question}, ("pending_question", "Which one?")),
+            ({"hook_event_name": "PermissionRequest", "tool_name": "Bash", "tool_input": {"command": "x TOKEN"}},
+             ("pending_approval", "Bash")),
+            ({"hook_event_name": "Notification", "notification_type": "permission_prompt"}, ("pending_approval", "")),
+            ({"hook_event_name": "Notification", "notification_type": "elicitation_dialog"}, ("pending_question", "")),
+            ({"hook_event_name": "Notification", "notification_type": "idle_prompt"}, None),
+            ({"hook_event_name": "PreToolUse", "tool_name": "Bash"}, None),
+        ):
+            self.assertEqual(self.hook.classify(event), expected)
+        self.assertEqual(len(self.hook.classify({"hook_event_name": "Stop", "last_assistant_message": "a" * 999})[1]), 200)
+
+    def test_same_run_is_sent_once_and_a_new_run_again(self):
+        self.fake_t3()
+        self.deliver()
+        self.deliver()
+        self.fake_t3(latestRunId="run-2")
+        self.deliver()
+        self.assertEqual(self.reasons(), ["completed", "completed"])
+
+    def test_completed_waits_for_t3(self):
+        for state in ({"status": "running"}, {"status": "interrupted"}, {"status": "waiting"},
+                      {"pendingBackgroundTasks": [{"id": "1"}]}, {"blockedOnThreadWait": True},
+                      {"relationshipToParent": "subagent"}):
+            self.fake_t3(**state)
+            self.deliver()
+        self.assertEqual(self.server.received, [])
+        self.fake_t3(status="failed")
+        self.deliver()
+        self.assertEqual(self.reasons(), ["error"])
+
+    def test_a_thread_that_starts_another_run_has_not_ended(self):
+        states = [None, {"status": "running", "latestRunId": "run-1"}, {"status": "completed", "latestRunId": "run-2"}]
+        with mock.patch.object(self.hook, "t3_thread", side_effect=states):
+            self.assertEqual(self.hook.settle(THREAD, "completed")[0], None)
+
+    def test_only_the_last_stop_of_a_reopened_turn_is_sent(self):
+        self.fake_t3()
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            self.hook.turn_marker(THREAD).write_text("2")
+        self.deliver(summary="draft", stop="1")
+        self.deliver(summary="final", stop="2")
+        self.assertEqual([body["summary"] for _, body in self.server.received], ["final"])
+
+    def test_an_open_question_is_not_an_approval(self):
+        self.fake_t3(status="running", pendingRequestCount=1, pendingQuestionRequestIds=["q1"])
+        self.deliver("pending_approval")
+        self.assertEqual(self.server.received, [])
+
+    def test_each_permission_request_is_sent_but_not_its_echo(self):
+        self.fake_t3(status="running", pendingRequestCount=1)
+        for is_new in (True, False, True):
+            self.deliver("pending_approval", isNew=is_new)
+        self.assertEqual(self.reasons(), ["pending_approval"] * 2)
+
+    def test_requests_need_a_pending_one_in_t3(self):
+        self.fake_t3(status="running")
+        self.deliver("pending_approval")
+        self.assertEqual(self.server.received, [])
+        self.fake_t3(status="running", pendingRequestCount=1, relationshipToParent="subagent")
+        self.deliver("pending_approval")
+        self.deliver("pending_approval")
+        for request in ("q1", "q1", "q2"):
+            self.fake_t3(status="running", pendingRequestCount=1, pendingQuestionRequestIds=[request])
+            self.deliver("pending_question")
+        self.assertEqual(self.reasons(), ["pending_approval", "pending_question", "pending_question"])
+
+    def test_without_the_t3_cli_it_sends_what_it_knows(self):
+        cli = self.home / "bin/t3"
+        cli.write_text("#!/bin/sh\nexit 1\n")
+        cli.chmod(0o755)
+        self.deliver()
+        self.assertEqual(self.server.received[0][1], {
+            "project": "sample", "threadId": THREAD, "reason": "completed",
+            "link": "https://app.t3.codes/threads/env-1/mcp%3Alaunch%3Aabc"})
+
+    def test_project_name_from_a_linked_worktree(self):
+        git = ["git", "-C", str(self.repo), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+        subprocess.run([*git, "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
+                        "commit", "-q", "--allow-empty", "-m", "init"], check=True)
+        subprocess.run([*git, "worktree", "add", "-q", str(self.home / "t3-123")], check=True, capture_output=True)
+        self.assertEqual(self.hook.project_name(str(self.home / "t3-123")), "sample")
+        self.assertEqual(self.hook.project_name(str(self.home / "bin")), "bin")
+
+    def test_failures_are_recorded_without_secrets_and_can_be_retried(self):
+        self.fake_t3()
+        self.server.status = 302
+        self.deliver()
+        self.server.status = 500
+        self.deliver()
+        self.assertEqual(len(self.server.received), 2, "a redirect must not be followed")
+        self.server.delay, self.hook.POST_TIMEOUT = 0.5, 0.1
+        self.deliver()
+        state = self.home / ".local/state/t3-updates"
+        self.assertEqual(json.loads((state / "sent.json").read_text())["last"]["status"], "TimeoutError")
+        self.server.status, self.server.delay, self.hook.POST_TIMEOUT = 200, 0, 3
+        self.deliver()
+        self.assertEqual(json.loads((state / "sent.json").read_text())["last"]["status"], 200)
+        stored = "".join(path.read_text() for path in state.iterdir())
+        self.assertNotIn(SECRET, stored)
+        self.assertNotIn("127.0.0.1", stored)
+
+    def test_plain_http_never_leaves_the_machine(self):
+        (self.home / ".config/t3-updates/url").write_text("http://example.invalid/hook")
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            self.assertEqual(self.hook.post({}), "InsecureUrl")
+            (self.home / ".config/t3-updates/url").write_text("https://example.invalid/hook")
+            (self.home / ".config/t3-updates/secret").write_text("\n")
+            self.assertEqual(self.hook.post({}), "MissingSecret")
+
+    def test_manual_test_prints_only_the_status(self):
+        self.fake_t3(status="running")
+        output = io.StringIO()
+        with mock.patch.dict(os.environ, self.env, clear=True), contextlib.redirect_stdout(output):
+            self.hook.main(["--test", "Hello"])
+        self.assertEqual(output.getvalue(), "200\n")
+        self.assertEqual(self.server.received[0][1]["summary"], "Hello")
+
+
+if __name__ == "__main__":
+    unittest.main()

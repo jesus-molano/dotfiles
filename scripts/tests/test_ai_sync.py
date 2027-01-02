@@ -357,7 +357,7 @@ class AISyncTest(unittest.TestCase):
         self.assertFalse((self.home / ".gitconfig").exists())
         self.assertFalse((self.home / ".config/git/hooks").exists())
         settings = sync.read_json(self.home / ".claude/settings.json")
-        self.assertEqual(len(settings["hooks"]["Stop"]), 3)  # company, project gate, notify
+        self.assertEqual(len(settings["hooks"]["Stop"]), 4)  # company, project gate, notify, t3-updates
         self.assertEqual(self.build("linux").operations, [])
         self.assertTrue((self.home / ".codex/AGENTS.md").is_file())
         self.assertFalse((self.home / ".codex/AGENTS.md").is_symlink())
@@ -548,6 +548,27 @@ class AISyncTest(unittest.TestCase):
                          (sync.ROOT / "ai/hooks/ai-guard.py").read_text())
         self.assertEqual(self.build(platform, "codex").operations, [])
 
+    @unittest.skipIf(os.name == "nt", "Linux hook registration")
+    def test_t3_updates_hooks_are_registered_on_linux_only(self):
+        self.build("linux", "claude,codex").apply()
+        for client, name, events in (
+            ("claude", "settings.json", {"Stop", "StopFailure", "PermissionRequest", "PreToolUse", "Notification"}),
+            ("codex", "hooks.json", {"Stop", "PermissionRequest"}),
+        ):
+            script = self.home / f".{client}/hooks" / sync.T3_UPDATES
+            self.assertEqual(script.read_text(), (sync.ROOT / "ai/hooks" / sync.T3_UPDATES).read_text())
+            groups = sync.read_json(self.home / f".{client}" / name)["hooks"]
+            found = {event for event, items in groups.items() for group in items
+                     if str(script) in group["hooks"][0]["command"]}
+            self.assertEqual(found, events)
+        other = sync.Sync(self.home / "windows", "windows", "both")
+        (self.home / "windows").mkdir()
+        other.plan()
+        other.apply()
+        for name in (".claude/settings.json", ".codex/hooks.json"):
+            self.assertNotIn(sync.T3_UPDATES, (self.home / "windows" / name).read_text())
+        self.assertFalse((self.home / "windows/.claude/hooks" / sync.T3_UPDATES).exists())
+
     def test_new_key_never_overwrites_a_different_local_value(self):
         self.json_write(".claude/settings.json", {"statusLine": {"type": "command", "command": "my-status"}})
         with self.assertRaisesRegex(ValueError, "new key already has"):
@@ -592,7 +613,7 @@ class AISyncTest(unittest.TestCase):
             self.assertIn("tools: Read, Glob, Grep", header)
             self.assertNotIn("Bash", header, "Roles are read-only")
         self.assertNotIn("haiku", "".join(agents.values()))
-        self.assertEqual(set(sources.hook_scripts()), {"ai-guard.py", "project-gate.py", "statusline.py"})
+        self.assertEqual(set(sources.hook_scripts()), {"ai-guard.py", "project-gate.py", "statusline.py", "t3-updates-webhook.py"})
 
     def test_adopt_takes_over_an_earlier_deployment_without_a_ledger(self):
         revision = "ffd31373936d8ef55ba5f95db5ca9bd12ed326ab"
