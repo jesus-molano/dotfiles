@@ -67,6 +67,7 @@ ANTIGRAVITY_DENY_READ_REL = (
     ".claude.json", ".claude/.credentials.json", ".codex/auth.json",
     ".config/antigravity/byok-secrets.json", ".gemini/antigravity/byok-secrets.json",
     ".t3/userdata/secrets", ".t3/userdata/clerk", ".t3/userdata/providers", ".t3/service.env",
+    ".config/t3-updates/secret", ".config/t3-updates/url",
 )
 # Antigravity denies exact workspace-relative paths (filename globs like *.env are unsupported).
 ANTIGRAVITY_DENY_READ_WORKSPACE = (".env", ".env.local", ".env.production", ".env.development")
@@ -85,6 +86,15 @@ def optional_notifier(program: str, otherwise: str = "") -> str:
 
 
 NOTIFY = {"hooks": [{"type": "command", "command": optional_notifier("claude-notify"), "timeout": 5}]}
+T3_UPDATES = "t3-updates-webhook.py"
+# Hook groups (event, matcher) that reveal a T3 Code thread ending, failing or waiting for
+# its user. T3 loads no Antigravity hooks, and Codex has no failure event.
+T3_UPDATES_EVENTS = {
+    "claude": (("Stop", None), ("StopFailure", None), ("PermissionRequest", None),
+               ("PreToolUse", "^AskUserQuestion$"),
+               ("Notification", "permission_prompt|elicitation_dialog|elicitation_url_dialog")),
+    "codex": (("Stop", None), ("PermissionRequest", None)),
+}
 # Antigravity reads a decision from every Stop hook, as antigravity-notify prints.
 ANTIGRAVITY_NOTIFY = optional_notifier("antigravity-notify", """echo '{"decision":"stop"}'""")
 CLAUDE_KEYS = {
@@ -120,6 +130,7 @@ DENY = ["Read(**/.env)", "Read(**/.env.*)",
         "Read(~/.t3/userdata/secrets/*.bin)", "Read(~/.t3/userdata/clerk/**)",
         "Read(~/.t3/userdata/providers/**/antigravity-oauth-token)",
         "Read(~/.t3/service.env)", "Edit(~/.t3/service.env)",
+        "Read(~/.config/t3-updates/**)",
         "mcp__t3-code__pull_request_merge"]
 
 # Keys whose local value the sync never adopts over, even with --adopt.
@@ -158,6 +169,14 @@ def hook_command(home: Path, platform: str, script: str, folder: str = ".claude/
     # that fails to start is ignored, so pin the interpreter that runs this sync.
     python = f'"{Path(sys.executable).as_posix()}"' if platform == "windows" else "python3"
     return f'{python} "{(home / folder / script).as_posix()}"'
+
+
+def t3_updates_hooks(home: Path, client: str) -> list[tuple[tuple[str, str], dict]]:
+    """Managed hook entries that report T3 Code thread events to the t3-updates webhook."""
+    command = hook_command(home, "linux", T3_UPDATES, f".{client}/hooks")
+    return [(("hooks", event), {**({"matcher": matcher} if matcher else {}),
+                                "hooks": [{"type": "command", "command": command, "timeout": 5}]})
+            for event, matcher in T3_UPDATES_EVENTS[client]]
 
 
 def encode(data: bytes) -> str:
@@ -721,6 +740,8 @@ class Sync:
             self.asset(target, file_value(text))
         self._retire_unlisted_assets(".claude/agents", active_roles, direct_child_only=True)
         for name, text in hook_scripts(self.root).items():
+            if name == T3_UPDATES and self.platform != "linux":
+                continue
             self.asset(base / "hooks" / name, file_value(text))
         path = base / "settings.json"
         _, original = self.read_config(path)
@@ -765,6 +786,7 @@ class Sync:
             {"type": "command", "command": f"{gate} check", "timeout": 300}]}))
         if self.platform == "linux":
             wanted.append((("hooks", "Stop"), NOTIFY))
+            wanted += t3_updates_hooks(self.home, "claude")
         entries = self.managed_entries(path, original, desired, wanted)
         self.merged(path, original, desired, keys, json_text(desired))
         self.next_state[settings_rel]["entries"] = entries
@@ -839,7 +861,11 @@ class Sync:
         desired = copy.deepcopy(original)
         guard = {"matcher": "Bash|apply_patch", "hooks": [{"type": "command", "timeout": 10,
                  "command": hook_command(self.home, self.platform, "ai-guard.py", ".codex/hooks")}]}
-        entries = self.managed_entries(path, original, desired, [(("hooks", "PreToolUse"), guard)])
+        wanted = [(("hooks", "PreToolUse"), guard)]
+        if self.platform == "linux":
+            self.asset(base / "hooks" / T3_UPDATES, file_value(hook_scripts(self.root)[T3_UPDATES]))
+            wanted += t3_updates_hooks(self.home, "codex")
+        entries = self.managed_entries(path, original, desired, wanted)
         self.merged(path, original, desired, {}, json_text(desired))
         self.next_state[str(path.relative_to(self.home))]["entries"] = entries
         mod = runpy.run_path(str(self.root / "scripts/sync-codex-config.py"))

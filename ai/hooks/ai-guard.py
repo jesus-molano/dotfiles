@@ -68,6 +68,7 @@ CREDENTIAL = re.compile(
     r"|(?i:\.t3|t3code_home)\}?/(?i:userdata/(?:secrets|clerk))(/|$)"
     r"|(?i:\.t3|t3code_home)\}?/(?i:userdata/providers)/(?:[^/]+/)*[^/]*(?:oauth|token|credentials)[^/]*$"
     r"|(?i:\.t3|t3code_home)\}?/(?i:service\.env)$"
+    r"|(^|/)t3-updates/(?:secret|url)$"
     r"|(^|/)secrets/files/[0-9a-f]{32}$"
     r"|(^|/)(?:gh|(?:(?i:github)\s+)?(?i:cli))/hosts\.yml$|GH_CONFIG_DIR\}?/hosts\.yml$"
     r"|(^|/)\.git-credentials$|(^|/)\.(aws|gnupg)(/|$)|(^|/)\.ssh(/(?!.*\.pub$)|$)"
@@ -81,17 +82,18 @@ CREDENTIAL_SAMPLES = (
     ".t3/userdata/secrets/tokens.json", ".t3/userdata/clerk/session.json",
     ".t3/userdata/secrets/files/0123456789abcdef0123456789abcdef",
     ".t3/userdata/providers/antigravity/hash/antigravity-acp/antigravity-oauth-token",
+    "t3-updates/secret", "t3-updates/url",
     "gh/hosts.yml", ".git-credentials", ".aws/credentials", ".gnupg/pubring.kbx",
     ".ssh/id_ed25519",
 )
 CREDENTIAL_PARENT_RE = re.compile(
     r"(?:^|/)(?:\.ssh|\.gnupg|\.aws|\.claude|\.codex"
     r"|(?i:\.t3|t3code_home)\}?/(?i:userdata/(?:secrets|clerk|providers))"
-    r"|gh|github cli|antigravity)(?:/|$)",
+    r"|gh|github cli|antigravity|t3-updates)(?:/|$)",
     re.I,
 )
 SENSITIVE_GREP_ROOT_RE = re.compile(
-    r"(?:^|/)(?:\.ssh|\.gnupg|\.aws"
+    r"(?:^|/)(?:\.ssh|\.gnupg|\.aws|t3-updates"
     r"|(?i:\.t3|t3code_home)\}?/(?i:userdata/(?:secrets|clerk|providers)))(?:/|$)",
     re.I,
 )
