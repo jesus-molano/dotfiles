@@ -166,6 +166,11 @@ assert_contains $'DRY-RUN\tai' "$t3code_output"
 assert_contains '--provider' "$t3code_output"
 assert_contains 't3code' "$t3code_output"
 assert_contains $'DRY-RUN\tterminal' "$t3code_output"
+grokbot_output=$("$project_session" --dry-run grokbot "$project")
+assert_contains $'DRY-RUN\tai' "$grokbot_output"
+assert_contains '--provider' "$grokbot_output"
+assert_contains 'grokbot' "$grokbot_output"
+assert_contains $'DRY-RUN\tterminal' "$grokbot_output"
 aicli_output=$("$project_session" --dry-run ai-cli "$project")
 assert_contains $'DRY-RUN\tai-cli' "$aicli_output"
 assert_contains '--cli' "$aicli_output"

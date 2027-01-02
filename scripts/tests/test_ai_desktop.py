@@ -34,6 +34,7 @@ class AIDesktopTest(unittest.TestCase):
             CHATGPT_BIN=str(self.bin / 'desktop'), CHATGPT_RUNTIME=str(self.bin / 'desktop'),
             ANTIGRAVITY_BIN=str(self.bin / 'desktop'), ANTIGRAVITY_RUNTIME=str(self.bin / 'desktop'),
             T3CODE_BIN=str(self.bin / 'desktop'), T3CODE_RUNTIME=str(self.bin / 'desktop'),
+            GROKBOT_BIN=str(self.bin / 'desktop'), GROKBOT_RUNTIME=str(self.bin / 'desktop'),
             T3_CLI_BIN=str(self.bin / 't3'),
             TEST_LOG=str(self.log), TEST_CLIENTS=str(self.clients), TEST_VISIBLE='false',
             TEST_CLASS='com.anthropic.Claude', TEST_WORKSPACE='ai',
@@ -100,11 +101,16 @@ fi''')
         self.provider('set', 'codex')
         self.assertEqual(self.provider(), 'codex')
         self.assertEqual(self.provider('clients'), 'claude,antigravity,codex')
-        self.assertEqual(self.provider('list').splitlines(), ['antigravity', 'claude', 'codex', 't3code'])
+        self.assertEqual(self.provider('list').splitlines(), ['antigravity', 'claude', 'codex', 't3code', 'grokbot'])
         self.assertEqual(self.provider('cycle'), 't3code')
         self.assertEqual(self.provider('label'), 'T3 Code')
         self.assertEqual(self.provider('cli'), 't3')
         self.assertEqual(self.provider('class'), 'com.t3tools.T3Code')
+        self.assertEqual(self.provider('workspace'), 'ai')
+        self.assertEqual(self.provider('cycle'), 'grokbot')
+        self.assertEqual(self.provider('label'), 'Grok Bot')
+        self.assertEqual(self.provider('cli'), '')
+        self.assertEqual(self.provider('class'), 'grok-bot')
         self.assertEqual(self.provider('workspace'), 'ai')
         self.assertEqual(self.provider('cycle'), 'antigravity')
         self.assertEqual(self.provider('label'), 'Antigravity')
@@ -112,6 +118,7 @@ fi''')
         self.assertEqual(self.provider('cycle'), 'claude')
         self.assertEqual(self.provider('disable', 'codex'), 'claude,antigravity')
         self.assertEqual(self.provider('cycle'), 't3code')
+        self.assertEqual(self.provider('cycle'), 'grokbot')
         self.assertEqual(self.provider('cycle'), 'antigravity')
         self.assertEqual(self.provider('clients'), 'claude,antigravity')
         # Setting an inactive client enables it in clients too.
@@ -135,7 +142,7 @@ fi''')
             release.touch()
 
     def test_toggle_and_focus_visible_do_not_launch(self):
-        for name in ('antigravity', 'claude', 'codex', 't3code'):
+        for name in ('antigravity', 'claude', 'codex', 't3code', 'grokbot'):
             self.assertEqual(self.provider('workspace', name), 'ai')
         self.clients.write_text(json.dumps([{'class': 'com.anthropic.Claude', 'workspace': {'name': 'special:ai'}}]))
         # 1. Hidden special:ai reveals it and focuses the active provider tab.
@@ -511,6 +518,80 @@ printf '[{"provider":"ok","usage":{"primary":{"usedPercent":10,"windowMinutes":3
         self.assertEqual(data['short'], 'T3')
         self.assertEqual([row['id'] for row in data['providers']], ['antigravity', 'claude', 'codex'])
         self.assertNotIn('--provider t3code', self.log.read_text())
+
+    def test_grokbot_launches_toggles_and_rejects_cli_cleanly(self):
+        cold = self.run_app('--provider', 'grokbot', TEST_CLASS='grok-bot', TEST_WORKSPACE='ai')
+        self.assertIn(f'launch:app -- {self.bin / "desktop"}', cold)
+        self.assertIn('grok-bot', cold)
+
+        self.log.write_text('')
+        switch_focus = self.run_app(
+            '--provider', 'grokbot', '--focus',
+            TEST_VISIBLE='true', TEST_ACTIVE_CLASS='antigravity-app',
+            TEST_CLASS='grok-bot', TEST_WORKSPACE='ai',
+        )
+        self.assertNotIn('launch:', switch_focus)
+        self.assertIn('hl.dsp.focus', switch_focus)
+        self.assertIn('grok-bot', switch_focus)
+
+        self.log.write_text('')
+        toggle = self.run_app(
+            '--provider', 'grokbot',
+            TEST_VISIBLE='true', TEST_ACTIVE_CLASS='grok-bot',
+            TEST_CLASS='grok-bot', TEST_WORKSPACE='ai',
+        )
+        self.assertIn('toggle_special("ai")', toggle)
+
+        # --cli notifies once and exits 127 without launching Ghostty.
+        self.log.write_text('')
+        cli_proc = subprocess.run(
+            [str(APP), '--provider', 'grokbot', '--cli'],
+            env=self.env, capture_output=True, text=True,
+        )
+        self.assertEqual(cli_proc.returncode, 127)
+        cli_log = self.log.read_text()
+        self.assertEqual(cli_log.count('notify:'), 1)
+        self.assertIn('sin CLI', cli_log)
+        self.assertNotIn('ghostty', cli_log)
+
+        # Missing desktop runtime notifies once and exits 127 without CLI fallback.
+        self.log.write_text('')
+        self.clients.write_text('[]')
+        missing_proc = subprocess.run(
+            [str(APP), '--provider', 'grokbot'],
+            env=dict(self.env, GROKBOT_RUNTIME=str(self.home / 'missing')),
+            capture_output=True, text=True,
+        )
+        self.assertEqual(missing_proc.returncode, 127)
+        missing_log = self.log.read_text()
+        self.assertEqual(missing_log.count('notify:'), 1)
+        self.assertIn('Desktop no está instalado', missing_log)
+        self.assertNotIn('ghostty', missing_log)
+
+    def test_ai_hub_status_supports_grokbot_without_querying_codexbar_for_it(self):
+        cfg = self.home / '.config/codexbar/config.json'
+        cfg.parent.mkdir(parents=True)
+        cfg.write_text(json.dumps({
+            'providers': [
+                {'id': 'antigravity', 'enabled': True},
+                {'id': 'codex', 'enabled': True},
+                {'id': 'claude', 'enabled': False},
+                {'id': 'grokbot', 'enabled': True},
+            ]
+        }))
+        self.script('codexbar', '''printf '%s\\n' "$*" >> "$TEST_LOG"
+if [[ "$*" == *"--provider grokbot"* ]]; then exit 99; fi
+printf '[{"provider":"ok","usage":{"primary":{"usedPercent":10,"windowMinutes":300}}}]'
+''')
+        self.provider('set', 'grokbot')
+        proc = subprocess.run([str(HUB_STATUS)], env=dict(self.env, CODEXBAR_CONFIG=str(cfg),
+                              CODEXBAR_BIN=str(self.bin / 'codexbar')), capture_output=True, text=True, check=True)
+        data = json.loads(proc.stdout)
+        self.assertEqual(data['active'], 'grokbot')
+        self.assertEqual(data['label'], 'Grok Bot')
+        self.assertEqual(data['short'], 'GRK')
+        self.assertEqual([row['id'] for row in data['providers']], ['antigravity', 'claude', 'codex'])
+        self.assertNotIn('--provider grokbot', self.log.read_text())
 
     def test_ai_hub_shows_all_codexbar_providers_and_toggle_controls(self):
         cfg = self.home / '.config/codexbar/config.json'
@@ -1002,6 +1083,19 @@ claudeCard = findByKey(lastPanelTree, "ai-card-claude")
 assert(claudeCard ~= nil and countKind(claudeCard, "progress") == 0, "expected 0 progress bars after disabling Claude")
 assert(hasText(claudeCard, "Disabled in CodexBar"))
 assert(#(findRow(state["ai_hub.data"], "claude").windows or {}) == 0)
+
+-- 9. Grok Bot switches provider, renders GRK on the bar, and disables the CLI action button.
+local cliBtn = findButton(lastPanelTree, "onOpenCli")
+assert(cliBtn ~= nil and cliBtn.props.enabled == true, "CLI button should be enabled for non-Grok Bot providers")
+local beforeGrok = #asyncQueue
+panelEnv.onSelectGrokBot()
+assert(#asyncQueue == beforeGrok + 1)
+assert(asyncQueue[#asyncQueue].cmd == "ai-provider set grokbot")
+asyncQueue[#asyncQueue].cb({ exitCode = 0, stdout = "" })
+assert(state["ai_hub.data"].active == "grokbot")
+assert(hasText(lastBarTree, "GRK"))
+cliBtn = findButton(lastPanelTree, "onOpenCli")
+assert(cliBtn ~= nil and cliBtn.props.enabled == false, "CLI button should be disabled when Grok Bot is active")
 print("LUA_HARNESS_OK")
 '''
         proc = subprocess.run(

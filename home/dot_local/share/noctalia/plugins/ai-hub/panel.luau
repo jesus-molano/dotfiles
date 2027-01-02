@@ -18,6 +18,7 @@ local PROVIDER_META = {
 	claude = { glyph = "message-chatbot", color = "secondary", label = "Claude" },
 	codex = { glyph = "brand-openai", color = "primary", label = "Codex" },
 	t3code = { glyph = "terminal-2", color = "primary", label = "T3 Code" },
+	grokbot = { glyph = "robot", color = "tertiary", label = "Grok Bot" },
 }
 
 local function findProviderRow(id)
@@ -166,19 +167,25 @@ local function render()
 				flexGrow = 1,
 				onClick = "onSelectClaude",
 			}),
-		}),
-		ui.row({ gap = 6 }, {
 			ui.button({
 				text = "Codex",
 				variant = activeId == "codex" and "primary" or "secondary",
 				flexGrow = 1,
 				onClick = "onSelectCodex",
 			}),
+		}),
+		ui.row({ gap = 6 }, {
 			ui.button({
 				text = "T3 Code",
 				variant = activeId == "t3code" and "primary" or "secondary",
 				flexGrow = 1,
 				onClick = "onSelectT3Code",
+			}),
+			ui.button({
+				text = "Grok Bot",
+				variant = activeId == "grokbot" and "primary" or "secondary",
+				flexGrow = 1,
+				onClick = "onSelectGrokBot",
 			}),
 		}),
 	})
@@ -186,7 +193,15 @@ local function render()
 	local actions = ui.row({ gap = 6 }, {
 		ui.button({ text = "Open", glyph = "app-window", variant = "secondary", flexGrow = 1, onClick = "onOpenActive" }),
 		ui.button({ text = "Agents", glyph = "layout-list", variant = "secondary", flexGrow = 1, tooltip = "Antigravity Agent View", onClick = "onOpenAgentView" }),
-		ui.button({ text = "CLI", glyph = "terminal-2", variant = "secondary", flexGrow = 1, onClick = "onOpenCli" }),
+		ui.button({
+			text = "CLI",
+			glyph = "terminal-2",
+			variant = "secondary",
+			flexGrow = 1,
+			enabled = activeId ~= "grokbot",
+			tooltip = activeId == "grokbot" and "Grok Bot has no CLI" or "Open active AI CLI",
+			onClick = "onOpenCli",
+		}),
 		ui.button({ text = "/ai", glyph = "search", variant = "secondary", onClick = "onOpenLauncher" }),
 	})
 
@@ -432,6 +447,10 @@ end
 
 function onSelectT3Code()
 	switchProvider("t3code")
+end
+
+function onSelectGrokBot()
+	switchProvider("grokbot")
 end
 
 function onToggleAntigravity()

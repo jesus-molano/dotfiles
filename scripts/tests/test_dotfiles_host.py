@@ -180,8 +180,8 @@ fi
         by_scope: dict[str, set[str]] = {}
         for scope, _category, package, _source in rows:
             by_scope.setdefault(scope, set()).add(package)
-        self.assertEqual(len(by_scope["base"]), 141)
-        self.assertEqual(len({package for packages in by_scope.values() for package in packages}), 159)
+        self.assertEqual(len(by_scope["base"]), 142)
+        self.assertEqual(len({package for packages in by_scope.values() for package in packages}), 160)
         self.assertIn("clang", by_scope["base"])
         for pkg in (
             "whisper-cpp",
@@ -201,6 +201,7 @@ fi
         self.assertIn("google-chrome", by_scope["base"])
         self.assertIn("antigravity-cli", by_scope["base"])
         self.assertIn("t3code-bin", by_scope["base"])
+        self.assertIn("grok-bot-bin", by_scope["base"])
         self.assertIn("npm", by_scope["base"])
         self.assertIn("android-tools", by_scope["base"])
         self.assertIn("android-udev", by_scope["base"])
@@ -747,7 +748,9 @@ frame_rate = 75
         self.assertIn('[ai]\nprovider = "antigravity"', text)
         t3_text = HOST_MODULE.serialize_host({"schema": 1, "bundles": [], "ai": {"provider": "t3code", "clients": ["claude", "antigravity"]}})
         self.assertIn('[ai]\nprovider = "t3code"\nclients = ["claude", "antigravity"]', t3_text)
-        with self.assertRaisesRegex(ValueError, "antigravity, claude, codex or t3code"):
+        grok_text = HOST_MODULE.serialize_host({"schema": 1, "bundles": [], "ai": {"provider": "grokbot", "clients": ["claude", "antigravity"]}})
+        self.assertIn('[ai]\nprovider = "grokbot"\nclients = ["claude", "antigravity"]', grok_text)
+        with self.assertRaisesRegex(ValueError, "antigravity, claude, codex, t3code or grokbot"):
             HOST_MODULE.serialize_host({"schema": 1, "bundles": [], "ai": {"provider": "invalid"}})
         with self.assertRaisesRegex(ValueError, "ai.clients"):
             HOST_MODULE.serialize_host({"schema": 1, "bundles": [], "ai": {"clients": []}})

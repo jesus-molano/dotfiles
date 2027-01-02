@@ -23,7 +23,7 @@ dry_run=false
 
 usage() {
 	printf '%s\n' \
-		'Uso: project-session [--dry-run] {resume|ai|antigravity|claude|codex|t3code|chatgpt|ai-cli|terminal|nvim|tasks|preview|has-tasks|has-preview} RUTA' \
+		'Uso: project-session [--dry-run] {resume|ai|antigravity|claude|codex|t3code|grokbot|chatgpt|ai-cli|terminal|nvim|tasks|preview|has-tasks|has-preview} RUTA' \
 		'' \
 		'Acciones:' \
 		'  resume    abre la IA seleccionada y un terminal Zellij reutilizable' \
@@ -204,7 +204,7 @@ resume)
 	launch_terminal "$path"
 	;;
 ai) launch_ai "$path"; launch_terminal "$path" ;;
-antigravity | claude | codex | t3code) launch_ai "$path" "$action"; launch_terminal "$path" ;;
+antigravity | claude | codex | t3code | grokbot) launch_ai "$path" "$action"; launch_terminal "$path" ;;
 chatgpt) launch_ai "$path" codex; launch_terminal "$path" ;;
 ai-cli) launch_ai_cli "$path" ;;
 terminal) launch_terminal "$path" ;;

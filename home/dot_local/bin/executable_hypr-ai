@@ -30,12 +30,13 @@ antigravity) desktop=${ANTIGRAVITY_BIN:-antigravity}; runtime=${ANTIGRAVITY_RUNT
 claude) desktop=${CLAUDE_DESKTOP_BIN:-claude-desktop}; runtime=${CLAUDE_DESKTOP_RUNTIME:-$desktop} ;;
 codex) desktop=${CHATGPT_BIN:-$script_dir/codex-desktop}; runtime=${CHATGPT_RUNTIME:-/usr/bin/codex-desktop} ;;
 t3code) desktop=${T3CODE_BIN:-t3code}; runtime=${T3CODE_RUNTIME:-/usr/bin/t3code} ;;
+grokbot) desktop=${GROKBOT_BIN:-grok-bot}; runtime=${GROKBOT_RUNTIME:-/usr/bin/grok-bot} ;;
 *) printf 'Proveedor inválido: %s\n' "$provider" >&2; exit 2 ;;
 esac
 class="$("$resolver" class "$provider")"
 workspace_name="$("$resolver" workspace "$provider")"
 # Only the fixed resolver supplies these strings; never interpolate user input in Lua.
-[[ "$class" == antigravity-app || "$class" == com.anthropic.Claude || "$class" == codex-desktop || "$class" == com.t3tools.T3Code ]] || exit 2
+[[ "$class" == antigravity-app || "$class" == com.anthropic.Claude || "$class" == codex-desktop || "$class" == com.t3tools.T3Code || "$class" == grok-bot ]] || exit 2
 [[ "$workspace_name" == ai ]] || exit 2
 focus_expression="hl.dispatch(hl.dsp.focus({ window = \"class:^${class//./\\.}$\" }))"
 # Lua needs a second escape for the literal dots in its regex string.
@@ -45,6 +46,10 @@ launch_cli() {
 	local cli digest layout_path
 	local -a zellij_opts=()
 	cli="$("$resolver" cli "$provider")"
+	if [[ -z "$cli" ]]; then
+		desktop-notify IA "$provider solo dispone de aplicación Desktop (sin CLI)." || true
+		exit 127
+	fi
 	command -v "$cli" >/dev/null 2>&1 || {
 		desktop-notify IA "$provider no está instalado (Desktop ni CLI)." || true
 		exit 127
@@ -144,6 +149,10 @@ else
 fi
 if ! command -v "$desktop" >/dev/null 2>&1 || ! command -v "$runtime" >/dev/null 2>&1; then
 	"$background" && exit 0
+	if [[ -z "$("$resolver" cli "$provider")" ]]; then
+		desktop-notify IA "$provider Desktop no está instalado." || true
+		exit 127
+	fi
 	desktop-notify IA "Desktop no disponible. Abriendo $provider CLI." || true
 	launch_cli
 fi
