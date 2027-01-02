@@ -71,6 +71,7 @@ CREDENTIAL = re.compile(
     r"|(^|/)(?i:\.grokbot)/(?:[^/]+/)*[^/]*(?i:credential|connection|secret|token|auth)[^/]*$"
     r"|(^|/)(?i:local-exec-daemon-(?:credential|connection)|sand-secrets)\.json$"
     r"|(^|/)(?i:grok bot)/(?:[^/]+/)*(?:(?i:(?:sand|user|box)-secrets[^/]*\.json)|(?i:cookies(?:-journal)?)|(?i:trust tokens(?:-journal)?))$"
+    r"|(^|/)t3-updates/(?:secret|url)$"
     r"|(^|/)secrets/files/[0-9a-f]{32}$"
     r"|(^|/)(?:gh|(?:(?i:github)\s+)?(?i:cli))/hosts\.yml$|GH_CONFIG_DIR\}?/hosts\.yml$"
     r"|(^|/)\.git-credentials$|(^|/)\.(aws|gnupg)(/|$)|(^|/)\.ssh(/(?!.*\.pub$)|$)"
@@ -88,17 +89,18 @@ CREDENTIAL_SAMPLES = (
     ".grokbot/local-exec-daemon-connection.json",
     ".config/Grok Bot/sand-secrets.json",
     ".config/Grok Bot/Cookies",
+    "t3-updates/secret", "t3-updates/url",
     "gh/hosts.yml", ".git-credentials", ".aws/credentials", ".gnupg/pubring.kbx",
     ".ssh/id_ed25519",
 )
 CREDENTIAL_PARENT_RE = re.compile(
     r"(?:^|/)(?:\.ssh|\.gnupg|\.aws|\.claude|\.codex|\.grokbot"
     r"|(?i:\.t3|t3code_home)\}?/(?i:userdata/(?:secrets|clerk|providers))"
-    r"|gh|github cli|antigravity|grok bot)(?:/|$)",
+    r"|gh|github cli|antigravity|grok bot|t3-updates)(?:/|$)",
     re.I,
 )
 SENSITIVE_GREP_ROOT_RE = re.compile(
-    r"(?:^|/)(?:\.ssh|\.gnupg|\.aws|\.grokbot|grok bot"
+    r"(?:^|/)(?:\.ssh|\.gnupg|\.aws|\.grokbot|grok bot|t3-updates"
     r"|(?i:\.t3|t3code_home)\}?/(?i:userdata/(?:secrets|clerk|providers)))(?:/|$)",
     re.I,
 )
