@@ -551,16 +551,40 @@ class AISyncTest(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "Linux hook registration")
     def test_t3_updates_hooks_are_registered_on_linux_only(self):
         self.build("linux", "claude,codex").apply()
-        for client, name, events in (
-            ("claude", "settings.json", {"Stop", "StopFailure", "PermissionRequest", "PreToolUse", "Notification"}),
-            ("codex", "hooks.json", {"Stop", "PermissionRequest"}),
-        ):
-            script = self.home / f".{client}/hooks" / sync.T3_UPDATES
-            self.assertEqual(script.read_text(), (sync.ROOT / "ai/hooks" / sync.T3_UPDATES).read_text())
-            groups = sync.read_json(self.home / f".{client}" / name)["hooks"]
-            found = {event for event, items in groups.items() for group in items
-                     if str(script) in group["hooks"][0]["command"]}
-            self.assertEqual(found, events)
+        script = self.home / ".claude/hooks" / sync.T3_UPDATES
+        self.assertEqual(script.read_text(), (sync.ROOT / "ai/hooks" / sync.T3_UPDATES).read_text())
+        groups = sync.read_json(self.home / ".claude/settings.json")["hooks"]
+        found = {event for event, items in groups.items() for group in items
+                 if str(script) in group["hooks"][0]["command"]}
+        self.assertEqual(found, {"Stop", "StopFailure", "PermissionRequest", "PreToolUse", "Notification"})
+        self.assertNotIn(sync.T3_UPDATES, (self.home / ".codex/hooks.json").read_text())
+
+    @unittest.skipIf(os.name == "nt", "Linux hook registration")
+    def test_codex_retires_the_t3_updates_hook_of_an_earlier_deployment(self):
+        rel = f".codex/hooks/{sync.T3_UPDATES}"
+        stale = {"hooks": [{"type": "command", "command": f"python3 {rel}", "timeout": 5}]}
+        manage, asset = sync.Sync.managed_entries, sync.Sync.asset
+
+        def old_entries(obj, path, original, desired, wanted):
+            extra = [(("hooks", "Stop"), stale)] if path.name == "hooks.json" else []
+            return manage(obj, path, original, desired, [*wanted, *extra])
+
+        def old_asset(obj, path, value):
+            asset(obj, path, value)
+            if path == self.home / ".codex/hooks/ai-guard.py":
+                asset(obj, self.home / rel, sync.file_value("old"))
+
+        with patch.object(sync.Sync, "managed_entries", old_entries), patch.object(sync.Sync, "asset", old_asset), \
+                patch.object(sync.Sync, "_retire_unlisted_assets"):
+            self.build("linux", "codex").apply()
+        self.assertTrue((self.home / rel).is_file())
+        self.build("linux", "codex").apply()
+        self.assertFalse((self.home / rel).exists())
+        self.assertNotIn(sync.T3_UPDATES, (self.home / ".codex/hooks.json").read_text())
+        self.assertEqual(self.build("linux", "codex").operations, [])
+
+    @unittest.skipIf(os.name == "nt", "Linux hook registration")
+    def test_t3_updates_hooks_stay_out_of_windows(self):
         other = sync.Sync(self.home / "windows", "windows", "both")
         (self.home / "windows").mkdir()
         other.plan()

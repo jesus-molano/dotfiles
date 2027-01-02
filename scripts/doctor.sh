@@ -412,6 +412,14 @@ PY
     fi
   fi
 }
+check_t3_updates() {
+  [[ -f "$HOME/.config/t3-updates/secret" ]] || return 0
+  if systemctl --user is-active --quiet t3-updates-watch.service 2>/dev/null; then
+    ok 'T3 Code webhook watcher active'
+  else
+    warn 'T3 Code webhook configured but t3-updates-watch.service is not active'
+  fi
+}
 check_audio_runtime() {
   if jq -e '.audio.auto_route == true' >/dev/null 2>&1 <<<"$plan_json"; then
     systemctl --user is-active --quiet audio-route-manager.service 2>/dev/null && ok 'Automatic audio routing active' || fail 'Automatic audio routing configured but inactive'
@@ -499,6 +507,7 @@ if [[ "$mode" != config ]]; then
   check_noctalia_wallpaper_runtime
   check_desktop_runtime
   check_audio_runtime
+  check_t3_updates
   check_backup_runtime
   check_ai_guardrails
   check_android
