@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import os
+import sqlite3
 from pathlib import Path
 import subprocess
 import sys
@@ -71,11 +72,11 @@ class WebhookTest(unittest.TestCase):
         self.hook.END_DELAYS = self.hook.REQUEST_DELAYS = (0, 0, 0)
         self.hook.RETRY_DELAYS = (0,)
 
-    def fake_t3(self, **fields):
+    def fake_t3(self, messages=(), **fields):
         thread = {"threadId": THREAD, "title": "A title", "link": "https://app.t3.codes/threads/env-1/x",
                   "status": "completed", "latestRunId": "run-1", "pendingRequestCount": 0, **fields}
         cli = self.home / "bin/t3"
-        cli.write_text("#!/bin/sh\ncat <<'EOF'\n" + json.dumps({"thread": thread}) + "\nEOF\n")
+        cli.write_text("#!/bin/sh\ncat <<'EOF'\n" + json.dumps({"thread": thread, "messages": list(messages)}) + "\nEOF\n")
         cli.chmod(0o755)
 
     def deliver(self, reason="completed", summary="", **job):
@@ -98,7 +99,7 @@ class WebhookTest(unittest.TestCase):
     def test_hook_process_sends_the_whole_contract(self):
         self.fake_t3()
         result = self.run_hook({"hook_event_name": "Stop", "cwd": str(self.repo), "last_assistant_message": "All\n done"})
-        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "{}\n", ""))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
         self.assertEqual(self.wait_for(1), [{
             "project": "sample", "threadId": THREAD, "threadTitle": "A title",
             "link": "https://app.t3.codes/threads/env-1/x", "reason": "completed", "summary": "All done"}])
@@ -230,6 +231,133 @@ class WebhookTest(unittest.TestCase):
             (self.home / ".config/t3-updates/url").write_text("https://example.invalid/hook")
             (self.home / ".config/t3-updates/secret").write_text("\n")
             self.assertEqual(self.hook.post({}), "MissingSecret")
+
+    def database(self, runs=(), requests=()):
+        path = self.home / "userdata/statev2.sqlite"
+        path.unlink(missing_ok=True)
+        with contextlib.closing(sqlite3.connect(path)) as db:
+            db.executescript("""
+                CREATE TABLE projection_projects (project_id, workspace_root);
+                CREATE TABLE orchestration_v2_projection_threads (thread_id, project_id, default_provider);
+                CREATE TABLE orchestration_v2_projection_runs (run_id, thread_id, provider, status, completed_at);
+                CREATE TABLE orchestration_v2_projection_runtime_requests
+                    (runtime_request_id, thread_id, provider_turn_id, kind, status, created_at);
+                CREATE TABLE orchestration_v2_projection_provider_turns (provider_turn_id, provider_thread_id);
+                CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id, provider);""")
+            db.execute("INSERT INTO projection_projects VALUES ('p', ?)", (str(self.repo),))
+            db.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?, 'p', 'claudeAgent')", (THREAD,))
+            for provider in ("antigravity", "claudeAgent"):
+                db.execute("INSERT INTO orchestration_v2_projection_provider_turns VALUES (?, ?)", (provider, provider))
+                db.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?, ?)", (provider, provider))
+            db.executemany("INSERT INTO orchestration_v2_projection_runs VALUES (?, ?, ?, ?, ?)",
+                           [(run, THREAD, provider, status, self.iso(at)) for run, provider, status, at in runs])
+            db.executemany("INSERT INTO orchestration_v2_projection_runtime_requests VALUES (?, ?, ?, ?, ?, ?)",
+                           [(name, THREAD, turn, kind, status, self.iso(at)) for name, turn, kind, status, at in requests])
+            db.commit()
+
+    @staticmethod
+    def iso(at):
+        return time.strftime("%Y-%m-%dT%H:%M:%S.500Z", time.gmtime(at))
+
+    def poll(self, attempts, now=1000):
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            self.hook.poll(attempts, now - 100, now)
+
+    def test_watcher_reports_ended_runs_of_providers_without_hooks(self):
+        cases = (("old", "antigravity", "completed", 800), ("run-1", "antigravity", "completed", 950),
+                 ("claude", "claudeAgent", "completed", 950), ("cut", "antigravity", "interrupted", 950))
+        self.database(runs=cases)
+        self.fake_t3(worktreePath=None, messages=[{"role": "assistant", "text": "All done"}])
+        seen = {}
+        self.poll(seen)
+        self.poll(seen)
+        self.poll({})
+        self.assertEqual([body for _, body in self.server.received], [{
+            "project": "sample", "threadId": THREAD, "threadTitle": "A title", "reason": "completed",
+            "link": "https://app.t3.codes/threads/env-1/x", "summary": "All done"}])
+        self.assertEqual(set(seen), {"run-1"})
+
+    def test_watcher_skips_superseded_paused_and_child_runs(self):
+        self.database(runs=[("run-1", "antigravity", "completed", 950)])
+        for state in ({"latestRunId": "run-2"}, {"pendingBackgroundTasks": [{}]}, {"relationshipToParent": "subagent"},
+                      {"delegatedFrom": {"threadId": "parent"}}):
+            self.fake_t3(**state)
+            self.poll({})
+        self.assertEqual(self.server.received, [])
+        self.fake_t3(status="failed")
+        self.poll({})
+        self.assertEqual(self.reasons(), ["error"])
+
+    def test_watcher_reports_each_open_request_once(self):
+        self.database(requests=[("q1", "antigravity", "user_input", "pending", 950),
+                                ("a1", "antigravity", "command", "pending", 951),
+                                ("a2", "antigravity", "command", "pending", 952),
+                                ("done", "antigravity", "command", "resolved", 950),
+                                ("just-now", "antigravity", "command", "pending", 999),
+                                ("claude", "claudeAgent", "user_input", "pending", 950),
+                                ("claude-no-turn", None, "command", "pending", 950)])
+        self.fake_t3(status="running", pendingRequestCount=3)
+        self.poll({})
+        self.poll({})
+        self.assertEqual(self.reasons(), ["pending_question", "pending_approval", "pending_approval"])
+
+    def test_watcher_retries_until_t3_answers_then_gives_up(self):
+        self.database(runs=[("run-1", "antigravity", "completed", 950)])
+        (self.home / "bin/t3").write_text("#!/bin/sh\nexit 1\n")
+        (self.home / "bin/t3").chmod(0o755)
+        seen = {}
+        self.poll(seen)
+        self.assertEqual(seen, {"run-1": 1})
+        self.fake_t3()
+        self.poll(seen)
+        self.assertEqual(self.reasons(), ["completed"])
+        gone = {"run-1": self.hook.WATCH_ATTEMPTS}
+        with mock.patch.object(self.hook, "handle") as handle:
+            self.poll(gone)
+        handle.assert_not_called()
+
+    def test_watcher_retries_only_when_the_connection_never_opened(self):
+        self.database(runs=[("run-1", "antigravity", "completed", 950)])
+        self.fake_t3()
+        for status, tries in (("URLError", 1), ("TimeoutError", self.hook.WATCH_ATTEMPTS), (500, self.hook.WATCH_ATTEMPTS)):
+            seen = {}
+            with mock.patch.object(self.hook, "post", return_value=status):
+                self.poll(seen)
+            self.assertEqual(seen, {"run-1": tries})
+        (self.home / ".config/t3-updates/url").write_text("http://127.0.0.1:1/hook")
+        with mock.patch.dict(os.environ, self.env, clear=True):
+            self.assertEqual(self.hook.post({}), "URLError")
+
+    def test_a_child_of_a_linked_machine_reports_only_its_requests(self):
+        self.fake_t3(delegatedFrom={"threadId": "parent"}, pendingRequestCount=1)
+        self.deliver()
+        self.deliver("pending_approval")
+        self.assertEqual(self.reasons(), ["pending_approval"])
+
+    def test_watcher_looks_back_from_its_last_good_poll(self):
+        class Stop(BaseException):
+            pass
+        windows = []
+
+        def poll(attempts, since, now):
+            windows.append((since, now))
+            if len(windows) == 2:
+                raise sqlite3.OperationalError("locked")
+        clock = iter([1000, 2000, 3000, 9000])
+        with mock.patch.object(self.hook, "poll", poll), contextlib.redirect_stderr(io.StringIO()), \
+                mock.patch.object(self.hook.time, "time", lambda: next(clock)), \
+                mock.patch.object(self.hook.time, "sleep", side_effect=[None, None, Stop]), self.assertRaises(Stop):
+            self.hook.watch()
+        self.assertEqual(windows, [(1000, 2000), (1880, 3000), (1880, 9000)])
+
+    def test_watcher_reports_an_unknown_database_once_and_goes_on(self):
+        class Stop(BaseException):
+            pass
+        errors = io.StringIO()
+        with mock.patch.dict(os.environ, self.env, clear=True), contextlib.redirect_stderr(errors), \
+                mock.patch.object(self.hook.time, "sleep", side_effect=[None, None, Stop]), self.assertRaises(Stop):
+            self.hook.watch()
+        self.assertEqual(errors.getvalue().count("OperationalError"), 1)
 
     def test_manual_test_prints_only_the_status(self):
         self.fake_t3(status="running")

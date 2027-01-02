@@ -1,0 +1,17 @@
+[Unit]
+Description=Report T3 Code thread events to the t3-updates webhook
+After=t3code.service
+ConditionPathExists=%h/.config/t3-updates/url
+ConditionPathExists=%h/.config/t3-updates/secret
+ConditionPathExists=%h/.claude/hooks/t3-updates-webhook.py
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/python3 %h/.claude/hooks/t3-updates-webhook.py --watch
+Restart=on-failure
+RestartSec=30
+Nice=10
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

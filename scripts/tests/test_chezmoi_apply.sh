@@ -259,6 +259,11 @@ case "$*" in
 		[[ "$FAKE_KANATA_STATE" == enabled ]]
 		exit
 		;;
+	"--user is-enabled t3-updates-watch.service")
+		printf '%s\n' "${FAKE_WATCH_STATE:-disabled}"
+		[[ "${FAKE_WATCH_STATE:-disabled}" == enabled ]]
+		exit
+		;;
 esac
 exit 0
 EOF
@@ -301,5 +306,22 @@ run_reload_case enable_fails disabled "$uinput_ok" "$reload_dir/state-enable-fai
 [[ "$(grep -cxF -- '--user enable --now kanata.service' "$reload_log")" -eq 1 ]]
 grep -Fq 'Could not enable kanata.service' "$reload_dir/stderr-enable_fails.log"
 [[ ! -e "$reload_dir/state-enable-fails/dotfiles/kanata-service-bootstrapped" ]]
+
+# 8. run_after_40-reload.sh enables the T3 webhook watcher once, only where it is configured
+if grep -Fq 't3-updates-watch.service' "$reload_log"; then exit 1; fi
+mkdir -p "$reload_home/.claude/hooks" "$reload_home/.config/t3-updates"
+: >"$reload_home/.config/systemd/user/t3-updates-watch.service"
+: >"$reload_home/.claude/hooks/t3-updates-webhook.py"
+: >"$reload_home/.config/t3-updates/url"
+run_reload_case watch_unconfigured enabled "$uinput_ok" "$reload_dir/state-watch"
+if grep -Fq 't3-updates-watch.service' "$reload_log"; then exit 1; fi
+: >"$reload_home/.config/t3-updates/secret"
+run_reload_case watch_bootstrap enabled "$uinput_ok" "$reload_dir/state-watch"
+grep -qxF -- '--user enable --now t3-updates-watch.service' "$reload_log"
+run_reload_case watch_opt_out enabled "$uinput_ok" "$reload_dir/state-watch"
+if grep -Eq -- '(enable --now|restart) t3-updates-watch.service' "$reload_log"; then exit 1; fi
+FAKE_WATCH_STATE=enabled run_reload_case watch_enabled enabled "$uinput_ok" "$reload_dir/state-watch-enabled"
+grep -qxF -- '--user restart t3-updates-watch.service' "$reload_log"
+[[ -f "$reload_dir/state-watch-enabled/dotfiles/t3-updates-watch-bootstrapped" ]]
 
 printf '%s\n' 'PASS: Chezmoi apply hermético (base, bundles, remove, ai-only, staged perms, lint, reload-kanata)'

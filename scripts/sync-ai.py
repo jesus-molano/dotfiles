@@ -90,13 +90,12 @@ def optional_notifier(program: str, otherwise: str = "") -> str:
 NOTIFY = {"hooks": [{"type": "command", "command": optional_notifier("claude-notify"), "timeout": 5}]}
 T3_UPDATES = "t3-updates-webhook.py"
 # Hook groups (event, matcher) that reveal a T3 Code thread ending, failing or waiting for
-# its user. T3 loads no Antigravity hooks, and Codex has no failure event.
-T3_UPDATES_EVENTS = {
-    "claude": (("Stop", None), ("StopFailure", None), ("PermissionRequest", None),
-               ("PreToolUse", "^AskUserQuestion$"),
-               ("Notification", "permission_prompt|elicitation_dialog|elicitation_url_dialog")),
-    "codex": (("Stop", None), ("PermissionRequest", None)),
-}
+# its user. t3-updates-watch.service covers the other providers with the same script.
+T3_UPDATES_EVENTS = (
+    ("Stop", None), ("StopFailure", None), ("PermissionRequest", None),
+    ("PreToolUse", "^AskUserQuestion$"),
+    ("Notification", "permission_prompt|elicitation_dialog|elicitation_url_dialog"),
+)
 # Antigravity reads a decision from every Stop hook, as antigravity-notify prints.
 ANTIGRAVITY_NOTIFY = optional_notifier("antigravity-notify", """echo '{"decision":"stop"}'""")
 CLAUDE_KEYS = {
@@ -177,12 +176,12 @@ def hook_command(home: Path, platform: str, script: str, folder: str = ".claude/
     return f'{python} "{(home / folder / script).as_posix()}"'
 
 
-def t3_updates_hooks(home: Path, client: str) -> list[tuple[tuple[str, str], dict]]:
+def t3_updates_hooks(home: Path) -> list[tuple[tuple[str, str], dict]]:
     """Managed hook entries that report T3 Code thread events to the t3-updates webhook."""
-    command = hook_command(home, "linux", T3_UPDATES, f".{client}/hooks")
+    command = hook_command(home, "linux", T3_UPDATES)
     return [(("hooks", event), {**({"matcher": matcher} if matcher else {}),
                                 "hooks": [{"type": "command", "command": command, "timeout": 5}]})
-            for event, matcher in T3_UPDATES_EVENTS[client]]
+            for event, matcher in T3_UPDATES_EVENTS]
 
 
 def encode(data: bytes) -> str:
@@ -792,7 +791,7 @@ class Sync:
             {"type": "command", "command": f"{gate} check", "timeout": 300}]}))
         if self.platform == "linux":
             wanted.append((("hooks", "Stop"), NOTIFY))
-            wanted += t3_updates_hooks(self.home, "claude")
+            wanted += t3_updates_hooks(self.home)
         entries = self.managed_entries(path, original, desired, wanted)
         self.merged(path, original, desired, keys, json_text(desired))
         self.next_state[settings_rel]["entries"] = entries
@@ -862,16 +861,13 @@ class Sync:
         # contract. Codex runs a new user hook only after it is trusted in /hooks.
         guard_script = hook_scripts(self.root)["ai-guard.py"]
         self.asset(base / "hooks/ai-guard.py", file_value(guard_script))
+        self._retire_unlisted_assets(".codex/hooks", {".codex/hooks/ai-guard.py"}, direct_child_only=True)
         path = base / "hooks.json"
         _, original = self.read_config(path)
         desired = copy.deepcopy(original)
         guard = {"matcher": "Bash|apply_patch", "hooks": [{"type": "command", "timeout": 10,
                  "command": hook_command(self.home, self.platform, "ai-guard.py", ".codex/hooks")}]}
-        wanted = [(("hooks", "PreToolUse"), guard)]
-        if self.platform == "linux":
-            self.asset(base / "hooks" / T3_UPDATES, file_value(hook_scripts(self.root)[T3_UPDATES]))
-            wanted += t3_updates_hooks(self.home, "codex")
-        entries = self.managed_entries(path, original, desired, wanted)
+        entries = self.managed_entries(path, original, desired, [(("hooks", "PreToolUse"), guard)])
         self.merged(path, original, desired, {}, json_text(desired))
         self.next_state[str(path.relative_to(self.home))]["entries"] = entries
         mod = runpy.run_path(str(self.root / "scripts/sync-codex-config.py"))

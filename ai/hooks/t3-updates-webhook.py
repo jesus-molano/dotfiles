@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Tell the t3-updates webhook when a T3 Code thread ends, fails or waits for its user.
 
-Registered as a Claude Code and Codex hook by scripts/sync-ai.py (Linux only). Outside a
-T3 Code thread, or without ~/.config/t3-updates/{url,secret}, it does nothing. The hook
-returns at once and a detached worker does the delivery, so a thread never waits for it.
+Registered as a Claude Code hook by scripts/sync-ai.py (Linux only). Outside a T3 Code
+thread, or without ~/.config/t3-updates/{url,secret}, it does nothing. The hook returns at
+once and a detached worker does the delivery, so a thread never waits for it.
+
+`--watch` is the t3-updates-watch.service loop for every other provider: T3 Code loads no
+hooks for Antigravity, so it follows the T3 database instead.
 
 `--test [summary]` sends one "completed" event for the current thread and prints only the
 HTTP status.
@@ -14,6 +17,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -34,6 +38,14 @@ ACTIVE = {"preparing", "queued", "starting", "running"}
 # Claude reports one approval twice: PermissionRequest at once, Notification about 6 s later.
 REPEAT_WINDOW = 30
 KEEP_SENT = 7 * 24 * 3600
+# The watcher leaves this provider to its hooks.
+HOOKED_PROVIDER = "claudeAgent"
+WATCH_INTERVAL = 5
+# T3 writes a row slightly after the time it carries, so each poll looks back over this span.
+WATCH_OVERLAP = 120
+WATCH_ATTEMPTS = 5
+# In full-access T3 answers approvals by itself almost at once; those need nobody.
+REQUEST_GRACE = 2
 QUESTION_NOTIFICATIONS = {"elicitation_dialog", "elicitation_url_dialog"}
 
 
@@ -76,8 +88,9 @@ def t3_thread(thread_id):
     try:
         result = subprocess.run([cli, "thread", "show", thread_id, "--json", "--messages", "1"],
                                 capture_output=True, text=True, timeout=10)
-        thread = json.loads(result.stdout)["thread"]
-        return thread if isinstance(thread, dict) else None
+        shown = json.loads(result.stdout)
+        last = (shown.get("messages") or [{}])[-1]
+        return {**shown["thread"], "lastReply": last.get("text") if last.get("role") == "assistant" else ""}
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
         return None
 
@@ -117,11 +130,21 @@ def settle(thread_id, reason):
             break
         time.sleep(delay)
         thread = t3_thread(thread_id) or thread
+    return end_reason(thread), thread
+
+
+def is_delegated(thread):
+    """A child of another thread, here or on a linked machine: its end is reported to that
+    thread, while its requests still need the user."""
+    return thread.get("relationshipToParent") == "subagent" or bool(thread.get("delegatedFrom"))
+
+
+def end_reason(thread):
+    """"completed", "error", or None while the thread is paused or was interrupted."""
     if thread.get("status") == "failed":
-        return "error", thread
+        return "error"
     paused = thread.get("pendingBackgroundTasks") or thread.get("blockedOnThreadWait")
-    done = thread.get("status") in {"completed", "idle"} and not paused
-    return (reason if done else None), thread
+    return "completed" if thread.get("status") in {"completed", "idle"} and not paused else None
 
 
 def project_name(cwd):
@@ -196,7 +219,8 @@ def post(payload):
 def event_key(payload, thread, is_new):
     """Identity of an event and how long a repeat of it is ignored (0 when it is surely new)."""
     thread = thread or {}
-    requests = thread.get("pendingQuestionRequestIds") if payload["reason"] == "pending_question" else None
+    requests = thread.get("requestIds") or (
+        thread.get("pendingQuestionRequestIds") if payload["reason"] == "pending_question" else None)
     ended = payload["reason"] in {"completed", "error"} and thread.get("latestRunId")
     identity = [payload["threadId"], payload["reason"], sorted(requests) if requests else ended or None]
     digest = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
@@ -250,18 +274,90 @@ def deliver(job):
     if job.get("stop") and turn_marker(job["threadId"]).read_text(encoding="utf-8") != job["stop"]:
         # Another Stop hook reopened the turn, so a later Stop carries the final summary.
         return
-    # A delegated child reports to its parent thread; its requests still need the user.
-    if (thread or {}).get("relationshipToParent") == "subagent" and not reason.startswith("pending_"):
+    if is_delegated(thread or {}) and not reason.startswith("pending_"):
         return
     deliver_once(build_payload(job["threadId"], job["cwd"], reason, job["summary"], thread), thread,
                  is_new=job.get("isNew", False))
 
 
+def t3_events(since, now):
+    """Ended runs and open requests of providers without hooks, oldest first. The database is
+    private to T3: it only tells what to look at, and the T3 CLI confirms ended threads."""
+    home = Path(os.environ.get("T3CODE_HOME") or Path.home() / ".t3")
+    stamp = [time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(at)) for at in (since, now - REQUEST_GRACE)]
+    # Opened on every poll because T3 replaces the file when it compacts it.
+    database = sqlite3.connect(f"file:{urllib.parse.quote(str(home / 'userdata/statev2.sqlite'))}?mode=ro",
+                               uri=True, timeout=2)
+    try:
+        return database.execute("""
+            SELECT 'run', r.run_id, r.thread_id, r.status, r.completed_at AS at, p.workspace_root
+            FROM orchestration_v2_projection_runs r
+            JOIN orchestration_v2_projection_threads t ON t.thread_id = r.thread_id
+            LEFT JOIN projection_projects p ON p.project_id = t.project_id
+            WHERE r.completed_at >= ?1 AND r.status IN ('completed', 'failed') AND r.provider <> ?3
+            UNION ALL
+            SELECT 'request', q.runtime_request_id, q.thread_id, q.kind, q.created_at, p.workspace_root
+            FROM orchestration_v2_projection_runtime_requests q
+            JOIN orchestration_v2_projection_threads t ON t.thread_id = q.thread_id
+            LEFT JOIN projection_projects p ON p.project_id = t.project_id
+            LEFT JOIN orchestration_v2_projection_provider_turns u ON u.provider_turn_id = q.provider_turn_id
+            LEFT JOIN orchestration_v2_projection_provider_threads o ON o.provider_thread_id = u.provider_thread_id
+            WHERE q.created_at BETWEEN ?1 AND ?2 AND q.status = 'pending'
+                AND COALESCE(o.provider, t.default_provider) <> ?3
+            ORDER BY at""", (*stamp, HOOKED_PROVIDER)).fetchall()
+    finally:
+        database.close()
+
+
+def handle(event):
+    """Deliver one watched event. Returns False when a later poll should try again."""
+    source, event_id, thread_id, detail, _, workspace = event
+    thread = t3_thread(thread_id)
+    if thread is None:
+        return False
+    if source == "request":
+        reason = "pending_question" if detail == "user_input" else "pending_approval"
+        summary = "" if detail == "user_input" else shorten(detail)
+        thread["requestIds"] = [event_id]
+    else:
+        reason, summary = end_reason(thread), shorten(thread.get("lastReply"))
+        if reason is None or thread.get("latestRunId") != event_id or is_delegated(thread):
+            return True
+        if reason == "error":
+            summary = ""
+    cwd = thread.get("worktreePath") or workspace
+    # URLError means the connection never opened, as just after a resume, so a repeat is safe.
+    return deliver_once(build_payload(thread_id, cwd, reason, summary, thread), thread) != "URLError"
+
+
+def poll(attempts, since, now):
+    """Handle what is new. `attempts` maps event ids to tries, and keeps each one from repeating."""
+    for event in t3_events(since, now):
+        tries = attempts.get(event[1], 0)
+        if tries < WATCH_ATTEMPTS:
+            attempts[event[1]] = WATCH_ATTEMPTS if handle(event) else tries + 1
+
+
+def watch():
+    started, attempts, problem = time.time(), {}, None
+    last = started
+    while True:
+        now = time.time()
+        try:
+            # Counted from the last good poll, so a suspend or a long failure loses nothing.
+            poll(attempts, max(started, last - WATCH_OVERLAP), now)
+            last, current = now, None
+        except (sqlite3.Error, OSError) as error:
+            # A T3 update can change its private tables: say so once, and keep trying.
+            current = f"{type(error).__name__}: {error}" if isinstance(error, sqlite3.Error) else type(error).__name__
+        if current != problem:
+            print(current or "T3 database readable again", file=sys.stderr, flush=True)
+            problem = current
+        time.sleep(WATCH_INTERVAL)
+
+
 def hook():
     event = json.load(sys.stdin)
-    if event.get("hook_event_name") == "Stop":
-        # Codex rejects a Stop hook whose output is not JSON.
-        print("{}", flush=True)
     thread_id = os.environ.get("T3CODE_THREAD_ID", "").strip()
     found = classify(event)
     if not (thread_id and found and config_file("url").is_file() and config_file("secret").is_file()):
@@ -294,6 +390,8 @@ def main(args):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--watch"]:
+        watch()
     try:
         main(sys.argv[1:])
     except Exception:

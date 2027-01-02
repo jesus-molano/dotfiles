@@ -43,6 +43,26 @@ if command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/d
 			fi
 		fi
 	fi
+	# Same bootstrap for the T3 Code webhook watcher, only on hosts that configured the webhook.
+	# When enabled, restart it: sync-ai.py may have just replaced the script it runs.
+	watch_marker="$state_dir/t3-updates-watch-bootstrapped"
+	if [[ -f "$HOME/.config/systemd/user/t3-updates-watch.service" ]] \
+		&& [[ -f "$HOME/.claude/hooks/t3-updates-webhook.py" ]] \
+		&& [[ -f "$HOME/.config/t3-updates/url" && -f "$HOME/.config/t3-updates/secret" ]]; then
+		watch_state="$(systemctl --user is-enabled t3-updates-watch.service 2>/dev/null || true)"
+		if [[ "$watch_state" == enabled ]]; then
+			mkdir -p -- "$state_dir"
+			: >"$watch_marker"
+			systemctl --user restart t3-updates-watch.service || printf '[WARN] Could not restart t3-updates-watch.service.\n' >&2
+		elif [[ "$watch_state" == disabled && ! -e "$watch_marker" ]]; then
+			if systemctl --user enable --now t3-updates-watch.service; then
+				mkdir -p -- "$state_dir"
+				: >"$watch_marker"
+			else
+				printf '[WARN] Could not enable t3-updates-watch.service.\n' >&2
+			fi
+		fi
+	fi
 fi
 
 if command -v thunderbird >/dev/null 2>&1 && [[ -x "$HOME/.local/bin/setup-thunderbird-project-atlas-theme" ]]; then

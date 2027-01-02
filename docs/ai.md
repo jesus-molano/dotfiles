@@ -31,7 +31,7 @@ Design goals, in order:
 | Project rules | Each repository | `CLAUDE.md` and `AGENTS.md` | `AGENTS.md` | `AGENTS.md` |
 | Skills | `ai/skills/` (20 own + vendored `playwright-cli`) | `~/.claude/skills/` | `~/.gemini/config/skills/` *(excludes `verify` and Linux-only `cachyos-host-audit` on Windows)* | `~/.agents/skills/` |
 | Roles | `ai/roles/*.json` | `~/.claude/agents/*.md` (`opus`, `medium`) | — *(uses Orchestrator + skills + built-in `research`/`browser`)* | `~/.codex/agents/*.toml` *(inherits main model, `high`)* |
-| Hooks | `ai/hooks/*.py` | `~/.claude/hooks/` + `settings.json` | `~/.gemini/config/hooks/` + `hooks.json` *(App/CLI/IDE; isolated out of T3 Code)* | `~/.codex/hooks/{ai-guard,t3-updates-webhook}.py` + `hooks.json` *(webhook: Linux only)* |
+| Hooks | `ai/hooks/*.py` | `~/.claude/hooks/` + `settings.json` | `~/.gemini/config/hooks/` + `hooks.json` *(App/CLI/IDE; isolated out of T3 Code)* | `~/.codex/hooks/ai-guard.py` + `hooks.json` |
 | Settings | `scripts/sync-ai.py` | managed keys in `~/.claude/settings.json` | managed keys in `~/.gemini/antigravity-cli/settings.json` | managed keys in `~/.codex/config.toml` |
 | MCP | `scripts/sync-ai.py` | `~/.claude.json` (`engram`; `openaiDeveloperDocs` only when `codex` is active) | `~/.gemini/config/mcp_config.json` (`engram`) | `config.toml` (`engram`, `openaiDeveloperDocs`) |
 
@@ -90,30 +90,39 @@ because Antigravity CLI requires the terminal sandbox for `agentMode: "auto"`
 `ai/hooks/t3-updates-webhook.py` (Linux) posts a JSON event to an external routine when
 a T3 Code thread ends, fails or waits for the user. T3 Code 0.1.18 has no outbound
 webhook that fits: its MCP Events webhooks serve only OAuth clients outside the host,
-expire, and sign with HMAC instead of a bearer token. So agent hooks trigger it and the
-public `t3 thread show --json` confirms the state before anything is sent.
+expire, and sign with HMAC instead of a bearer token. Two triggers share one sender:
 
-| `reason` | Claude Code | Codex |
+| `reason` | Claude Code: hooks | Antigravity, Codex and others: `t3-updates-watch.service` |
 |---|---|---|
-| `completed` | `Stop` | `Stop` |
-| `error` | `StopFailure`, or a run T3 marks `failed` | a run T3 marks `failed` |
-| `pending_question` | `PreToolUse` on `AskUserQuestion`, `Notification` (MCP elicitation) | — |
-| `pending_approval` | `PermissionRequest`, `Notification` (`permission_prompt`) | `PermissionRequest` |
+| `completed` | `Stop` | run `completed` |
+| `error` | `StopFailure`, or a run T3 marks `failed` | run `failed` |
+| `pending_question` | `PreToolUse` on `AskUserQuestion`, `Notification` (MCP elicitation) | open `user_input` request |
+| `pending_approval` | `PermissionRequest`, `Notification` (`permission_prompt`) | any other open request |
+
+T3 loads no hooks for Antigravity, so the service runs the same script with `--watch`: every
+5 s it reads new rows from T3's SQLite database, read-only. Both triggers ask the public
+`t3 thread show --json` for the thread before they send anything.
 
 - **Configuration:** `~/.config/t3-updates/url` and `~/.config/t3-updates/secret`
-  (`chmod 600`), local only. Without both files the hook does nothing. They are read at
-  delivery time and never reach arguments, output or the ledger.
-- **Data:** `threadId` comes from `T3CODE_THREAD_ID` (T3 sets it; other sessions are
-  ignored), `threadTitle` and `link` from the T3 CLI, `project` from the Git repository of
-  the hook's `cwd`, and `summary` from the last message, question, tool name or error type
-  (200 characters at most). Unknown fields are left out.
-- **Delivery:** a detached worker, 3 s timeout, no redirects, no retries, exit code 0
-  always. `~/.local/state/t3-updates/sent.json` keeps hashes of sent events (one per run,
+  (`chmod 600`), local only. Without both files nothing runs. They are read at delivery
+  time and never reach arguments, output or the ledger.
+- **Service:** `run_after_40-reload` enables it once on hosts with that configuration and
+  restarts it on later applies; a manual `systemctl --user disable` is kept. `just doctor`
+  warns when it is not active.
+- **Data:** `threadId` comes from `T3CODE_THREAD_ID` or the database, `threadTitle` and `link`
+  from the T3 CLI, `project` from the thread's Git repository, and `summary` from the last
+  message, question, tool or request kind, or error type (200 characters at most). Unknown
+  fields are left out.
+- **Delivery:** 3 s timeout, no redirects; only the service retries, up to
+  5 times and only when the connection never opened. Hooks use a detached worker and always
+  exit 0. `~/.local/state/t3-updates/sent.json` keeps hashes of sent events (one per run,
   question or permission request) and the last HTTP status.
 - **Not reported:** `SubagentStop` and the end of delegated child threads (their parent
-  continues), interrupted runs, a run followed at once by another, and threads that wait for background work.
-- **Gaps:** T3 Code loads no hooks for Antigravity, so its threads send nothing. Codex
-  runs the new hooks only after they are trusted in `/hooks`.
+  continues), interrupted runs, a run followed at once by another, and threads that wait
+  for background work.
+- **Limits:** the database is private to T3 and can change with an update. The service then
+  logs the SQLite error (`journalctl --user -u t3-updates-watch`) and keeps trying; the
+  Claude hooks are unaffected. Events while the service is stopped are not sent later.
 - **Check it:** inside a T3 thread, `python3 ~/.claude/hooks/t3-updates-webhook.py --test "Hello"`
   sends one real event and prints only the HTTP status.
 
